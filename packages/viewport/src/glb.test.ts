@@ -58,3 +58,19 @@ describe('skinned glb scene', () => {
     expect(c1.y - c0.y).toBeCloseTo(0.3 * 0.56, 3);
   });
 });
+
+describe('still export', () => {
+  it('writes an OBJ with one object per element', async () => {
+    const { exportStill } = await import('./glb');
+    const obj = (await exportStill(water, 'obj')) as string;
+    expect(obj.match(/^o /gm)).toHaveLength(2);
+    expect(obj).toMatch(/^v /m);
+  });
+  it('writes a binary STL with the right triangle count header', async () => {
+    const { exportStill } = await import('./glb');
+    const buf = (await exportStill(water, 'stl')) as ArrayBuffer;
+    const n = new DataView(buf).getUint32(80, true);
+    expect(buf.byteLength).toBe(84 + n * 50);
+    expect(n).toBeGreaterThan(100);
+  });
+});

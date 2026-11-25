@@ -147,3 +147,15 @@ export async function exportGlb(mol: Molecule, anim: AtomAnimation | null, opts:
   const out = await new GLTFExporter().parseAsync(scene, { binary: true, animations: clip ? [clip] : [], onlyVisible: true });
   return out as ArrayBuffer;
 }
+
+/** Still model as .obj (text, one object per element) or binary .stl (geometry only, no colours). */
+export async function exportStill(mol: Molecule, format: 'obj' | 'stl', opts: GlbOptions = {}): Promise<string | ArrayBuffer> {
+  const { scene } = buildSkinnedScene(mol, null, opts);
+  if (format === 'obj') {
+    const { OBJExporter } = await import('three/examples/jsm/exporters/OBJExporter.js');
+    return new OBJExporter().parse(scene);
+  }
+  const { STLExporter } = await import('three/examples/jsm/exporters/STLExporter.js');
+  const view = new STLExporter().parse(scene, { binary: true }) as DataView;
+  return view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer;
+}

@@ -285,6 +285,14 @@ await page.selectOption('#anim-source', 'optimisation');
 gl = readGlb(readFileSync(await dl.path()));
 check('optimisation .glb has one key per step', gl.accessors[gl.animations[0].samplers[0].input].count === 4);
 
+
+[dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('#record-video')]);
+const webm = readFileSync(await dl.path());
+check('records the optimisation as a .webm video with a duration', dl.suggestedFilename() === 'water-optimisation.webm' && webm.subarray(0, 4).toString('hex') === '1a45dfa3' && webm.subarray(0, 200).includes(Buffer.from([0x44, 0x89, 0x88])) && webm.length > 2000, `${dl.suggestedFilename()} ${webm.length} bytes`);
+await page.selectOption('#anim-source', 'still');
+[dl] = await Promise.all([page.waitForEvent('download'), page.click('#export-obj')]);
+const objText = readFileSync(await dl.path(), 'utf8');
+check('still model saves as .obj', dl.suggestedFilename() === 'water.obj' && (objText.match(/^o /gm) ?? []).length === 2);
 // Inside a claude.ai preview, saves go through the viewer's downloads capability; .glb/.gjf get zipped
 await page.evaluate(() => { window.claude = { use: async () => ({ save: async (r) => { window.__saved = { filename: r.filename, bytes: Array.from(new Uint8Array(await r.data.arrayBuffer())) }; return { status: 'saved' }; } }) }; });
 await page.click('text=Save .xyz');

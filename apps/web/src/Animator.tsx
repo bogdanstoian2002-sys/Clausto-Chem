@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { exportGlb, useEditor } from '@clausto/viewport';
+import { exportGlb, exportStill, useEditor } from '@clausto/viewport';
+import { canRecordVideo, recordAnimation } from './video';
 import { saveFile } from './save';
 import { keyframeAnimation, trajectoryAnimation, vibrationAnimation, type AtomAnimation } from '@clausto/core';
 
@@ -68,6 +69,37 @@ export function Animator() {
     }
   };
 
+  const run = async (label: string, job: () => Promise<string>) => {
+    try {
+      useEditor.setState({ busy: true });
+      say(await job());
+    } catch (e) {
+      say(`${label} failed: ${(e as Error).message}`);
+    } finally {
+      useEditor.setState({ busy: false });
+    }
+  };
+
+  const onVideo = () => {
+    const r = build();
+    if (!r?.anim) return;
+    const name = `${baseName(useEditor.getState().fileName)}-${effective}.webm`;
+    return run('Recording', async () => {
+      say(`Recording ${name}… keep this tab visible`);
+      const blob = await recordAnimation(r.anim!, { loops: 2 });
+      const note = await saveFile(name, await blob.arrayBuffer());
+      return `${note} (${(blob.size / 1024 / 1024).toFixed(1)} MB). PowerPoint: Insert > Video > This Device.`;
+    });
+  };
+
+  const onStill = (format: 'obj' | 'stl') =>
+    run('Export', async () => {
+      play(null);
+      const data = await exportStill(useEditor.getState().mol, format, { style });
+      const note = await saveFile(`${baseName(useEditor.getState().fileName)}.${format}`, data);
+      return format === 'stl' ? `${note}: shape only, STL has no colours (good for 3D printing)` : `${note}: one object per element`;
+    });
+
   return (
     <section>
       <h3>Animate and export</h3>
@@ -124,6 +156,19 @@ export function Animator() {
         <button id="export-glb" className="broom" onClick={onExport} disabled={busy}>
           Export .glb for PowerPoint
         </button>
+      </div>
+      <div className="row-inline" style={{ marginTop: 6 }}>
+        {effective !== 'still' && canRecordVideo() && (
+          <button id="record-video" onClick={onVideo} disabled={busy} title="Records the viewport while the animation plays twice (real time)">
+            Record video (.webm)
+          </button>
+        )}
+        {effective === 'still' && (
+          <>
+            <button id="export-obj" onClick={() => onStill('obj')} disabled={busy}>Save .obj</button>
+            <button id="export-stl" onClick={() => onStill('stl')} disabled={busy}>Save .stl</button>
+          </>
+        )}
       </div>
       <p className="muted small">The .glb gives every atom its own bone, the kind of animation PowerPoint plays. In PowerPoint the motion appears as a Scene effect on the Animations tab; set Repeat under Timing to loop it.</p>
     </section>
