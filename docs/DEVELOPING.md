@@ -63,7 +63,8 @@ page talks to it through `window.__TAURI__` (see `apps/web/src/desktop.ts`); in 
 **Installers without a local Rust setup:** on GitHub, open **Actions → Desktop app → Run workflow**. When it finishes,
 the run page has `clausto-windows` (.msi and .exe), `clausto-macos` (.dmg, Apple silicon and Intel) and
 `clausto-linux` (.deb, .rpm, .AppImage). Pushing a tag such as `v0.1.0` does the same and also drafts a GitHub
-release with the installers attached.
+release with the installers attached. (GitHub only shows **Run workflow** once this workflow is on the default
+branch; before that, a tag is the way to start it.)
 
 The installers aren't code-signed yet, so Windows shows a SmartScreen warning ("More info → Run anyway") and macOS
 needs a right-click → **Open** the first time.
