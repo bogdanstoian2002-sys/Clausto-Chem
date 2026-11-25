@@ -1,0 +1,19 @@
+# Netlify deploy of the web app (connect the repo once in Netlify; every push to main redeploys).
+[build]
+  command = "pnpm install --frozen-lockfile && pnpm build"
+  publish = "apps/web/dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Allow embedding in any site (e.g. <iframe src="https://<site>.netlify.app/?embed&sample=caffeine&spin">).
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "frame-ancestors *"
+    X-Content-Type-Options = "nosniff"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

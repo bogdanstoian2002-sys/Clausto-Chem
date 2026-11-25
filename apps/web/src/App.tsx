@@ -8,6 +8,9 @@ import { SearchPalette } from './SearchPalette';
 import { Animator } from './Animator';
 import { saveFile } from './save';
 import { FolderPanel, useFolder, useFolderPicker } from './Folder';
+import { fullAppUrl, parseEmbedOptions } from './embed';
+
+const OPTIONS = parseEmbedOptions(typeof location === 'undefined' ? '' : location.search);
 import { SAMPLES } from './samples';
 
 const QUICK_ELEMENTS = ['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', 'X'];
@@ -271,7 +274,57 @@ const SHORTCUTS: [string, string][] = [
   ['Home or .', 'Frame the molecule'],
 ];
 
+/** Compact viewer for iframes (?embed): rotate, zoom, pick a sample or style; no editing tools. */
+function EmbedApp() {
+  const s = useEditor();
+  return (
+    <div className="embed">
+      <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} gizmo={false} />
+      <div className="embed-bar">
+        <select
+          aria-label="Molecule"
+          value={SAMPLES.find((x) => `${x.name.toLowerCase()}.gjf` === s.fileName)?.name ?? ''}
+          onChange={(e) => {
+            const sm = SAMPLES.find((x) => x.name === e.target.value);
+            if (sm) s.load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`);
+          }}
+        >
+          {!SAMPLES.some((x) => `${x.name.toLowerCase()}.gjf` === s.fileName) && <option value="">{s.fileName}</option>}
+          {SAMPLES.map((x) => (
+            <option key={x.name}>{x.name}</option>
+          ))}
+        </select>
+        <select aria-label="Style" value={s.style} onChange={(e) => s.setStyle(e.target.value as typeof s.style)}>
+          <option value="ballstick">Ball & stick</option>
+          <option value="spacefill">Space fill</option>
+          <option value="tube">Tube</option>
+          <option value="wireframe">Wireframe</option>
+        </select>
+        <a className="embed-open" href={fullAppUrl(location.href)} target="_blank" rel="noopener">
+          Open in Clausto ↗
+        </a>
+      </div>
+    </div>
+  );
+}
+
 export function App() {
+  if (OPTIONS.embed) return <EmbedShell />;
+  return <FullApp />;
+}
+
+function EmbedShell() {
+  useEffect(() => {
+    const st = useEditor.getState();
+    const wanted = OPTIONS.sample && SAMPLES.find((x) => x.name.toLowerCase() === OPTIONS.sample!.toLowerCase());
+    const sm = wanted || SAMPLES[3];
+    if (!st.mol.atoms.length) st.load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`);
+    if (OPTIONS.style) st.setStyle(OPTIONS.style);
+  }, []);
+  return <EmbedApp />;
+}
+
+function FullApp() {
   const fileInput = useRef<HTMLInputElement>(null);
   const message = useEditor((s) => s.message);
   const transform = useEditor((s) => s.transform);
@@ -295,7 +348,12 @@ export function App() {
   useEffect(() => {
     // Start with a sample so the page is never empty.
     const st = useEditor.getState();
-    if (!st.mol.atoms.length) st.load(parseXyz(SAMPLES[3].xyz), 'aspirin.gjf');
+    if (!st.mol.atoms.length) {
+      const wanted = OPTIONS.sample && SAMPLES.find((x) => x.name.toLowerCase() === OPTIONS.sample!.toLowerCase());
+      const sm = wanted || SAMPLES[3];
+      st.load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`);
+    }
+    if (OPTIONS.style) st.setStyle(OPTIONS.style);
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement)?.closest?.('input,textarea,select');
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
@@ -362,7 +420,7 @@ export function App() {
         }}
       />
       <main className="stage">
-        <Viewport />
+        <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} />
         {box && <div className="box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
         {transform && <div className="hud">{transform.text}<span className="muted"> · type a number · Enter/click confirm · Esc cancel</span></div>}
         {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com, .mol/.sdf or Gaussian .log file (or several to compare them)</div>}
