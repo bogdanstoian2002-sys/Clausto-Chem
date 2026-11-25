@@ -305,9 +305,18 @@ gl = readGlb(readFileSync(await dl.path()));
 check('optimisation .glb has one key per step', gl.accessors[gl.animations[0].samplers[0].input].count === 4);
 
 
-[dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('#record-video')]);
-const webm = readFileSync(await dl.path());
-check('records the optimisation as a .webm video with a duration', dl.suggestedFilename() === 'water-optimisation.webm' && webm.subarray(0, 4).toString('hex') === '1a45dfa3' && webm.subarray(0, 200).includes(Buffer.from([0x44, 0x89, 0x88])) && webm.length > 2000, `${dl.suggestedFilename()} ${webm.length} bytes`);
+if (await page.locator('#export-mp4').count()) {
+  [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('#export-mp4')]);
+  const mp4 = readFileSync(await dl.path());
+  const boxes = [];
+  for (let o = 0; o + 8 <= mp4.length; ) { const n = mp4.readUInt32BE(o); boxes.push(mp4.subarray(o + 4, o + 8).toString()); if (n < 8) break; o += n; }
+  check('saves the optimisation as an H.264 .mp4 for PowerPoint', dl.suggestedFilename() === 'water-optimisation.mp4' && boxes.join() === 'ftyp,moov,mdat' && mp4.includes(Buffer.from('avcC')) && mp4.length > 2000, `${dl.suggestedFilename()} ${boxes} ${mp4.length} bytes`);
+  (await import('node:fs')).writeFileSync(join((await import('node:os')).tmpdir(), 'clausto-e2e.mp4'), mp4);
+} else {
+  [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('#record-video')]);
+  const webm = readFileSync(await dl.path());
+  check('records the optimisation as a .webm video with a duration', dl.suggestedFilename() === 'water-optimisation.webm' && webm.subarray(0, 4).toString('hex') === '1a45dfa3' && webm.subarray(0, 200).includes(Buffer.from([0x44, 0x89, 0x88])) && webm.length > 2000, `${dl.suggestedFilename()} ${webm.length} bytes`);
+}
 
 [dl] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click('#export-gif')]);
 const gifBuf = readFileSync(await dl.path());

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { exportGlb, exportStill, useEditor } from '@clausto/viewport';
-import { canRecordVideo, recordAnimation, renderGif } from './video';
+import { canRecordVideo, canSaveMp4, recordAnimation, renderGif, renderMp4 } from './video';
 import { saveFile } from './save';
 import { components, keyframeBonds, rigidKeyframeAnimation, trajectoryAnimation, vibrationAnimation, type AtomAnimation, type Bond, type Molecule } from '@clausto/core';
 
@@ -56,6 +56,8 @@ export function Animator() {
   const [secondsPerStep, setSecondsPerStep] = useState(0.25);
   const effective: AnimSource = (source === 'vibration' && !hasModes) || (source === 'optimisation' && !hasSteps) ? 'keyframes' : source;
   const modeIndex = mode ?? 0;
+  const [mp4, setMp4] = useState(false);
+  useEffect(() => void canSaveMp4().then(setMp4), []);
 
   const build = () => {
     try {
@@ -105,6 +107,17 @@ export function Animator() {
       const blob = await recordAnimation(r.anim!, { loops: 2 });
       const note = await saveFile(name, await blob.arrayBuffer());
       return `${note} (${(blob.size / 1024 / 1024).toFixed(1)} MB). PowerPoint: Insert > Video > This Device.`;
+    });
+  };
+
+  const onMp4 = () => {
+    const r = build();
+    if (!r?.anim) return;
+    const name = `${baseName(useEditor.getState().fileName)}-${effective}.mp4`;
+    return run('Video', async () => {
+      const mp4 = await renderMp4(r.anim!, { onProgress: (f) => say(`Rendering ${name}… ${Math.round(f * 100)}%`) });
+      const note = await saveFile(name, mp4.buffer.slice(mp4.byteOffset, mp4.byteOffset + mp4.byteLength) as ArrayBuffer);
+      return `${note} (${(mp4.length / 1024 / 1024).toFixed(1)} MB). PowerPoint: Insert > Video > This Device, then Playback > Loop.`;
     });
   };
 
@@ -190,7 +203,12 @@ export function Animator() {
             Save GIF
           </button>
         )}
-        {effective !== 'still' && canRecordVideo() && (
+        {effective !== 'still' && mp4 && (
+          <button id="export-mp4" onClick={onMp4} disabled={busy} title="H.264 video, rendered frame by frame: plays in PowerPoint, Keynote and Google Slides">
+            Save video (.mp4)
+          </button>
+        )}
+        {effective !== 'still' && !mp4 && canRecordVideo() && (
           <button id="record-video" onClick={onVideo} disabled={busy} title="Records the viewport while the animation plays twice (real time)">
             Record video (.webm)
           </button>
