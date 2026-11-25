@@ -76,3 +76,13 @@ kbd { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
   .stage { height: 60vh; }
   .side { border-left: none; border-top: 1px solid var(--line); }
 }
+
+.actions { display: grid; gap: 10px; margin-top: 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.chips button { padding: 4px 8px; font-size: 13px; }
+button.mode { border-style: dashed; }
+.outliner { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.outliner li { display: grid; grid-template-columns: auto 1fr auto auto; gap: 6px; align-items: center; padding: 3px 4px; border-radius: 6px; border: 1px solid transparent; }
+.outliner li.active { border-color: var(--accent); }
+.outliner input { width: 100%; min-width: 0; margin: 0; background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; font-size: 13px; }
+.outliner button.pick, .outliner button.x { padding: 2px 7px; }

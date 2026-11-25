@@ -61,7 +61,7 @@ export function bondSegments(mol: Molecule): Segment[] {
     const B = mol.atoms[b.b];
     if (!A || !B) continue;
     const dir = sub(B.position, A.position);
-    const count = b.order === 3 ? 3 : b.order === 1 ? 1 : 2;
+    const count = b.order === 3 ? 3 : b.order === 1 || b.order === 'dative' ? 1 : 2;
     // offset direction: in the plane of a neighbouring atom when there is one, so double bonds lie in the ring plane
     let off = perpendicular(dir);
     const nb = neighbors(mol, b.a).find((j) => j !== b.b) ?? neighbors(mol, b.b).find((j) => j !== b.a);
@@ -69,7 +69,7 @@ export function bondSegments(mol: Molecule): Segment[] {
       const n = cross(dir, sub(mol.atoms[nb].position, A.position));
       if (Math.hypot(...n) > 1e-6) off = normalize(cross(n, dir));
     }
-    const radius = count === 1 ? 0.11 : 0.065;
+    const radius = b.order === 'dative' ? 0.045 : count === 1 ? 0.11 : 0.065;
     const spread = count === 3 ? 0.17 : 0.11;
     const offsets = count === 1 ? [0] : count === 2 ? [-spread, spread] : [-spread, 0, spread];
     offsets.forEach((o, k) => {

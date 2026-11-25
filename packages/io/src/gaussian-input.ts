@@ -50,7 +50,7 @@ export function parseGaussianInput(text: string): Molecule {
   const bonds = /geom\s*=\s*\(?[^)\s]*connectivity/i.test(routeText)
     ? parseConnectivity(trailing, atoms.length) ?? perceiveBonds(atoms)
     : perceiveBonds(atoms);
-  return { atoms, bonds, job };
+  return { atoms, bonds, groups: [], job };
 }
 
 function parseAtomLine(line: string, lineNo: number): Atom {

@@ -1,7 +1,8 @@
 import { element, isDummySymbol, normalizeSymbol } from './elements';
 import { type Vec3, add, distance, normalize, perpendicular, scale, sub, cross } from './vec';
 
-export type BondOrder = 1 | 1.5 | 2 | 3;
+/** 1.5 = aromatic, 'dative' = coordination / dative bond. */
+export type BondOrder = 1 | 1.5 | 2 | 3 | 'dative';
 
 export interface Atom {
   /** Element symbol, or `X` / `Bq` for dummy atoms. */
@@ -26,9 +27,16 @@ export interface GaussianJob {
   trailing: string;
 }
 
+/** A named set of atoms that moves as one rigid object in Object mode. */
+export interface Group {
+  name: string;
+  atoms: number[];
+}
+
 export interface Molecule {
   atoms: Atom[];
   bonds: Bond[];
+  groups: Group[];
   job: GaussianJob;
 }
 
@@ -41,7 +49,7 @@ export const defaultJob = (): GaussianJob => ({
   trailing: '',
 });
 
-export const emptyMolecule = (): Molecule => ({ atoms: [], bonds: [], job: defaultJob() });
+export const emptyMolecule = (): Molecule => ({ atoms: [], bonds: [], groups: [], job: defaultJob() });
 
 /** Bond tolerance factor applied to the sum of covalent radii. */
 export const BOND_TOLERANCE = 1.15;
@@ -85,7 +93,10 @@ export function deleteAtoms(mol: Molecule, indices: Iterable<number>): Molecule 
   const bonds = mol.bonds
     .filter((b) => map.has(b.a) && map.has(b.b))
     .map((b) => ({ ...b, a: map.get(b.a)!, b: map.get(b.b)! }));
-  return { ...mol, atoms, bonds };
+  const groups = mol.groups
+    .map((g) => ({ ...g, atoms: g.atoms.filter((i) => map.has(i)).map((i) => map.get(i)!) }))
+    .filter((g) => g.atoms.length > 0);
+  return { ...mol, atoms, bonds, groups };
 }
 
 export function addAtom(mol: Molecule, atom: Atom, bondTo?: number): Molecule {
@@ -141,5 +152,5 @@ export function suggestBondedPosition(mol: Molecule, i: number, newElement: stri
 }
 
 export function moleculeFromAtoms(atoms: Atom[], job: Partial<GaussianJob> = {}): Molecule {
-  return { atoms, bonds: perceiveBonds(atoms), job: { ...defaultJob(), ...job } };
+  return { atoms, bonds: perceiveBonds(atoms), groups: [], job: { ...defaultJob(), ...job } };
 }

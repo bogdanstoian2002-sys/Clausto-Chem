@@ -120,6 +120,33 @@ await page.keyboard.press('2');
 await page.waitForTimeout(200);
 if (outDir) await page.screenshot({ path: join(outDir, 'clausto-spacefill.png') });
 
+// ---- Phase 2: groups, Object/Edit mode, bonds, dummy atoms ----
+await page.evaluate(() => window.clausto.getState().load(window.clausto.getState().mol, 'reset.gjf'));
+await page.evaluate(() => window.clausto.getState().setSelection([0, 1]));
+await page.keyboard.press('Control+g');
+let g = await page.evaluate(() => window.clausto.getState().mol.groups);
+check('Ctrl+G groups the selection', g.length === 1 && g[0].atoms.join() === '0,1', JSON.stringify(g));
+await page.evaluate(() => window.clausto.getState().select(0, false));
+s = await state();
+check('Object mode: clicking a grouped atom selects the whole group', s.sel.length === 2);
+await page.keyboard.press('Tab');
+await page.evaluate(() => window.clausto.getState().select(0, false));
+s = await state();
+check('Tab to Edit mode: clicking picks a single atom', s.sel.length === 1);
+// still in Edit mode, so atom 1 can be picked on its own although it is in a group
+await page.evaluate(() => window.clausto.getState().setSelection([1, 2]));
+const nb0 = await page.evaluate(() => window.clausto.getState().mol.bonds.length);
+await page.keyboard.press('f');
+await page.keyboard.press('f');
+let bond = await page.evaluate(() => { const s = window.clausto.getState(); return s.mol.bonds.find((b) => (b.a === 1 && b.b === 2) || (b.a === 2 && b.b === 1)); });
+check('F creates then cycles a bond to double', bond?.order === 2, JSON.stringify(bond) + ' bonds before ' + nb0);
+await page.evaluate(() => window.clausto.getState().setSelection([1, 2, 3]));
+await page.getByRole('button', { name: 'Dummy at centroid' }).click();
+const dummy = await page.evaluate(() => { const m = window.clausto.getState().mol; return m.atoms[m.atoms.length - 1]; });
+check('Dummy at centroid adds an X atom', dummy.element === 'X');
+await page.keyboard.press('Control+z');
+s = await state();
+check('undo removes the dummy', s.n === 4);
 check('no page errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 server.close();

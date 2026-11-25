@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Viewport, useEditor } from '@clausto/viewport';
-import { ELEMENTS, angleDeg, dihedralDeg, distance } from '@clausto/core';
+import { ELEMENTS, angleDeg, dihedralDeg, distance, findBond, bondOrderName, type BondOrder } from '@clausto/core';
 import { parseByName, parseXyz, writeByFormat } from '@clausto/io';
 import { SAMPLES } from './samples';
 
@@ -53,6 +53,7 @@ function Toolbar({ onOpen }: { onOpen: () => void }) {
         <button className={s.tool === 'select' ? 'on' : ''} onClick={() => s.setTool('select')} title="Select atoms (Esc)">Select</button>
         <button className={s.boxSelecting ? 'on' : ''} onClick={() => s.setBoxSelecting(!s.boxSelecting)} title="Box select (B)">Box</button>
         <button className={s.tool === 'add' ? 'on' : ''} onClick={() => s.setTool('add')} title="Add atoms: click an atom to bond a new one, or empty space to place one">Add atom</button>
+        <button className={s.tool === 'bond' ? 'on' : ''} onClick={() => s.setTool('bond')} title="Bond tool: click two atoms to bond them; F cycles single/double/triple/aromatic/dative/none">Bond</button>
         <span className="elements">
           {QUICK_ELEMENTS.map((el) => (
             <button key={el} className={`el ${s.tool === 'add' && s.addElement === el ? 'on' : ''}`} onClick={() => s.setAddElement(el)} title={el === 'X' ? 'Dummy atom (X)' : el}>
@@ -70,6 +71,9 @@ function Toolbar({ onOpen }: { onOpen: () => void }) {
         </span>
       </div>
       <div className="group">
+        <button className="mode" onClick={s.toggleEditMode} title="Tab: Object mode picks whole groups, Edit mode picks single atoms">
+          {s.editMode === 'object' ? 'Object mode' : 'Edit mode'}
+        </button>
         <button onClick={() => startTransform('grab')} title="Move (G), then X/Y/Z to lock an axis">Move G</button>
         <button onClick={() => startTransform('rotate')} title="Rotate (R)">Rotate R</button>
         <button onClick={() => startTransform('scale')} title="Scale (S)">Scale S</button>
@@ -78,7 +82,7 @@ function Toolbar({ onOpen }: { onOpen: () => void }) {
       <div className="group">
         <button className={s.style === 'ballstick' ? 'on' : ''} onClick={() => s.setStyle('ballstick')} title="Ball and stick (1)">Ball & stick</button>
         <button className={s.style === 'spacefill' ? 'on' : ''} onClick={() => s.setStyle('spacefill')} title="Space filling (2)">Space fill</button>
-        <button onClick={s.requestFrame} title="Frame the molecule (F or Home)">Frame</button>
+        <button onClick={s.requestFrame} title="Frame the molecule (Home or .)">Frame</button>
       </div>
     </header>
   );
@@ -100,6 +104,73 @@ function Measurements() {
         {sel.length ? `${sel.length} of ${mol.atoms.length} atoms` : `${mol.atoms.length} atoms, none selected`}
       </p>
       {text ? <p className="measure">{text}</p> : <p className="muted small">Pick 2, 3 or 4 atoms (Shift+click) to measure a distance, angle or dihedral.</p>}
+      <SelectionActions />
+    </section>
+  );
+}
+
+const BOND_BUTTONS: [string, BondOrder | null][] = [
+  ['Single', 1],
+  ['Double', 2],
+  ['Triple', 3],
+  ['Aromatic', 1.5],
+  ['Dative', 'dative'],
+  ['None', null],
+];
+
+function SelectionActions() {
+  const s = useEditor();
+  const sel = s.selection;
+  if (!sel.length) return null;
+  const k = sel.length === 2 ? findBond(s.mol, sel[0], sel[1]) : -1;
+  const current = k >= 0 ? s.mol.bonds[k].order : null;
+  return (
+    <div className="actions">
+      {sel.length === 2 && (
+        <div>
+          <div className="muted small">Bond ({bondOrderName(current)}) · F cycles</div>
+          <div className="chips">
+            {BOND_BUTTONS.map(([label, order]) => (
+              <button key={label} className={current === order ? 'on' : ''} onClick={() => s.bondSelected(order)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="chips">
+        <button onClick={() => s.groupSelected()} title="Ctrl+G">Group</button>
+        <button onClick={() => s.addDummy('centroid')} title="Add a dummy atom X at the geometric centre of the selection">Dummy at centroid</button>
+        <button onClick={() => s.addDummy('mass')} title="Add a dummy atom X at the centre of mass of the selection">Dummy at centre of mass</button>
+      </div>
+    </div>
+  );
+}
+
+function Outliner() {
+  const groups = useEditor((s) => s.mol.groups);
+  const atoms = useEditor((s) => s.mol.atoms.length);
+  const sel = useEditor((s) => s.selection);
+  const { selectGroup, ungroup, renameGroupAt } = useEditor.getState();
+  const grouped = groups.reduce((n, g) => n + g.atoms.length, 0);
+  return (
+    <section>
+      <h3>Outliner</h3>
+      {groups.length === 0 && <p className="muted small">No groups yet. Select atoms and press Ctrl+G to make one; in Object mode it then moves as one piece.</p>}
+      <ul className="outliner">
+        {groups.map((g, i) => {
+          const active = g.atoms.every((a) => sel.includes(a));
+          return (
+            <li key={i} className={active ? 'active' : ''}>
+              <button className="pick" onClick={(e) => selectGroup(i, e.shiftKey)} title="Select this group (Shift adds)">▸</button>
+              <input aria-label="Group name" defaultValue={g.name} key={g.name} onBlur={(e) => renameGroupAt(i, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+              <span className="muted small">{g.atoms.length}</span>
+              <button className="x" onClick={() => ungroup(i)} title="Ungroup (keeps the atoms)">×</button>
+            </li>
+          );
+        })}
+      </ul>
+      {groups.length > 0 && <p className="muted small">{atoms - grouped} atoms not in a group</p>}
     </section>
   );
 }
@@ -147,9 +218,12 @@ const SHORTCUTS: [string, string][] = [
   ['…then type a number', 'Exact Å, degrees or factor (e.g. G Z 1.5 Enter)'],
   ['Enter or click / Esc or right-click', 'Confirm / cancel'],
   ['X or Delete', 'Delete selected atoms'],
+  ['Tab', 'Object mode (pick whole groups) / Edit mode (pick single atoms)'],
+  ['Ctrl+G', 'Group the selection'],
+  ['F', 'With 2 atoms selected: create a bond, then cycle single, double, triple, aromatic, dative, none'],
   ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'],
   ['1 / 2', 'Ball & stick / space fill'],
-  ['F or Home', 'Frame the molecule'],
+  ['Home or .', 'Frame the molecule'],
 ];
 
 export function App() {
@@ -225,6 +299,7 @@ export function App() {
       </main>
       <aside className="side">
         <Measurements />
+        <Outliner />
         <JobPanel />
       </aside>
       <footer className="status">
