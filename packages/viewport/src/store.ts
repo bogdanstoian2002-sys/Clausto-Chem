@@ -101,6 +101,9 @@ export interface EditorState {
   mode: number | null;
   modeAmplitude: number;
   loadLog: (log: GaussianLog, fileName: string) => void;
+  /** Display-only names for groups and molecules, kept in this browser only (never written to files). */
+  aliases: Record<string, string>;
+  setAlias: (key: string, alias: string | null) => void;
   setFrame: (i: number) => void;
   setMode: (i: number | null) => void;
   setModeAmplitude: (a: number) => void;
@@ -115,6 +118,15 @@ export interface EditorState {
 }
 
 let history = new History<Molecule>(emptyMolecule());
+
+const ALIAS_KEY = 'clausto.aliases';
+function readAliases(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(ALIAS_KEY) ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+}
 
 type ChemEngine = { broom: typeof import('@clausto/chem').broom; OCL: typeof import('openchemlib') };
 let chemistry: Promise<ChemEngine> | null = null;
@@ -149,6 +161,18 @@ export const useEditor = create<EditorState>((set, get) => {
     frame: 0,
     mode: null,
     modeAmplitude: 0.6,
+    aliases: readAliases(),
+    setAlias: (key, alias) => {
+      const aliases = { ...get().aliases };
+      if (alias && alias.trim()) aliases[key] = alias.trim();
+      else delete aliases[key];
+      set({ aliases });
+      try {
+        localStorage.setItem(ALIAS_KEY, JSON.stringify(aliases));
+      } catch {
+        /* storage blocked: aliases last for this session only */
+      }
+    },
     editMode: 'object',
     addElement: 'C',
     boxSelecting: false,

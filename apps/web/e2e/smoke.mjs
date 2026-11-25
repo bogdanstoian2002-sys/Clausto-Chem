@@ -211,6 +211,48 @@ if (outDir) await page.screenshot({ path: join(outDir, 'clausto-log.png') });
 await page.getByRole('button', { name: 'Stop' }).click();
 const zf = await page.evaluate(() => window.clausto.getState().mol.atoms[1].position[1]);
 check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, String(zf));
+
+// Ctrl+F search palette
+await page.evaluate(() => { document.activeElement?.blur(); window.clausto.getState().setTool('select'); });
+await page.keyboard.press('Control+f');
+await page.waitForSelector('#palette-input');
+check('Ctrl+F opens the search bar', await page.locator('#palette-input').isVisible());
+await page.fill('#palette-input', 'vibration 3');
+await page.keyboard.press('Enter');
+await page.waitForTimeout(100);
+check('searching "vibration 3" and pressing Enter animates mode 3', (await page.evaluate(() => window.clausto.getState().mode)) === 2);
+await page.evaluate(() => window.clausto.getState().setMode(null));
+await page.keyboard.press('Control+f');
+await page.fill('#palette-input', 'chlorene');
+await page.waitForFunction(() => /Did you mean/.test(document.querySelector('.palette .note')?.textContent ?? ''), null, { timeout: 3000 }).catch(() => {});
+const noteText = await page.locator('.palette .note').first().innerText();
+const firstSug = await page.locator('.palette li').first().innerText();
+check('a typo gives "did you mean" suggestions', /Did you mean/.test(noteText) && /Chlorine/.test(firstSug), firstSug);
+await page.locator('.palette li').first().click();
+check('clicking a suggestion runs it', (await page.evaluate(() => window.clausto.getState().addElement)) === 'Cl');
+await page.evaluate(() => window.clausto.getState().setTool('select'));
+
+// Outliner: separate molecules, filter and display-only rename
+await page.evaluate(() => {
+  const st = window.clausto.getState();
+  const m = st.mol;
+  st.commit({ ...m, atoms: [...m.atoms, { element: 'Na', position: [6, 0, 0] }] });
+});
+await page.waitForSelector('#outliner-filter');
+const rows = await page.locator('.outliner li').count();
+check('outliner lists separate molecules', rows === 2, `${rows} rows: ` + (await page.locator('.outliner').innerText()).replace(/\n/g, ' | '));
+await page.fill('#outliner-filter', 'na');
+check('typing in the outliner filters it', (await page.locator('.outliner li').count()) === 1);
+await page.locator('.outliner li').first().click({ button: 'right' });
+await page.getByText('Rename (only for me)').click();
+await page.keyboard.press('Control+a');
+await page.keyboard.type('Sodium ion');
+await page.keyboard.press('Enter');
+await page.waitForTimeout(50);
+const al = await page.evaluate(() => Object.values(window.clausto.getState().aliases));
+const naName = await page.evaluate(() => window.clausto.getState().mol.groups.length);
+check('right-click rename sets a display-only name', al.includes('Sodium ion') && naName === 0, JSON.stringify(al));
+await page.fill('#outliner-filter', '');
 check('no page errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 server.close();

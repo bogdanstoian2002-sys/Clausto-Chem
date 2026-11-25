@@ -72,3 +72,19 @@ describe('transforms', () => {
     expect(s.atoms[1].position).toEqual([4, 0, 0]);
   });
 });
+
+import { components, formula, moleculeFromAtoms } from './index';
+describe('components and formula', () => {
+  it('splits separate molecules and writes Hill formulas', () => {
+    const m = moleculeFromAtoms([
+      { element: 'O', position: [0, 0, 0] },
+      { element: 'H', position: [0.96, 0, 0] },
+      { element: 'H', position: [-0.24, 0.93, 0] },
+      { element: 'Na', position: [5, 0, 0] },
+    ]);
+    const c = components(m);
+    expect(c).toEqual([[0, 1, 2], [3]]);
+    expect(formula(m, c[0])).toBe('H2O');
+    expect(formula(m, [0, 1, 2, 3])).toBe('H2NaO');
+  });
+});

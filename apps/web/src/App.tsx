@@ -3,6 +3,8 @@ import { Viewport, useEditor } from '@clausto/viewport';
 import { ELEMENTS, FRAGMENTS, angleDeg, dihedralDeg, distance, findBond, bondOrderName, type BondOrder } from '@clausto/core';
 import { parseByName, parseXyz, writeByFormat, parseGaussianLog } from '@clausto/io';
 import { Results } from './Results';
+import { Outliner } from './Outliner';
+import { SearchPalette } from './SearchPalette';
 import { SAMPLES } from './samples';
 
 const QUICK_ELEMENTS = ['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', 'X'];
@@ -19,11 +21,12 @@ function download(name: string, text: string) {
 const baseName = (f: string) => f.replace(/\.[^.]+$/, '') || 'molecule';
 const startTransform = (mode: 'grab' | 'rotate' | 'scale') => window.dispatchEvent(new CustomEvent('clausto:transform', { detail: mode }));
 
-function Toolbar({ onOpen }: { onOpen: () => void }) {
+function Toolbar({ onOpen, onSearch }: { onOpen: () => void; onSearch: () => void }) {
   const s = useEditor();
   return (
     <header className="toolbar">
       <div className="brand">Clausto</div>
+      <button className="searchbox" onClick={onSearch} title="Search everything (Ctrl+F)">🔍 Search… <kbd>Ctrl+F</kbd></button>
       <div className="group">
         <button onClick={onOpen} title="Open .xyz, .gjf, .com, or Gaussian .log/.out (Ctrl+O)">Open</button>
         <select
@@ -203,34 +206,6 @@ function SelectionActions() {
   );
 }
 
-function Outliner() {
-  const groups = useEditor((s) => s.mol.groups);
-  const atoms = useEditor((s) => s.mol.atoms.length);
-  const sel = useEditor((s) => s.selection);
-  const { selectGroup, ungroup, renameGroupAt } = useEditor.getState();
-  const grouped = groups.reduce((n, g) => n + g.atoms.length, 0);
-  return (
-    <section>
-      <h3>Outliner</h3>
-      {groups.length === 0 && <p className="muted small">No groups yet. Select atoms and press Ctrl+G to make one; in Object mode it then moves as one piece.</p>}
-      <ul className="outliner">
-        {groups.map((g, i) => {
-          const active = g.atoms.every((a) => sel.includes(a));
-          return (
-            <li key={i} className={active ? 'active' : ''}>
-              <button className="pick" onClick={(e) => selectGroup(i, e.shiftKey)} title="Select this group (Shift adds)">▸</button>
-              <input aria-label="Group name" defaultValue={g.name} key={g.name} onBlur={(e) => renameGroupAt(i, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
-              <span className="muted small">{g.atoms.length}</span>
-              <button className="x" onClick={() => ungroup(i)} title="Ungroup (keeps the atoms)">×</button>
-            </li>
-          );
-        })}
-      </ul>
-      {groups.length > 0 && <p className="muted small">{atoms - grouped} atoms not in a group</p>}
-    </section>
-  );
-}
-
 function JobPanel() {
   const job = useEditor((s) => s.mol.job);
   const setJob = useEditor((s) => s.setJob);
@@ -266,6 +241,7 @@ function JobPanel() {
 const SHORTCUTS: [string, string][] = [
   ['Left drag / right drag / wheel', 'Orbit / pan / zoom'],
   ['Click, Shift+click', 'Select, add to selection'],
+  ['Ctrl+F', 'Search everything: commands, fragments, elements, atoms, groups'],
   ['A, Alt+A', 'Select all (toggle), deselect all'],
   ['B then drag', 'Box select'],
   ['G / R / S', 'Move / rotate / scale the selection'],
@@ -288,6 +264,7 @@ export function App() {
   const transform = useEditor((s) => s.transform);
   const box = useEditor((s) => s.box);
   const [help, setHelp] = useState(false);
+  const [palette, setPalette] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
   const openFile = async (file: File) => {
@@ -307,6 +284,10 @@ export function App() {
     if (!st.mol.atoms.length) st.load(parseXyz(SAMPLES[3].xyz), 'aspirin.gjf');
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement)?.closest?.('input,textarea,select');
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setPalette(true);
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         fileInput.current?.click();
@@ -337,7 +318,19 @@ export function App() {
         if (f) openFile(f);
       }}
     >
-      <Toolbar onOpen={() => fileInput.current?.click()} />
+      <Toolbar onOpen={() => fileInput.current?.click()} onSearch={() => setPalette(true)} />
+      <SearchPalette
+        open={palette}
+        onClose={() => setPalette(false)}
+        hooks={{
+          onOpen: () => fileInput.current?.click(),
+          onSave: (fmt) => {
+            const s = useEditor.getState();
+            download(`${baseName(s.fileName)}.${fmt}`, writeByFormat(s.mol, fmt));
+          },
+          onHelp: () => setHelp(true),
+        }}
+      />
       <input
         ref={fileInput}
         type="file"
