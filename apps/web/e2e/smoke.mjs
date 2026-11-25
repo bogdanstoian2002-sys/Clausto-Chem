@@ -1,0 +1,126 @@
+// End-to-end smoke test: builds nothing, expects `pnpm build` to have run. Usage: node apps/web/e2e/smoke.mjs [outDir]
+import { chromium } from 'playwright';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const dist = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+const outDir = process.argv[2];
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const server = createServer(async (req, res) => {
+  try {
+    const p = join(dist, req.url === '/' ? 'index.html' : decodeURIComponent(req.url.split('?')[0]));
+    res.writeHead(200, { 'Content-Type': types[extname(p)] ?? 'application/octet-stream' });
+    res.end(await readFile(p));
+  } catch {
+    res.writeHead(404).end();
+  }
+}).listen(0);
+const port = server.address().port;
+
+let failures = 0;
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
+  if (!ok) failures++;
+};
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+await page.goto(`http://localhost:${port}/`);
+await page.waitForFunction(() => window.clausto?.getState().mol.atoms.length > 0);
+await page.waitForTimeout(500);
+const state = () => page.evaluate(() => {
+  const s = window.clausto.getState();
+  return { n: s.mol.atoms.length, sel: s.selection, pos: s.mol.atoms.map((a) => a.position), canUndo: s.canUndo, t: s.transform };
+});
+
+let s = await state();
+check('loads the aspirin sample', s.n === 21, `${s.n} atoms`);
+if (outDir) await page.screenshot({ path: join(outDir, 'clausto-start.png') });
+
+// click on the centre of the canvas should pick an atom or clear the selection without errors
+const canvas = page.locator('canvas').first();
+const box = await canvas.boundingBox();
+await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2);
+
+await page.keyboard.press('a');
+s = await state();
+check('A selects all', s.sel.length === 21);
+
+const before = s.pos;
+await page.keyboard.press('g');
+await page.keyboard.press('z');
+await page.keyboard.type('1.5');
+s = await state();
+check('HUD shows the typed move', /Move along Z: 1\.5/.test(s.t?.text ?? ''), s.t?.text);
+await page.keyboard.press('Enter');
+s = await state();
+const dz = s.pos.map((p, i) => p[2] - before[i][2]);
+check('G Z 1.5 moves every atom +1.5 Å in z', dz.every((d) => Math.abs(d - 1.5) < 1e-9));
+check('x and y unchanged', s.pos.every((p, i) => p[0] === before[i][0] && p[1] === before[i][1]));
+
+await page.keyboard.press('Control+z');
+s = await state();
+check('Ctrl+Z undoes the move', s.pos.every((p, i) => p[2] === before[i][2]));
+
+// rotate 90° about X with typed value
+await page.keyboard.press('r');
+await page.keyboard.press('x');
+await page.keyboard.type('90');
+await page.keyboard.press('Enter');
+s = await state();
+const c = before.reduce((a, p) => [a[0] + p[0] / 21, a[1] + p[1] / 21, a[2] + p[2] / 21], [0, 0, 0]);
+const ok = s.pos.every((p, i) => {
+  const v = [before[i][0] - c[0], before[i][1] - c[1], before[i][2] - c[2]];
+  const exp = [v[0], -v[2], v[1]]; // +90° about X
+  return Math.abs(p[0] - c[0] - exp[0]) < 1e-6 && Math.abs(p[1] - c[1] - exp[1]) < 1e-6 && Math.abs(p[2] - c[2] - exp[2]) < 1e-6;
+});
+check('R X 90 rotates +90° about X through the centroid', ok);
+
+// cancel leaves geometry unchanged
+const mid = s.pos;
+await page.keyboard.press('g');
+await page.mouse.move(box.x + box.width / 2 + 200, box.y + box.height / 2 + 60);
+await page.keyboard.press('Escape');
+s = await state();
+check('Esc cancels a mouse move', JSON.stringify(s.pos) === JSON.stringify(mid));
+
+// mouse move along Y lock moves only y
+await page.keyboard.press('g');
+await page.keyboard.press('y');
+await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 - 100);
+await page.mouse.down();
+await page.mouse.up();
+s = await state();
+const moved = s.pos.map((p, i) => [p[0] - mid[i][0], p[1] - mid[i][1], p[2] - mid[i][2]]);
+check('G Y with the mouse moves only along Y', moved.every((d) => d[0] === 0 && d[2] === 0) && Math.abs(moved[0][1]) > 0.1, `dy=${moved[0][1].toFixed(3)}`);
+
+// delete, add atom
+await page.keyboard.press('Alt+a');
+await page.evaluate(() => window.clausto.getState().setSelection([20]));
+await page.keyboard.press('x');
+s = await state();
+check('X deletes the selected atom', s.n === 20);
+await page.evaluate(() => window.clausto.getState().setAddElement('Cl'));
+await page.evaluate(() => window.clausto.getState().addAtomNear(0));
+s = await state();
+check('adds a bonded Cl', s.n === 21);
+
+// open a .gjf via the file input
+await page.setInputFiles('input[type=file]', { name: 'test.gjf', mimeType: 'text/plain', buffer: Buffer.from('%chk=a.chk\n#p hf/sto-3g\n\nt\n\n0 1\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\nX 0 0 1\n\n') });
+await page.waitForFunction(() => window.clausto.getState().fileName === 'test.gjf', null, { timeout: 5000 }).catch(() => {});
+s = await state();
+check('opens a .gjf with a dummy atom', s.n === 4);
+
+await page.keyboard.press('2');
+await page.waitForTimeout(200);
+if (outDir) await page.screenshot({ path: join(outDir, 'clausto-spacefill.png') });
+
+check('no page errors', errors.length === 0, errors.join(' | '));
+await browser.close();
+server.close();
+process.exit(failures ? 1 : 0);

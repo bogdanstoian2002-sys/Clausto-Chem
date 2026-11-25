@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import { parseXyz, parseXyzFrames, writeXyz, parseGaussianInput, writeGaussianInput, parseByName } from './index';
+
+const WATER_XYZ = `3
+water
+O   0.000000   0.000000   0.117300
+H   0.000000   0.757200  -0.469200
+H   0.000000  -0.757200  -0.469200
+`;
+
+const GJF = `%chk=ts.chk
+%mem=8GB
+#p B3LYP/6-31G(d)
+ opt=(calcfc,ts) freq
+
+Transition state guess
+second title line
+
+-1 2
+C       0.0   0.0   0.0
+O1      1.2   0.0   0.0
+H      -0.6   0.9   0.0
+X       0.0   0.0   2.0
+Cl-Bq   5.0   5.0   5.0
+
+C 0 1.0 2.0 3.0 F
+`;
+
+describe('xyz', () => {
+  it('parses atoms and perceives bonds', () => {
+    const m = parseXyz(WATER_XYZ);
+    expect(m.atoms.map((a) => a.element)).toEqual(['O', 'H', 'H']);
+    expect(m.bonds).toHaveLength(2);
+    expect(m.job.title).toBe('water');
+  });
+  it('round-trips', () => {
+    const m = parseXyz(WATER_XYZ);
+    const again = parseXyz(writeXyz(m));
+    expect(again.atoms).toEqual(m.atoms);
+  });
+  it('reads multiple frames', () => {
+    expect(parseXyzFrames(WATER_XYZ + WATER_XYZ)).toHaveLength(2);
+  });
+  it('accepts atomic numbers and labels', () => {
+    const m = parseXyz('2\n\n6 0 0 0\nC2 1.5 0 0\n');
+    expect(m.atoms.map((a) => a.element)).toEqual(['C', 'C']);
+  });
+  it('reports a helpful error', () => {
+    expect(() => parseXyz('abc')).toThrow(/atom count/);
+  });
+});
+
+describe('gaussian input', () => {
+  it('reads link0, multi-line route, title, charge/multiplicity, dummies and trailing sections', () => {
+    const m = parseGaussianInput(GJF);
+    expect(m.job.link0).toEqual(['%chk=ts.chk', '%mem=8GB']);
+    expect(m.job.route).toBe('#p B3LYP/6-31G(d) opt=(calcfc,ts) freq');
+    expect(m.job.title).toBe('Transition state guess second title line');
+    expect([m.job.charge, m.job.multiplicity]).toEqual([-1, 2]);
+    expect(m.atoms.map((a) => a.element)).toEqual(['C', 'O', 'H', 'X', 'Bq']);
+    expect(m.job.trailing).toBe('C 0 1.0 2.0 3.0 F');
+    // dummy atoms never bond
+    expect(m.bonds.some((b) => b.a >= 3 || b.b >= 3)).toBe(false);
+  });
+  it('round-trips through the writer', () => {
+    const m = parseGaussianInput(GJF);
+    const text = writeGaussianInput(m);
+    const again = parseGaussianInput(text);
+    expect(again.atoms).toEqual(m.atoms);
+    expect(again.job).toEqual(m.job);
+    expect(text.endsWith('\n\n')).toBe(true);
+  });
+  it('reads freeze flags', () => {
+    const m = parseGaussianInput('#p hf\n\nt\n\n0 1\nC -1 0.0 0.0 0.0\nH 0 1.09 0 0\n\n');
+    expect(m.atoms[1].position).toEqual([1.09, 0, 0]);
+  });
+  it('rejects Z-matrix with a clear message', () => {
+    expect(() => parseGaussianInput('#p hf\n\nt\n\n0 1\nO\nH 1 0.96\n\n')).toThrow(/Z-matrix/);
+  });
+  it('uses connectivity when geom=connectivity', () => {
+    const m = parseGaussianInput('#p hf geom=connectivity\n\nt\n\n0 1\nC 0 0 0\nO 1.2 0 0\n\n1 2 2.0\n2\n\n');
+    expect(m.bonds).toEqual([{ a: 0, b: 1, order: 2 }]);
+  });
+});
+
+describe('parseByName', () => {
+  it('dispatches by extension', () => {
+    expect(parseByName('a.XYZ', WATER_XYZ).atoms).toHaveLength(3);
+    expect(() => parseByName('a.pdb', '')).toThrow(/Unsupported/);
+  });
+});

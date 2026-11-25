@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { History, angleDeg, dihedralDeg, rotateAbout, perceiveBonds, deleteAtoms, addAtom, emptyMolecule, suggestBondedPosition, distance, element } from './index';
+
+describe('geometry', () => {
+  it('angle and dihedral', () => {
+    expect(angleDeg([1, 0, 0], [0, 0, 0], [0, 1, 0])).toBeCloseTo(90);
+    expect(dihedralDeg([1, 0, 0], [0, 0, 0], [0, 0, 1], [0, 1, 1])).toBeCloseTo(90);
+    expect(dihedralDeg([1, 0, 0], [0, 0, 0], [0, 0, 1], [1, 0, 1])).toBeCloseTo(0);
+  });
+  it('rotates about an axis', () => {
+    const p = rotateAbout([1, 0, 0], [0, 0, 0], [0, 0, 1], Math.PI / 2);
+    expect(p[0]).toBeCloseTo(0);
+    expect(p[1]).toBeCloseTo(1);
+  });
+});
+
+describe('molecule editing', () => {
+  it('deletes atoms and renumbers bonds', () => {
+    const atoms = [
+      { element: 'H', position: [0, 0, 0] as [number, number, number] },
+      { element: 'O', position: [0.96, 0, 0] as [number, number, number] },
+      { element: 'H', position: [1.2, 0.93, 0] as [number, number, number] },
+    ];
+    const m = { ...emptyMolecule(), atoms, bonds: perceiveBonds(atoms) };
+    expect(m.bonds).toHaveLength(2);
+    const d = deleteAtoms(m, [0]);
+    expect(d.atoms).toHaveLength(2);
+    expect(d.bonds).toEqual([{ a: 0, b: 1, order: 1 }]);
+  });
+  it('adds a bonded atom at a sensible distance', () => {
+    let m = addAtom(emptyMolecule(), { element: 'C', position: [0, 0, 0] });
+    const p = suggestBondedPosition(m, 0, 'H');
+    m = addAtom(m, { element: 'H', position: p }, 0);
+    expect(distance(m.atoms[0].position, m.atoms[1].position)).toBeCloseTo(1.07, 2);
+    const p2 = suggestBondedPosition(m, 0, 'H');
+    expect(angleDeg(m.atoms[1].position, [0, 0, 0], p2)).toBeGreaterThan(100);
+  });
+  it('knows dummies', () => {
+    expect(element('X')?.z).toBe(0);
+    expect(element('bq')?.symbol).toBe('Bq');
+    expect(element(26)?.symbol).toBe('Fe');
+  });
+});
+
+describe('history', () => {
+  it('undoes and redoes', () => {
+    const h = new History(1);
+    h.push(2);
+    h.push(3);
+    expect(h.undo()).toBe(2);
+    expect(h.undo()).toBe(1);
+    expect(h.redo()).toBe(2);
+    h.push(5);
+    expect(h.canRedo).toBe(false);
+  });
+});
+
+import { translateAtoms, rotateAtoms, scaleAtoms } from './index';
+describe('transforms', () => {
+  const m = { ...emptyMolecule(), atoms: [{ element: 'C', position: [1, 0, 0] as [number, number, number] }, { element: 'C', position: [2, 0, 0] as [number, number, number] }] };
+  it('translates only selected atoms', () => {
+    const t = translateAtoms(m, [1], [0, 0, 1.5]);
+    expect(t.atoms[0].position).toEqual([1, 0, 0]);
+    expect(t.atoms[1].position).toEqual([2, 0, 1.5]);
+  });
+  it('rotates about a centre', () => {
+    const r = rotateAtoms(m, [0, 1], [0, 0, 0], [0, 0, 1], Math.PI);
+    expect(r.atoms[1].position[0]).toBeCloseTo(-2);
+  });
+  it('scales along one axis', () => {
+    const s = scaleAtoms(m, [0, 1], [0, 0, 0], 2, [1, 0, 0]);
+    expect(s.atoms[1].position).toEqual([4, 0, 0]);
+  });
+});
