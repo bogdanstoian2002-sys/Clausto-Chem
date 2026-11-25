@@ -86,3 +86,7 @@ button.mode { border-style: dashed; }
 .outliner li.active { border-color: var(--accent); }
 .outliner input { width: 100%; min-width: 0; margin: 0; background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; font-size: 13px; }
 .outliner button.pick, .outliner button.x { padding: 2px 7px; }
+
+.row-inline { display: flex; gap: 6px; align-items: center; }
+.row-inline input, .row-inline select { flex: 1; min-width: 0; margin: 0; }
+.measure-edit { display: grid; gap: 4px; color: var(--text) !important; font-size: 13px !important; }
