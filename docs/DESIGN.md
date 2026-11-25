@@ -73,16 +73,24 @@ Consequences:
 * **Freezing atoms/groups** is not exposed by OpenChemLib's options yet. Phase 3 needs either a small patch upstream or our own minimiser loop over its energy terms.
 * OpenChemLib needs its `resources.json` (about 1.3 MB) loaded once at startup. Load it lazily the first time the broom is used.
 
-### 4.2 Animated `.glb` for PowerPoint: export is valid, PowerPoint check pending
+### 4.2 Animated `.glb` for PowerPoint: works with skeletal animation only
 
-A test scene (water molecule whose H atoms stretch and return while the molecule spins, 2 s loop) was exported in headless Chromium with Three.js 0.187 `GLTFExporter` (`binary: true`, one animation clip). The Khronos glTF Validator reports **0 errors and 0 warnings** and one animation.
+Three test files were exported in headless Chromium with Three.js 0.187 `GLTFExporter` (`binary: true`). All three pass the Khronos glTF Validator with 0 errors. They were then inserted into PowerPoint through Insert > 3D Models:
+
+| Test file | Animation method | PowerPoint |
+| --- | --- | --- |
+| Water, H atoms stretch while the molecule spins | Node transforms on atom nodes | Static, no Scene |
+| Water, whole molecule bounces | Node transform on the root node | Static, no Scene |
+| Water, symmetric stretch vibration | **Skeletal: one bone per atom, skinned meshes** | **Animates, shows a Scene** |
+
+PowerPoint ignores plain node animation and only plays **skinned (skeletal) animation**.
 
 Export rules this sets:
-* Animate with **node transforms** (translation, rotation, scale) and one node per atom or bond. This is the most widely supported kind of glTF animation, PowerPoint included. Avoid morph targets and GPU instancing extensions for PowerPoint exports.
-* Reuse one sphere geometry per element and one cylinder for bonds to keep files small.
+* Every animated PowerPoint export is a **rig**: one bone per atom, plus one per bond end so bonds can stretch and turn. Each atom mesh is skinned 100% to its bone, and the keyframes move the bones.
+* Merge all atoms of one element into one skinned mesh (one material per element), and put skinned meshes at the scene root, which keeps the validator clean.
+* Plain node animation is still fine for the in-app viewer and for other glTF viewers, but the PowerPoint export path always bakes to the rig.
 * Bake the scene to real-world-sized, centred coordinates so the model opens sensibly on a slide.
-
-Still to confirm by hand: inserting the file through PowerPoint's Insert > 3D Models and checking that the animation plays.
+* Static (non-animated) exports need no rig.
 
 ## 5. Roadmap
 
