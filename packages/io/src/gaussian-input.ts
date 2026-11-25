@@ -1,4 +1,4 @@
-import { type Atom, type Molecule, defaultJob, perceiveBonds, normalizeSymbol, isDummySymbol, element } from '@clausto/core';
+import { type Atom, type Molecule, defaultJob, perceiveBonds, normalizeSymbol, isDummySymbol, element, assignBondOrders } from '@clausto/core';
 import { fmt } from './xyz';
 
 /**
@@ -48,9 +48,10 @@ export function parseGaussianInput(text: string): Molecule {
   const routeText = route.join(' ');
   const job = { ...defaultJob(), link0, route: routeText, title: title.join(' '), charge: cm[0], multiplicity: cm[1], trailing };
   const bonds = /geom\s*=\s*\(?[^)\s]*connectivity/i.test(routeText)
-    ? parseConnectivity(trailing, atoms.length) ?? perceiveBonds(atoms)
-    : perceiveBonds(atoms);
-  return { atoms, bonds, groups: [], job };
+    ? parseConnectivity(trailing, atoms.length)
+    : undefined;
+  if (bonds) return { atoms, bonds, groups: [], job };
+  return assignBondOrders({ atoms, bonds: perceiveBonds(atoms), groups: [], job });
 }
 
 function parseAtomLine(line: string, lineNo: number): Atom {
@@ -61,7 +62,9 @@ function parseAtomLine(line: string, lineNo: number): Atom {
     throw new Error(`Gaussian input line ${lineNo}: only Cartesian coordinates are supported for now (Z-matrix is planned)`);
   }
   const xyz = nums.slice(-3) as [number, number, number];
-  return { element: elementFromGaussianToken(parts[0], lineNo), position: xyz };
+  const atom: Atom = { element: elementFromGaussianToken(parts[0], lineNo), position: xyz };
+  if (nums.length === 4 && nums[0] === -1) atom.frozen = true;
+  return atom;
 }
 
 function elementFromGaussianToken(token: string, lineNo: number): string {
@@ -102,8 +105,10 @@ export function writeGaussianInput(mol: Molecule): string {
   out.push(...job.link0);
   out.push(job.route.trim().startsWith('#') ? job.route.trim() : `# ${job.route.trim()}`);
   out.push('', job.title.trim() || 'Title', '', `${job.charge} ${job.multiplicity}`);
+  const anyFrozen = mol.atoms.some((a) => a.frozen);
   for (const a of mol.atoms) {
-    out.push(` ${a.element.padEnd(16)}${fmt(a.position[0])}${fmt(a.position[1])}${fmt(a.position[2])}`);
+    const code = anyFrozen ? (a.frozen ? ' -1' : '  0') : '';
+    out.push(` ${a.element.padEnd(16)}${code}${fmt(a.position[0])}${fmt(a.position[1])}${fmt(a.position[2])}`);
   }
   out.push('');
   if (job.trailing.trim()) out.push(job.trailing, '');

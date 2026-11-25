@@ -87,6 +87,11 @@ export interface EditorState {
   setInternal: (value: number) => void;
   /** Insert a library fragment: replaces a selected terminal atom when it is a substituent, otherwise places it beside the molecule. */
   insertFragment: (name: string) => void;
+  /** Freeze (true) or unfreeze the selected atoms for the broom. */
+  freezeSelected: (frozen: boolean) => void;
+  /** Run the broom (force-field clean-up). Loads the chemistry engine on first use. */
+  runBroom: () => Promise<void>;
+  busy: boolean;
   ungroup: (groupIndex: number) => void;
   renameGroupAt: (groupIndex: number, name: string) => void;
   selectGroup: (groupIndex: number, additive?: boolean) => void;
@@ -99,6 +104,24 @@ export interface EditorState {
 
 let history = new History<Molecule>(emptyMolecule());
 
+type ChemEngine = { broom: typeof import('@clausto/chem').broom; OCL: typeof import('openchemlib') };
+let chemistry: Promise<ChemEngine> | null = null;
+let resourcesUrl = 'openchemlib-resources.json';
+/** Where the app serves OpenChemLib's resources.json (the web app sets this from its bundler). */
+export function setChemResourcesUrl(url: string) {
+  resourcesUrl = url;
+}
+/** The chemistry engine (~1 MB plus 1.3 MB of force-field tables) loads only when first needed. */
+function loadChemistry(): Promise<ChemEngine> {
+  chemistry ??= (async () => {
+    const [OCL, chem] = await Promise.all([import('openchemlib'), import('@clausto/chem')]);
+    await OCL.Resources.registerFromUrl(resourcesUrl);
+    return { OCL, broom: chem.broom };
+  })();
+  chemistry.catch(() => (chemistry = null));
+  return chemistry;
+}
+
 export const useEditor = create<EditorState>((set, get) => {
   const sync = (mol: Molecule, extra: Partial<EditorState> = {}) =>
     set({ mol, canUndo: history.canUndo, canRedo: history.canRedo, ...extra });
@@ -109,6 +132,7 @@ export const useEditor = create<EditorState>((set, get) => {
     selection: [],
     style: 'ballstick',
     tool: 'select',
+    busy: false,
     editMode: 'object',
     addElement: 'C',
     boxSelecting: false,
@@ -225,6 +249,27 @@ export const useEditor = create<EditorState>((set, get) => {
         });
       } catch (e) {
         set({ message: (e as Error).message });
+      }
+    },
+    freezeSelected: (frozen) => {
+      const { mol, selection } = get();
+      if (!selection.length) return set({ message: 'Select atoms to freeze first' });
+      const sel = new Set(selection);
+      const atoms = mol.atoms.map((a, i) => (sel.has(i) ? (frozen ? { ...a, frozen: true } : (({ frozen: _f, ...rest }) => rest)(a)) : a));
+      sync(history.push({ ...mol, atoms }), { message: `${frozen ? 'Froze' : 'Unfroze'} ${selection.length} atom(s)${frozen ? '; the broom will not move them' : ''}` });
+    },
+    runBroom: async () => {
+      if (get().busy) return;
+      set({ busy: true, message: 'Cleaning…' });
+      try {
+        const engine = await loadChemistry();
+        const r = engine.broom(engine.OCL, get().mol);
+        if (r.mol !== get().mol) sync(history.push(r.mol));
+        set({ message: r.message });
+      } catch (e) {
+        set({ message: `Broom failed: ${(e as Error).message}` });
+      } finally {
+        set({ busy: false });
       }
     },
     groupSelected: (name) => {

@@ -1,4 +1,5 @@
 import { element, isDummySymbol, normalizeSymbol } from './elements';
+import { assignBondOrders } from './bondorders';
 import { type Vec3, add, distance, normalize, perpendicular, scale, sub, cross } from './vec';
 
 /** 1.5 = aromatic, 'dative' = coordination / dative bond. */
@@ -8,6 +9,8 @@ export interface Atom {
   /** Element symbol, or `X` / `Bq` for dummy atoms. */
   element: string;
   position: Vec3;
+  /** Held in place by the broom; written as Gaussian freeze code -1. */
+  frozen?: boolean;
 }
 
 export interface Bond {
@@ -152,5 +155,5 @@ export function suggestBondedPosition(mol: Molecule, i: number, newElement: stri
 }
 
 export function moleculeFromAtoms(atoms: Atom[], job: Partial<GaussianJob> = {}): Molecule {
-  return { atoms, bonds: perceiveBonds(atoms), groups: [], job: { ...defaultJob(), ...job } };
+  return assignBondOrders({ atoms, bonds: perceiveBonds(atoms), groups: [], job: { ...defaultJob(), ...job } });
 }

@@ -74,6 +74,14 @@ describe('gaussian input', () => {
     const m = parseGaussianInput('#p hf\n\nt\n\n0 1\nC -1 0.0 0.0 0.0\nH 0 1.09 0 0\n\n');
     expect(m.atoms[1].position).toEqual([1.09, 0, 0]);
   });
+  it('round-trips frozen atoms as freeze code -1', () => {
+    const m = parseGaussianInput('#p hf\n\nt\n\n0 1\nC -1 0.0 0.0 0.0\nH 0 1.09 0 0\n\n');
+    expect(m.atoms[0].frozen).toBe(true);
+    expect(m.atoms[1].frozen).toBeUndefined();
+    const text = writeGaussianInput(m);
+    expect(text).toMatch(/ C\s+-1\s+0\.0+/);
+    expect(parseGaussianInput(text).atoms.map((a) => !!a.frozen)).toEqual([true, false]);
+  });
   it('rejects Z-matrix with a clear message', () => {
     expect(() => parseGaussianInput('#p hf\n\nt\n\n0 1\nO\nH 1 0.96\n\n')).toThrow(/Z-matrix/);
   });

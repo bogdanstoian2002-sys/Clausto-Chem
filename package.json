@@ -10,6 +10,7 @@
     "e2e": "node apps/web/e2e/smoke.mjs"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
     "playwright": "1.63.0",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4"

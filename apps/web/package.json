@@ -17,7 +17,9 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "three": "^0.181.0",
-    "zustand": "^5.0.8"
+    "zustand": "^5.0.8",
+    "@clausto/chem": "workspace:*",
+    "openchemlib": "9.26.0"
   },
   "devDependencies": {
     "@types/react": "^19.2.2",

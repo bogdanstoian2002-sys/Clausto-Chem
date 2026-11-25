@@ -10,5 +10,7 @@ createRoot(document.getElementById('root')!).render(
 );
 
 // Expose the editor store for scripting from the browser console and for end-to-end tests.
-import { useEditor } from '@clausto/viewport';
+import { useEditor, setChemResourcesUrl } from '@clausto/viewport';
+import oclResourcesUrl from 'ocl-resources.json?url';
+setChemResourcesUrl(oclResourcesUrl);
 (window as unknown as { clausto: typeof useEditor }).clausto = useEditor;

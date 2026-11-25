@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const dist = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 const outDir = process.argv[2];
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 const server = createServer(async (req, res) => {
   try {
     const p = join(dist, req.url === '/' ? 'index.html' : decodeURIComponent(req.url.split('?')[0]));
@@ -170,6 +170,26 @@ await page.selectOption('#fragment-choice', 'Na+');
 await page.getByRole('button', { name: 'Insert' }).click();
 const job = await page.evaluate(() => window.clausto.getState().mol.job.charge);
 check('inserting Na+ adds +1 to the job charge', job === 1);
+// ---- Phase 3: broom ----
+const sloppy = '#p hf\n\nsloppy ethanol\n\n0 1\nC 0 0 0\nC 1.7 0.2 0\nO 2.3 1.5 0.3\nH -0.4 1.1 0\nH -0.5 -0.6 0.8\nH -0.3 -0.5 -0.9\nH 2.0 -0.4 0.9\nH 2.1 -0.3 -0.9\nH 3.2 1.6 0.1\n\n';
+await page.setInputFiles('input[type=file]', { name: 'sloppy.gjf', mimeType: 'text/plain', buffer: Buffer.from(sloppy) });
+await page.waitForFunction(() => window.clausto.getState().fileName === 'sloppy.gjf');
+await page.getByRole('button', { name: 'Clean (broom)' }).click();
+await page.waitForFunction(() => /Cleaned|failed/.test(window.clausto.getState().message), null, { timeout: 20000 });
+let msg = await page.evaluate(() => window.clausto.getState().message);
+const atomDist = (a, b) => page.evaluate(([a, b]) => { const p = window.clausto.getState().mol.atoms; return Math.hypot(...p[a].position.map((v, k) => v - p[b].position[k])); }, [a, b]);
+let cc = await atomDist(0, 1);
+check('broom (MMFF94s) fixes a stretched C-C bond', Math.abs(cc - 1.51) < 0.05, `${cc.toFixed(3)} Å · ${msg}`);
+await page.keyboard.press('Control+z');
+await page.evaluate(() => { const s = window.clausto.getState(); if (s.editMode !== 'edit') s.toggleEditMode(); s.setSelection([0, 1]); s.freezeSelected(true); s.say(''); });
+await page.getByRole('button', { name: 'Clean (broom)' }).click();
+await page.waitForFunction(() => /Cleaned|failed/.test(window.clausto.getState().message), null, { timeout: 20000 });
+msg = await page.evaluate(() => window.clausto.getState().message);
+cc = await atomDist(0, 1);
+const co = await atomDist(1, 2);
+check('frozen atoms stay put while the rest is cleaned', Math.abs(cc - Math.hypot(1.7, 0.2)) < 1e-9 && Math.abs(co - 1.43) < 0.08, `C-C ${cc.toFixed(3)}, C-O ${co.toFixed(3)} · ${msg}`);
+const gjf = await page.evaluate(() => window.clausto.getState().mol.atoms.filter((a) => a.frozen).length);
+check('two atoms marked frozen', gjf === 2);
 check('no page errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 server.close();

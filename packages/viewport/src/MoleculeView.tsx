@@ -147,12 +147,38 @@ function SelectionHalo() {
   );
 }
 
+function FrozenMarkers() {
+  const mol = useEditor((s) => s.mol);
+  const style = useEditor((s) => s.style);
+  const frozen = useMemo(() => mol.atoms.flatMap((a, i) => (a.frozen ? [i] : [])), [mol]);
+  const ref = useRef<THREE.InstancedMesh>(null!);
+  const cap = Math.max(16, 2 ** Math.ceil(Math.log2(frozen.length + 1)));
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    const m = new THREE.Matrix4();
+    frozen.forEach((i, k) => {
+      const a = mol.atoms[i];
+      const r = atomRadius(a.element, style) * 1.05 + 0.06;
+      m.makeScale(r, r, r).setPosition(a.position[0], a.position[1], a.position[2]);
+      mesh.setMatrixAt(k, m);
+    });
+    mesh.count = frozen.length;
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [mol, style, frozen]);
+  return (
+    <instancedMesh key={cap} ref={ref} args={[sphereGeo, undefined, cap]} frustumCulled={false} raycast={() => null} renderOrder={1}>
+      <meshBasicMaterial color="#4fc3ff" wireframe transparent opacity={0.6} />
+    </instancedMesh>
+  );
+}
+
 export function MoleculeView() {
   const style = useEditor((s) => s.style);
   return (
     <group>
       <Atoms />
       {style === 'ballstick' && <Bonds />}
+      <FrozenMarkers />
       <SelectionHalo />
     </group>
   );
