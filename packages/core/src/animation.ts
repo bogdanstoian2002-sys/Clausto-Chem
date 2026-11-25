@@ -1,3 +1,4 @@
+import type { Bond, Molecule } from './molecule';
 import type { Vec3 } from './vec';
 
 /**
@@ -8,12 +9,55 @@ export interface AtomAnimation {
   name: string;
   times: number[];
   frames: Vec3[][];
+  /**
+   * Bonds that form or break during the animation: every bond of any keyframe, with its visibility
+   * (0 = gone, 1 = fully drawn) at each frame. Absent when the bonds never change (then use the molecule's).
+   */
+  bonds?: AnimatedBond[];
 }
 
-/** A user keyframe: the whole molecule's positions at a moment in time. */
+export interface AnimatedBond extends Bond {
+  visibility: number[];
+}
+
+/** A user keyframe: the whole molecule's positions (and bonds, when recorded) at a moment in time. */
 export interface Keyframe {
   time: number;
   positions: Vec3[];
+  bonds?: Bond[];
+}
+
+const bondKey = (b: Bond) => `${Math.min(b.a, b.b)}-${Math.max(b.a, b.b)}-${b.order}`;
+
+/**
+ * Every bond of any keyframe with its visibility per keyframe (1 where that keyframe has it, else 0).
+ * A bond whose order changes appears as two entries that cross-fade. Undefined when every keyframe has the same bonds.
+ */
+export function keyframeBonds(keys: Keyframe[]): AnimatedBond[] | undefined {
+  if (keys.length < 2 || keys.some((k) => !k.bonds)) return undefined;
+  const all = new Map<string, AnimatedBond>();
+  keys.forEach((k, f) => {
+    for (const b of k.bonds!) {
+      const key = bondKey(b);
+      if (!all.has(key)) all.set(key, { a: Math.min(b.a, b.b), b: Math.max(b.a, b.b), order: b.order, visibility: keys.map(() => 0) });
+      all.get(key)!.visibility[f] = 1;
+    }
+  });
+  const list = [...all.values()];
+  return list.some((b) => b.visibility.some((v) => v < 1)) ? list : undefined;
+}
+
+/** Each animated bond's visibility at time t (linear between frames, like the positions). */
+export function bondVisibilityAt(anim: AtomAnimation, t: number): number[] {
+  const bonds = anim.bonds ?? [];
+  const { times } = anim;
+  const last = times.length - 1;
+  if (t <= times[0]) return bonds.map((b) => b.visibility[0]);
+  if (t >= times[last]) return bonds.map((b) => b.visibility[last]);
+  let k = 0;
+  while (k < last - 1 && times[k + 1] < t) k++;
+  const u = (t - times[k]) / (times[k + 1] - times[k] || 1);
+  return bonds.map((b) => b.visibility[k] + u * (b.visibility[k + 1] - b.visibility[k]));
 }
 
 /** One period of a normal mode, sin-shaped, as `steps` frames over `period` seconds (the last frame equals the first so it loops cleanly). */
@@ -45,7 +89,8 @@ export function keyframeAnimation(keys: Keyframe[], name = 'Keyframes'): AtomAni
   const sorted = [...keys].sort((a, b) => a.time - b.time);
   const n = sorted[0].positions.length;
   if (sorted.some((k) => k.positions.length !== n)) throw new Error('The atom count changed between keyframes; keyframes only move atoms');
-  return { name, times: sorted.map((k) => k.time), frames: sorted.map((k) => k.positions.map((p) => [...p] as Vec3)) };
+  const bonds = keyframeBonds(sorted);
+  return { name, times: sorted.map((k) => k.time), frames: sorted.map((k) => k.positions.map((p) => [...p] as Vec3)), ...(bonds && { bonds }) };
 }
 
 /** Positions at time t (clamped to the animation's range), linearly interpolated. */
@@ -61,6 +106,22 @@ export function sampleAnimation(anim: AtomAnimation, t: number): Vec3[] {
     const q = frames[k + 1][i];
     return [p[0] + u * (q[0] - p[0]), p[1] + u * (q[1] - p[1]), p[2] + u * (q[2] - p[2])];
   });
+}
+
+/**
+ * The molecule as the animation shows it at time t: atoms moved, and when bonds form or break,
+ * the bonds of every keyframe with `fade` set (bonds that are fully gone are left out).
+ */
+export function poseAt(base: Molecule, anim: AtomAnimation, t: number): Molecule {
+  const pos = sampleAnimation(anim, t);
+  const atoms = pos.length === base.atoms.length ? base.atoms.map((a, i) => ({ ...a, position: pos[i] })) : base.atoms;
+  if (!anim.bonds) return { ...base, atoms };
+  const vis = bondVisibilityAt(anim, t);
+  const bonds: Bond[] = [];
+  anim.bonds.forEach(({ a, b, order }, j) => {
+    if (vis[j] > 0.01) bonds.push(vis[j] < 0.99 ? { a, b, order, fade: vis[j] } : { a, b, order });
+  });
+  return { ...base, atoms, bonds };
 }
 
 export const animationDuration = (anim: AtomAnimation) => anim.times[anim.times.length - 1] - anim.times[0];
@@ -199,7 +260,9 @@ export function rigidKeyframeAnimation(keys: Keyframe[], groups: number[][], opt
   const fps = opts.fps ?? 30;
   const times: number[] = [];
   const frames: Vec3[][] = [];
-  for (let k = 0; k < base.times.length - 1; k++) {
+  const vis: number[][] = (base.bonds ?? []).map(() => []);
+  const last = base.times.length - 1;
+  for (let k = 0; k < last; k++) {
     const t0 = base.times[k];
     const t1 = base.times[k + 1];
     const steps = Math.max(1, Math.round((t1 - t0) * fps));
@@ -207,9 +270,12 @@ export function rigidKeyframeAnimation(keys: Keyframe[], groups: number[][], opt
       const u = s / steps;
       times.push(t0 + u * (t1 - t0));
       frames.push(rigidBlend(base.frames[k], base.frames[k + 1], groups, u));
+      base.bonds?.forEach((b, j) => vis[j].push(b.visibility[k] + u * (b.visibility[k + 1] - b.visibility[k])));
     }
   }
-  times.push(base.times[base.times.length - 1]);
-  frames.push(base.frames[base.frames.length - 1]);
-  return { name: base.name, times, frames };
+  times.push(base.times[last]);
+  frames.push(base.frames[last]);
+  base.bonds?.forEach((b, j) => vis[j].push(b.visibility[last]));
+  const bonds = base.bonds?.map((b, j) => ({ ...b, visibility: vis[j] }));
+  return { name: base.name, times, frames, ...(bonds && { bonds }) };
 }

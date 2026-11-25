@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { sampleAnimation, animationDuration, type AtomAnimation, type Molecule } from '@clausto/core';
+import { poseAt, animationDuration, type AtomAnimation, type Molecule } from '@clausto/core';
 import { useEditor } from './store';
 
 /** Animates the selected vibrational mode by displacing atoms along its normal coordinates (1 cycle per second). */
@@ -37,9 +37,8 @@ export function AnimationPlayer() {
     const { anim, start, base } = state.current;
     const span = animationDuration(anim) || 1;
     const t = anim.times[0] + ((clock.elapsedTime - start) % (span + 0.4)); // short hold at the end of each loop
-    const pos = sampleAnimation(anim, t);
-    if (pos.length !== base.atoms.length) return;
-    useEditor.setState({ mol: { ...base, atoms: base.atoms.map((a, i) => ({ ...a, position: pos[i] })) } });
+    if (anim.frames[0].length !== base.atoms.length) return;
+    useEditor.setState({ mol: poseAt(base, anim, t) });
   });
   return null;
 }

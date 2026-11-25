@@ -17,6 +17,8 @@ export interface Bond {
   a: number;
   b: number;
   order: BondOrder;
+  /** Display only, while an animation plays: how much of the bond is drawn as it forms or breaks (0 to 1). */
+  fade?: number;
 }
 
 /** Gaussian job metadata that is carried through a read/write round trip. */

@@ -184,7 +184,8 @@ export const useEditor = create<EditorState>((set, get) => {
       const { keyframes } = get();
       const mol = history.present;
       const t = time ?? (keyframes.length ? Math.max(...keyframes.map((k) => k.time)) + 1 : 0);
-      const next = [...keyframes.filter((k) => Math.abs(k.time - t) > 1e-9), { time: t, positions: mol.atoms.map((a) => [...a.position] as Vec3) }].sort((a, b) => a.time - b.time);
+      const key = { time: t, positions: mol.atoms.map((a) => [...a.position] as Vec3), bonds: mol.bonds.map(({ a, b, order }) => ({ a, b, order })) };
+      const next = [...keyframes.filter((k) => Math.abs(k.time - t) > 1e-9), key].sort((a, b) => a.time - b.time);
       set({ keyframes: next, message: `Keyframe at ${t} s (${next.length} in total). Move atoms, then add the next one.` });
     },
     removeKeyframe: (i) => set({ keyframes: get().keyframes.filter((_, k) => k !== i) }),
@@ -199,7 +200,8 @@ export const useEditor = create<EditorState>((set, get) => {
       if (!k) return;
       if (k.positions.length !== mol.atoms.length) return get().say('This keyframe has a different number of atoms than the molecule now');
       get().play(null);
-      sync(history.push({ ...mol, atoms: mol.atoms.map((a, j) => ({ ...a, position: [...k.positions[j]] as Vec3 })) }), { message: `Moved to keyframe at ${k.time} s` });
+      const atoms = mol.atoms.map((a, j) => ({ ...a, position: [...k.positions[j]] as Vec3 }));
+      sync(history.push({ ...mol, atoms, ...(k.bonds && { bonds: k.bonds.map((b) => ({ ...b })) }) }), { message: `Moved to keyframe at ${k.time} s` });
     },
     play: (anim) => {
       if (anim) set({ mode: null, playing: anim, mol: history.present });

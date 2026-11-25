@@ -10,6 +10,8 @@ import type { RenderStyle } from './store';
  * PowerPoint only plays skeletal (skinned) animation, not plain node animation, so every atom gets its own bone.
  * Each element is one skinned mesh (one material, as PowerPoint likes): its spheres follow their atom's bone, and
  * half-bonds follow one atom at the atom end and both atoms (50/50) at the midpoint, so bonds stretch with the motion.
+ * A bond that forms or breaks during the animation gets a bone of its own instead, placed at the bond's midpoint,
+ * turned along it and scaled: its length follows the atoms and its thickness follows the bond's visibility.
  */
 export interface GlbOptions {
   style?: RenderStyle;
@@ -74,13 +76,40 @@ export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opt
     boneOf.set(i, bones.length);
     bones.push(b);
   }
+  // bonds that form or break: one bone each (midpoint, turned along the bond, scaled by length and visibility)
+  const up = new THREE.Vector3(0, 1, 0);
+  const animBonds = anim?.bonds?.filter((b) => boneOf.has(b.a) && boneOf.has(b.b));
+  const changing = new Map<number, number>(); // index in posed.bonds -> bone index
+  const bondPose = (f: Vec3[], a: number, b: number) => {
+    const A = new THREE.Vector3(...at(f[a]));
+    const B = new THREE.Vector3(...at(f[b]));
+    const dir = B.clone().sub(A);
+    const len = dir.length();
+    return { mid: A.add(B).multiplyScalar(0.5), q: new THREE.Quaternion().setFromUnitVectors(up, len > 1e-9 ? dir.divideScalar(len) : up), len };
+  };
+  animBonds?.forEach((b, j) => {
+    if (b.visibility.every((v) => v >= 0.999)) return;
+    const bone = new THREE.Bone();
+    bone.name = `bond_${b.a + 1}_${b.b + 1}`;
+    const p0 = bondPose(first, b.a, b.b);
+    bone.position.copy(p0.mid);
+    bone.quaternion.copy(p0.q);
+    root.add(bone);
+    changing.set(j, bones.length);
+    bones.push(bone);
+  });
   scene.updateMatrixWorld(true);
+  // bind pose: every bond fully drawn; the rest pose below then matches the animation's first frame
   const skeleton = new THREE.Skeleton(bones);
 
   // geometry in bind pose (world space), grouped by colour
   const parts = new Map<string, THREE.BufferGeometry[]>();
   const add = (color: string, g: THREE.BufferGeometry) => (parts.get(color) ?? parts.set(color, []).get(color)!).push(g);
-  const posed = { ...mol, atoms: mol.atoms.map((a, i) => ({ ...a, position: at(first[i]) })) };
+  const posed = {
+    ...mol,
+    atoms: mol.atoms.map((a, i) => ({ ...a, position: at(first[i]) })),
+    bonds: animBonds ? animBonds.map(({ a, b, order }) => ({ a, b, order })) : mol.bonds,
+  };
 
   for (const i of real) {
     const a = posed.atoms[i];
@@ -88,7 +117,6 @@ export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opt
     add(atomColor(a.element), skinned(g, () => ({ joints: [boneOf.get(i)!], weights: [1] })));
   }
   if ((opts.bonds ?? true) && showsBonds(style)) {
-    const up = new THREE.Vector3(0, 1, 0);
     for (const s of bondSegments(posed, style)) {
       if (s.ends.flat().some((j) => !boneOf.has(j))) continue;
       const from = new THREE.Vector3(...s.from);
@@ -102,6 +130,11 @@ export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opt
       for (let v = 0; v < p.count; v++) endOf[v] = p.getY(v) > 0 ? 1 : 0;
       const q = new THREE.Quaternion().setFromUnitVectors(up, to.clone().sub(from).normalize());
       g.applyMatrix4(new THREE.Matrix4().compose(from.clone().add(to).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
+      const own = changing.get(s.bond);
+      if (own !== undefined) {
+        add(s.color, skinned(g, () => ({ joints: [own], weights: [1] })));
+        continue;
+      }
       let v = 0;
       add(
         s.color,
@@ -111,6 +144,38 @@ export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opt
         }),
       );
     }
+  }
+  // tracks for the bond bones, and a rest pose equal to the first frame (a bond that forms starts hidden)
+  const MIN = 1e-3;
+  const bondTracks: THREE.KeyframeTrack[] = [];
+  if (anim && changing.size) {
+    const t0 = anim.times[0];
+    const times = anim.times.map((t) => t - t0);
+    for (const [j, bi] of changing) {
+      const b = animBonds![j];
+      const bone = bones[bi];
+      const len0 = bondPose(first, b.a, b.b).len || 1;
+      const P = new Float32Array(times.length * 3);
+      const Q = new Float32Array(times.length * 4);
+      const S = new Float32Array(times.length * 3);
+      let prev: THREE.Quaternion | null = null;
+      anim.frames.forEach((f, k) => {
+        const { mid, q, len } = bondPose(f, b.a, b.b);
+        if (prev && prev.dot(q) < 0) q.set(-q.x, -q.y, -q.z, -q.w); // keep the shortest way round between keys
+        prev = q;
+        const w = Math.max(MIN, b.visibility[k]);
+        P.set([mid.x, mid.y, mid.z], k * 3);
+        Q.set([q.x, q.y, q.z, q.w], k * 4);
+        S.set([w, Math.max(MIN, len / len0), w], k * 3);
+      });
+      bondTracks.push(
+        new THREE.VectorKeyframeTrack(`${bone.name}.position`, times, P),
+        new THREE.QuaternionKeyframeTrack(`${bone.name}.quaternion`, times, Q),
+        new THREE.VectorKeyframeTrack(`${bone.name}.scale`, times, S),
+      );
+      bone.scale.set(S[0], S[1], S[2]);
+    }
+    scene.updateMatrixWorld(true);
   }
 
   for (const [color, geos] of parts) {
@@ -130,12 +195,12 @@ export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opt
   if (anim && anim.frames.length > 1) {
     const t0 = anim.times[0];
     const times = anim.times.map((t) => t - t0);
-    const tracks = real.map((i) => {
+    const tracks: THREE.KeyframeTrack[] = real.map((i) => {
       const values = new Float32Array(anim.frames.length * 3);
       anim.frames.forEach((f, k) => values.set(at(f[i]), k * 3));
       return new THREE.VectorKeyframeTrack(`${bones[boneOf.get(i)!].name}.position`, times, values);
     });
-    clip = new THREE.AnimationClip(anim.name, times[times.length - 1], tracks);
+    clip = new THREE.AnimationClip(anim.name, times[times.length - 1], [...tracks, ...bondTracks]);
   }
   return { scene, clip };
 }

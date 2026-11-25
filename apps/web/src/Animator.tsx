@@ -2,16 +2,19 @@ import { useState } from 'react';
 import { exportGlb, exportStill, useEditor } from '@clausto/viewport';
 import { canRecordVideo, recordAnimation, renderGif } from './video';
 import { saveFile } from './save';
-import { components, rigidKeyframeAnimation, trajectoryAnimation, vibrationAnimation, type AtomAnimation, type Molecule } from '@clausto/core';
+import { components, keyframeBonds, rigidKeyframeAnimation, trajectoryAnimation, vibrationAnimation, type AtomAnimation, type Bond, type Molecule } from '@clausto/core';
 
 export type AnimSource = 'keyframes' | 'vibration' | 'optimisation' | 'still';
 
 const baseName = (f: string) => f.replace(/\.[^.]+$/, '') || 'molecule';
 
-/** Pieces that should turn as one between keyframes: your groups, then each remaining separate molecule. */
-export function rigidGroups(mol: Molecule): number[][] {
+/**
+ * Pieces that should turn as one between keyframes: your groups, then each remaining separate molecule.
+ * Pass `bonds` (e.g. the bonds every keyframe shares) so fragments that split or join move on their own.
+ */
+export function rigidGroups(mol: Molecule, bonds: Bond[] = mol.bonds): number[][] {
   const used = new Set(mol.groups.flatMap((g) => g.atoms));
-  const rest = components(mol)
+  const rest = components({ ...mol, bonds })
     .map((c) => c.filter((i) => !used.has(i)))
     .filter((c) => c.length > 1);
   return [...mol.groups.map((g) => g.atoms), ...rest];
@@ -21,7 +24,11 @@ export function rigidGroups(mol: Molecule): number[][] {
 export function animationFor(source: AnimSource, opts: { secondsPerStep: number; modeIndex: number | null }): AtomAnimation | null {
   const s = useEditor.getState();
   if (source === 'still') return null;
-  if (source === 'keyframes') return rigidKeyframeAnimation(s.keyframes, rigidGroups(s.mol));
+  if (source === 'keyframes') {
+    const changing = keyframeBonds(s.keyframes);
+    const kept = changing ? changing.filter((b) => b.visibility.every((v) => v === 1)) : s.mol.bonds;
+    return rigidKeyframeAnimation(s.keyframes, rigidGroups(s.mol, kept));
+  }
   if (!s.log) throw new Error('Open a Gaussian .log first');
   if (source === 'optimisation') {
     if (s.log.frames.length < 2) throw new Error('This .log has only one geometry');
