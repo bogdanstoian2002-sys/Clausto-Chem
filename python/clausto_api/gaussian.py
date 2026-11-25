@@ -1,0 +1,319 @@
+"""Gaussian output (.log/.out) reader.
+
+A port of the web app's TypeScript parser (packages/io/src/gaussian-log.ts) so scripts and the app read files
+the same way. It is tolerant: it reads what is in the file and skips the rest.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .elements import symbol
+from .structures import Atom, Molecule
+
+HARTREE_TO_KCAL = 627.5094740631
+HARTREE_TO_KJ = 2625.4996394799
+HARTREE_TO_EV = 27.211386245988
+
+
+@dataclass
+class Convergence:
+    value: float
+    threshold: float
+    converged: bool
+
+
+@dataclass
+class Frame:
+    """One geometry printed in the file (an optimisation step, scan point, ...)."""
+
+    atoms: list[Atom]
+    energy: float | None = None  # SCF energy, Hartree
+    convergence: dict[str, Convergence] = field(default_factory=dict)  # max_force, rms_force, max_displacement, rms_displacement
+    optimized: bool = False  # "Optimization completed" after this geometry (e.g. each relaxed scan point)
+    job: int = 1  # job step (Link1), from 1
+
+
+@dataclass
+class Mode:
+    frequency: float  # cm-1, negative = imaginary
+    symmetry: str = ""
+    reduced_mass: float | None = None
+    force_constant: float | None = None
+    ir_intensity: float | None = None
+    displacements: list[tuple[float, float, float]] = field(default_factory=list)
+
+
+@dataclass
+class Thermo:
+    """Thermochemistry block (Hartree)."""
+
+    zpe_correction: float | None = None
+    energy_correction: float | None = None
+    enthalpy_correction: float | None = None
+    gibbs_correction: float | None = None
+    e_plus_zpe: float | None = None
+    e_plus_thermal: float | None = None
+    enthalpy: float | None = None  # sum of electronic and thermal enthalpies
+    gibbs: float | None = None  # sum of electronic and thermal free energies
+
+
+@dataclass
+class GaussianLog:
+    path: Path | None = None
+    routes: list[str] = field(default_factory=list)
+    title: str = ""
+    charge: int = 0
+    multiplicity: int = 1
+    frames: list[Frame] = field(default_factory=list)
+    modes: list[Mode] = field(default_factory=list)
+    alpha_occupied: list[float] = field(default_factory=list)
+    alpha_virtual: list[float] = field(default_factory=list)
+    beta_occupied: list[float] = field(default_factory=list)
+    beta_virtual: list[float] = field(default_factory=list)
+    dipole: tuple[float, float, float, float] | None = None  # x, y, z, total (Debye)
+    thermo: Thermo = field(default_factory=Thermo)
+    terminations: list[bool] = field(default_factory=list)  # one per job step
+    errors: list[str] = field(default_factory=list)
+
+    # ---- convenient summaries ----
+    @property
+    def name(self) -> str:
+        return self.path.stem if self.path else self.title
+
+    @property
+    def normal_termination(self) -> bool:
+        """True when every job step ended with "Normal termination"."""
+        return bool(self.terminations) and all(self.terminations)
+
+    @property
+    def energy(self) -> float | None:
+        """Last SCF energy in the file (Hartree)."""
+        for f in reversed(self.frames):
+            if f.energy is not None:
+                return f.energy
+        return None
+
+    @property
+    def energies(self) -> list[float]:
+        """SCF energy of every step that printed one (Hartree)."""
+        return [f.energy for f in self.frames if f.energy is not None]
+
+    @property
+    def zpe_energy(self) -> float | None:
+        return self.thermo.e_plus_zpe
+
+    @property
+    def enthalpy(self) -> float | None:
+        return self.thermo.enthalpy
+
+    @property
+    def gibbs(self) -> float | None:
+        return self.thermo.gibbs
+
+    @property
+    def frequencies(self) -> list[float]:
+        return [m.frequency for m in self.modes]
+
+    @property
+    def imaginary(self) -> list[float]:
+        """Imaginary (negative) frequencies: none for a minimum, one for a transition state."""
+        return [f for f in self.frequencies if f < 0]
+
+    @property
+    def homo(self) -> float | None:
+        return self.alpha_occupied[-1] if self.alpha_occupied else None
+
+    @property
+    def lumo(self) -> float | None:
+        return self.alpha_virtual[0] if self.alpha_virtual else None
+
+    @property
+    def gap_ev(self) -> float | None:
+        if self.homo is None or self.lumo is None:
+            return None
+        return (self.lumo - self.homo) * HARTREE_TO_EV
+
+    @property
+    def optimized(self) -> bool:
+        return any(f.optimized for f in self.frames)
+
+    def molecule(self, frame: int = -1) -> Molecule:
+        """The geometry of one frame (default: the last) as a Molecule."""
+        if not self.frames:
+            raise ValueError(f"No geometry found in {self.name}")
+        f = self.frames[frame]
+        return Molecule([Atom(a.element, a.position) for a in f.atoms], self.charge, self.multiplicity, self.title)
+
+
+def _num(s: str) -> float:
+    return float(s.replace("D", "E").replace("d", "e"))
+
+
+_DASHES = re.compile(r"^ -+\s*$")
+_THERMO = [
+    (re.compile(r"^ Zero-point correction=\s+(\S+)"), "zpe_correction"),
+    (re.compile(r"^ Thermal correction to Energy=\s+(\S+)"), "energy_correction"),
+    (re.compile(r"^ Thermal correction to Enthalpy=\s+(\S+)"), "enthalpy_correction"),
+    (re.compile(r"^ Thermal correction to Gibbs Free Energy=\s+(\S+)"), "gibbs_correction"),
+    (re.compile(r"^ Sum of electronic and zero-point Energies=\s+(\S+)"), "e_plus_zpe"),
+    (re.compile(r"^ Sum of electronic and thermal Energies=\s+(\S+)"), "e_plus_thermal"),
+    (re.compile(r"^ Sum of electronic and thermal Enthalpies=\s+(\S+)"), "enthalpy"),
+    (re.compile(r"^ Sum of electronic and thermal Free Energies=\s+(\S+)"), "gibbs"),
+]
+
+
+def parse_log(text: str, path: Path | None = None) -> GaussianLog:
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    log = GaussianLog(path=path)
+    job = 1
+    saw_standard = False
+    last_orientation: str | None = None
+    i = 0
+    n = len(lines)
+    while i < n:
+        line = lines[i]
+        prev = lines[i - 1] if i > 0 else ""
+
+        if line.startswith(" #") and _DASHES.match(prev):
+            route = line.strip()
+            while i + 1 < n and not _DASHES.match(lines[i + 1]):
+                i += 1
+                route += lines[i][1:] if lines[i].startswith(" ") else lines[i]
+            log.routes.append(route)
+            i += 1
+            continue
+
+        m = re.match(r"^ Charge =\s*(-?\d+) Multiplicity =\s*(\d+)", line)
+        if m:
+            log.charge, log.multiplicity = int(m.group(1)), int(m.group(2))
+            i += 1
+            continue
+
+        m = re.match(r"^\s+(Input|Standard|Z-Matrix) orientation:", line)
+        if m:
+            kind = "standard" if m.group(1) == "Standard" else "input"
+            saw_standard = saw_standard or kind == "standard"
+            atoms: list[Atom] = []
+            k = i + 5
+            while k < n and not _DASHES.match(lines[k]):
+                p = lines[k].split()
+                atoms.append(Atom(symbol(int(p[1])), (_num(p[-3]), _num(p[-2]), _num(p[-1]))))
+                k += 1
+            i = k
+            if kind == "standard" and last_orientation == "input" and log.frames and log.frames[-1].energy is None:
+                log.frames[-1] = Frame(atoms, job=job)
+            elif kind == "input" and saw_standard and last_orientation == "standard":
+                pass
+            else:
+                log.frames.append(Frame(atoms, job=job))
+            last_orientation = kind
+            i += 1
+            continue
+
+        m = re.match(r"^ SCF Done:\s+E\((\S+)\)\s+=\s+(\S+)", line)
+        if m:
+            if log.frames:
+                log.frames[-1].energy = _num(m.group(2))
+            i += 1
+            continue
+
+        m = re.match(r"^ (Maximum|RMS)\s+(Force|Displacement)\s+(\S+)\s+(\S+)\s+(YES|NO)", line)
+        if m:
+            if log.frames:
+                key = f"{'max' if m.group(1) == 'Maximum' else 'rms'}_{m.group(2).lower()}"
+                log.frames[-1].convergence[key] = Convergence(_num(m.group(3)), _num(m.group(4)), m.group(5) == "YES")
+            i += 1
+            continue
+
+        if line.startswith(" Optimization completed"):
+            if log.frames:
+                log.frames[-1].optimized = True
+            i += 1
+            continue
+
+        m = re.match(r"^ (Alpha|Beta)\s+(occ\.|virt\.) eigenvalues --(.*)$", line)
+        if m:
+            if m.group(1) == "Alpha" and m.group(2) == "occ." and "eigenvalues --" not in prev:
+                log.alpha_occupied, log.alpha_virtual, log.beta_occupied, log.beta_virtual = [], [], [], []
+            values = [float(v) for v in re.findall(r"-?\d+\.\d+", m.group(3))]
+            target = {
+                ("Alpha", "occ."): log.alpha_occupied,
+                ("Alpha", "virt."): log.alpha_virtual,
+                ("Beta", "occ."): log.beta_occupied,
+                ("Beta", "virt."): log.beta_virtual,
+            }[(m.group(1), m.group(2))]
+            target.extend(values)
+            i += 1
+            continue
+
+        if line.startswith(" Dipole moment (field-independent basis, Debye)"):
+            d = re.search(r"X=\s*(\S+)\s+Y=\s*(\S+)\s+Z=\s*(\S+)\s+Tot=\s*(\S+)", lines[i + 1] if i + 1 < n else "")
+            if d:
+                log.dipole = tuple(_num(d.group(j)) for j in range(1, 5))  # type: ignore[assignment]
+            i += 1
+            continue
+
+        if line.startswith(" Frequencies --"):
+            freqs = [_num(x) for x in line[line.index("--") + 2 :].split()]
+            syms = prev.split()
+            block = [Mode(f, syms[c] if len(syms) == len(freqs) else "") for c, f in enumerate(freqs)]
+            k = i + 1
+            while k < n:
+                ln = lines[k]
+                kv = re.match(r"^ (Red\. masses|Frc consts|IR Inten)\s+--(.*)$", ln)
+                if kv:
+                    attr = {"Red. masses": "reduced_mass", "Frc consts": "force_constant", "IR Inten": "ir_intensity"}[kv.group(1)]
+                    for c, v in enumerate(kv.group(2).split()):
+                        if c < len(block):
+                            setattr(block[c], attr, _num(v))
+                    k += 1
+                    continue
+                if re.match(r"^\s+Atom\s+AN\s+X", ln):
+                    k += 1
+                    while k < n:
+                        p = lines[k].split()
+                        if len(p) < 2 + 3 * len(block) or not p[0].isdigit():
+                            break
+                        for c, mode in enumerate(block):
+                            mode.displacements.append((_num(p[2 + 3 * c]), _num(p[3 + 3 * c]), _num(p[4 + 3 * c])))
+                        k += 1
+                    break
+                if not ln.strip() or ln.startswith(" Frequencies --"):
+                    break
+                k += 1
+            log.modes.extend(block)
+            i = k
+            continue
+
+        for rx, attr in _THERMO:
+            t = rx.match(line)
+            if t:
+                setattr(log.thermo, attr, _num(t.group(1)))
+
+        if line.startswith(" Normal termination of Gaussian"):
+            log.terminations.append(True)
+        if line.startswith(" Error termination"):
+            log.terminations.append(False)
+            log.errors.append(prev.strip() or line.strip())
+        if re.match(r"^ Link1:\s+Proceeding to internal job step", line):
+            job += 1
+        i += 1
+
+    # title: text between the first pair of dashed lines after the link summary ("1/18=...")
+    for k, ln in enumerate(lines):
+        if re.match(r"^ 1/\d", ln):
+            for j in range(k, min(n - 2, k + 40)):
+                if _DASHES.match(lines[j]) and _DASHES.match(lines[j + 2]):
+                    log.title = lines[j + 1].strip()
+                    break
+            break
+    return log
+
+
+def read_log(path: str | Path) -> GaussianLog:
+    """Read a Gaussian .log/.out file."""
+    p = Path(path)
+    return parse_log(p.read_text(errors="replace"), p)

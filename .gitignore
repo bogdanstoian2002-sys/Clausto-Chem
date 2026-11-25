@@ -5,3 +5,6 @@ dist/
 .vite/
 test-results/
 !packages/io/fixtures/*.log
+__pycache__/
+*.egg-info/
+.pytest_cache/

@@ -1,0 +1,79 @@
+# ClaustoAPI
+
+Small Python helpers for batch scripts over a folder of Gaussian files. A script turns a folder of `.log`
+files into an Excel (`.xlsx`) or `.csv` table: energies, ΔE/ΔG, imaginary frequencies, HOMO/LUMO, bond
+lengths across a series, job status. The Clausto desktop app will run these scripts from its sidebar.
+Until then, run them from a terminal.
+
+No dependencies; install `openpyxl` for `.xlsx` output (otherwise reports are saved as `.csv`).
+
+```bash
+cd python
+pip install -e ".[xlsx]"          # or just run from this folder with python -m clausto_api
+
+clausto templates                  # list the built-in scripts
+clausto run energies path/to/folder            # -> path/to/folder/energies-report.xlsx
+clausto run frequencies . -o freqs.csv
+clausto run my_script.py . --recursive         # your own script, including subfolders
+```
+
+## Built-in scripts
+
+| Name | What it reports |
+| --- | --- |
+| `energies` | E, E+ZPE, H, G (Hartree), imaginary count, ΔE and ΔG in kcal/mol relative to the lowest |
+| `frequencies` | Minimum or transition state, imaginary frequencies, lowest and highest modes |
+| `orbitals` | HOMO, LUMO and gap (eV), dipole moment |
+| `bond_lengths` | Distances, angles and dihedrals you list in `MEASURE` (1-based atom numbers) |
+| `convergence` | Normal/error termination, steps, optimised or not, final convergence criteria |
+
+Copy one from `clausto_api/templates/` to start your own.
+
+## Writing a script
+
+The simplest script defines `row(log)`. It is called once per output file, and each returned dict becomes
+one row (return `None` to skip the file):
+
+```python
+"""HOMO-LUMO gaps."""
+
+def row(log):
+    return {"file": log.name, "gap (eV)": log.gap_ev}
+```
+
+Add `finish(report)` to compute columns that need all rows, such as relative energies:
+
+```python
+from clausto_api import relative
+
+def finish(report):
+    report.set_column("ΔG (kJ/mol)", relative(report.column("G (Hartree)"), "kJ/mol"))
+```
+
+For full control, define `run(workspace)` and return a `Report` instead.
+
+A script that fails on one file does not stop the run: that file gets an `error` column and the rest carry on.
+
+## What a `log` has
+
+| | |
+| --- | --- |
+| `log.name`, `log.path`, `log.title`, `log.routes`, `log.charge`, `log.multiplicity` | basics |
+| `log.energy` / `log.energies` | last SCF energy / every step's (Hartree) |
+| `log.zpe_energy`, `log.enthalpy`, `log.gibbs`, `log.thermo` | thermochemistry (Hartree) |
+| `log.frequencies`, `log.imaginary`, `log.modes` | cm⁻¹; modes also have symmetry, IR intensity, displacements |
+| `log.homo`, `log.lumo` (Hartree), `log.gap_ev`, `log.dipole` | orbitals and dipole (x, y, z, total in Debye) |
+| `log.normal_termination`, `log.errors`, `log.optimized`, `log.frames` | status, every geometry with energy and convergence |
+| `log.molecule(frame=-1)` | a `Molecule` with `distance(a, b)`, `angle(a, b, c)`, `dihedral(a, b, c, d)`, `formula`, `mass`, `to_xyz()` |
+
+Atom numbers are 1-based, as in GaussView. Unit helpers: `convert(hartree, "kcal/mol")`,
+`relative(values, unit)`, and `HARTREE_TO_KCAL`, `HARTREE_TO_KJ`, `HARTREE_TO_EV`.
+
+The `.log` reader is a port of the web app's parser (`packages/io/src/gaussian-log.ts`), and both are tested
+against the same fixture, so the app and scripts agree.
+
+## Tests
+
+```bash
+cd python && python -m pytest
+```
