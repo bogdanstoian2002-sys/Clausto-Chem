@@ -59,9 +59,10 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   cmd('Make dative bond', 'Bond', () => s.bondSelected('dative'), 'bond order coordinate arrow');
   cmd('Remove bond', 'Bond', () => s.bondSelected(null), 'break unbond');
   cmd('Keyboard shortcuts', '?', hooks.onHelp, 'help keys');
-  cmd('Add animation keyframe', 'Animate', () => s.addKeyframe(), 'pose key frame animate timeline');
+  cmd('Add animation keyframe', 'I', () => s.addKeyframe(), 'pose key frame animate timeline');
   cmd('Clear keyframes', 'Animate', s.clearKeyframes, 'reset animation');
   cmd('Stop animation preview', 'Animate', () => s.play(null), 'pause');
+  cmd('Save animation as GIF', 'Export', () => document.getElementById('export-gif')?.click(), 'gif animated picture slides');
   cmd('Record animation video (.webm)', 'Export', () => document.getElementById('record-video')?.click(), 'movie mp4 film capture screen record');
   cmd('Export animated .glb for PowerPoint', 'Export', () => document.getElementById('export-glb')?.click(), 'gltf 3d model powerpoint ppt animation save');
 

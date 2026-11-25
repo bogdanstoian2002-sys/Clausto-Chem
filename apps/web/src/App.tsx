@@ -239,6 +239,7 @@ const SHORTCUTS: [string, string][] = [
   ['Left drag / right drag / wheel', 'Orbit / pan / zoom'],
   ['Click, Shift+click', 'Select, add to selection'],
   ['Ctrl+F', 'Search everything: commands, fragments, elements, atoms, groups'],
+  ['I', 'Insert an animation keyframe of the current pose'],
   ['A, Alt+A', 'Select all (toggle), deselect all'],
   ['B then drag', 'Box select'],
   ['G / R / S', 'Move / rotate / scale the selection'],
@@ -295,6 +296,7 @@ export function App() {
         download(`${baseName(s.fileName)}.gjf`, writeByFormat(s.mol, 'gjf'));
       }
       if (!typing && e.key === '?') setHelp((h) => !h);
+      if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'i' && !useEditor.getState().transform) useEditor.getState().addKeyframe();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

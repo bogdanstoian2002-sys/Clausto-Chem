@@ -1,5 +1,6 @@
 import { useEditor } from '@clausto/viewport';
-import { animationDuration, type AtomAnimation } from '@clausto/core';
+import { animationDuration, sampleAnimation, type AtomAnimation } from '@clausto/core';
+import { encodeGif, type GifFrame } from './gif';
 
 /** Seconds the preview player holds at the end of each loop (kept in step with AnimationPlayer). */
 const LOOP_HOLD = 0.4;
@@ -30,6 +31,8 @@ export async function recordAnimation(anim: AtomAnimation, opts: { loops?: numbe
   const done = new Promise<void>((resolve) => (rec.onstop = () => resolve()));
   const st = useEditor.getState();
   st.play(null);
+  useEditor.setState({ recording: true });
+  await nextFrame();
   rec.start(250);
   const t0 = performance.now();
   st.play(anim);
@@ -38,6 +41,7 @@ export async function recordAnimation(anim: AtomAnimation, opts: { loops?: numbe
   await done;
   const ms = performance.now() - t0;
   stream.getTracks().forEach((t) => t.stop());
+  useEditor.setState({ recording: false });
   useEditor.getState().play(null);
   const raw = new Uint8Array(await new Blob(chunks).arrayBuffer());
   return new Blob([withWebmDuration(raw, ms) as BlobPart], { type: 'video/webm' });
@@ -126,4 +130,46 @@ export function withWebmDuration(input: Uint8Array, durationMs: number): Uint8Ar
     /* fall through */
   }
   return input;
+}
+
+const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+
+/**
+ * Render the animation frame by frame (not real time) into an animated GIF.
+ * Frames are sampled at `fps`; non-looping animations hold the last pose for half a second.
+ */
+export async function renderGif(anim: AtomAnimation, opts: { width?: number; fps?: number; onProgress?: (f: number) => void } = {}): Promise<Uint8Array> {
+  const canvas = document.querySelector<HTMLCanvasElement>('.stage canvas');
+  if (!canvas) throw new Error('No viewport to record');
+  const fps = opts.fps ?? 20;
+  const scale = Math.min(1, (opts.width ?? 560) / canvas.width);
+  const w = Math.max(16, Math.round(canvas.width * scale));
+  const h = Math.max(16, Math.round(canvas.height * scale));
+  const off = document.createElement('canvas');
+  off.width = w;
+  off.height = h;
+  const ctx = off.getContext('2d', { willReadFrequently: true })!;
+  const st = useEditor.getState();
+  st.play(null);
+  const base = useEditor.getState().mol;
+  const loops = anim.name.startsWith('Vibration');
+  const n = Math.max(2, Math.round(animationDuration(anim) * fps) + (loops ? 0 : 1));
+  const frames: GifFrame[] = [];
+  useEditor.setState({ recording: true });
+  try {
+    for (let k = 0; k < n; k++) {
+      const pos = sampleAnimation(anim, anim.times[0] + k / fps);
+      useEditor.setState({ mol: { ...base, atoms: base.atoms.map((a, i) => ({ ...a, position: pos[i] })) } });
+      await nextFrame();
+      await nextFrame();
+      ctx.drawImage(canvas, 0, 0, w, h);
+      frames.push({ data: ctx.getImageData(0, 0, w, h).data });
+      opts.onProgress?.((k + 1) / n);
+    }
+    if (!loops) for (let k = 0; k < Math.round(fps / 2); k++) frames.push(frames[frames.length - 1]);
+  } finally {
+    useEditor.setState({ recording: false });
+    useEditor.getState().play(null);
+  }
+  return encodeGif(frames, w, h, Math.round(100 / fps));
 }

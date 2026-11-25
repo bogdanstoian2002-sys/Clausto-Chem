@@ -108,6 +108,8 @@ export interface EditorState {
   setAlias: (key: string, alias: string | null) => void;
   /** Keyframes for the animator (whole-molecule positions at given times). */
   keyframes: Keyframe[];
+  /** True while a video or GIF is being captured (hides the axis gizmo). */
+  recording: boolean;
   /** Animation currently previewing in the viewport, or null. */
   playing: AtomAnimation | null;
   addKeyframe: (time?: number) => void;
@@ -177,6 +179,7 @@ export const useEditor = create<EditorState>((set, get) => {
     aliases: readAliases(),
     keyframes: [],
     playing: null,
+    recording: false,
     addKeyframe: (time) => {
       const { keyframes } = get();
       const mol = history.present;

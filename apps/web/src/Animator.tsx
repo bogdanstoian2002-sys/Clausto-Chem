@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { exportGlb, exportStill, useEditor } from '@clausto/viewport';
-import { canRecordVideo, recordAnimation } from './video';
+import { canRecordVideo, recordAnimation, renderGif } from './video';
 import { saveFile } from './save';
 import { keyframeAnimation, trajectoryAnimation, vibrationAnimation, type AtomAnimation } from '@clausto/core';
 
@@ -92,6 +92,17 @@ export function Animator() {
     });
   };
 
+  const onGif = () => {
+    const r = build();
+    if (!r?.anim) return;
+    const name = `${baseName(useEditor.getState().fileName)}-${effective}.gif`;
+    return run('GIF', async () => {
+      const gif = await renderGif(r.anim!, { onProgress: (f) => say(`Rendering ${name}… ${Math.round(f * 100)}%`) });
+      const note = await saveFile(name, gif.buffer.slice(gif.byteOffset, gif.byteOffset + gif.byteLength) as ArrayBuffer);
+      return `${note} (${(gif.length / 1024).toFixed(0)} KB). Works in any PowerPoint or Google Slides: Insert > Pictures.`;
+    });
+  };
+
   const onStill = (format: 'obj' | 'stl') =>
     run('Export', async () => {
       play(null);
@@ -158,6 +169,11 @@ export function Animator() {
         </button>
       </div>
       <div className="row-inline" style={{ marginTop: 6 }}>
+        {effective !== 'still' && (
+          <button id="export-gif" onClick={onGif} disabled={busy} title="Animated GIF: plays everywhere, including Google Slides and older PowerPoint">
+            Save GIF
+          </button>
+        )}
         {effective !== 'still' && canRecordVideo() && (
           <button id="record-video" onClick={onVideo} disabled={busy} title="Records the viewport while the animation plays twice (real time)">
             Record video (.webm)
