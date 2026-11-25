@@ -1,6 +1,9 @@
+import { isDesktop, saveToDownloads } from './desktop';
+
 /**
  * Saving files from the web app.
  *
+ * In the desktop app, files go straight into the Downloads folder (with "name (1).ext" instead of overwriting).
  * A normal page uses an <a download> link. Inside a claude.ai preview, links can't download, so we use the
  * viewer's `downloads` capability instead; it only accepts some extensions, so other files (.glb, .gjf, .xyz)
  * are wrapped in a .zip (stored, no compression) that the viewer unzips.
@@ -77,6 +80,13 @@ export function zipOne(name: string, data: Uint8Array): Uint8Array {
 /** Save a file; returns a short note for the status bar. */
 export async function saveFile(name: string, data: string | ArrayBuffer): Promise<string> {
   const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data);
+  if (isDesktop()) {
+    try {
+      return `Saved to ${await saveToDownloads(name, bytes)}`;
+    } catch (e) {
+      return `Could not save ${name}: ${String(e)}`;
+    }
+  }
   const api = await getDownloads();
   if (api) {
     const zipped = !ALLOWED.test(name);
