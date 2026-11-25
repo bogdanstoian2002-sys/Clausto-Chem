@@ -327,7 +327,7 @@ const csvText = readFileSync(await dl.path(), 'utf8').trim().split('\n');
 check('folder table saves as CSV', csvText.length === 4 && csvText[0].startsWith('file,formula,status') && csvText[2].includes('series/b.log') && dl.suggestedFilename() === 'series-energies.csv', csvText[2]);
 // Inside a claude.ai preview, saves go through the viewer's downloads capability; .glb/.gjf get zipped
 await page.evaluate(() => { window.claude = { use: async () => ({ save: async (r) => { window.__saved = { filename: r.filename, bytes: Array.from(new Uint8Array(await r.data.arrayBuffer())) }; return { status: 'saved' }; } }) }; });
-await page.click('text=Save .xyz');
+await page.selectOption('select[aria-label="Save in another format"]', 'xyz');
 await page.waitForFunction(() => window.__saved);
 const saved = await page.evaluate(() => window.__saved);
 const { writeFileSync } = await import('node:fs');
@@ -337,7 +337,23 @@ writeFileSync(zpath, Buffer.from(saved.bytes));
 let unz = '';
 try { unz = execFileSync('python3', ['-I', '-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(z.namelist()[0]); print(z.testzip()); print(z.read(z.namelist()[0]).decode().splitlines()[0])', zpath]).toString(); } catch (e) { unz = String(e); }
 check('in the preview, a .xyz save is offered as a valid .zip', saved.filename === 'b.xyz.zip' && /^b\.xyz\nNone\n3\b/.test(unz), `${saved.filename} ${unz.replace(/\n/g, ' | ')}`);
+
+// .mol round trip through the UI and the new render styles
+await page.evaluate(() => window.__saved = null);
+await page.selectOption('select[aria-label="Save in another format"]', 'mol');
+await page.waitForFunction(() => window.__saved);
+const molSaved = await page.evaluate(() => window.__saved);
+const molZip = Buffer.from(molSaved.bytes);
+const molText = molZip.subarray(30 + molZip.readUInt16LE(26), 30 + molZip.readUInt16LE(26) + molZip.readUInt32LE(18)).toString();
+check('saves a V2000 .mol', molSaved.filename === 'b.mol.zip' && /V2000/.test(molText) && /M {2}END/.test(molText), molText.split('\n')[3]);
 await page.evaluate(() => { delete window.claude; });
+await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'again.mol', mimeType: 'text/plain', buffer: Buffer.from(molText) });
+await page.waitForFunction(() => window.clausto.getState().fileName === 'again.mol');
+check('opens the .mol it saved', (await page.evaluate(() => window.clausto.getState().mol.atoms.length)) === 3);
+for (const [key, style] of [['3', 'tube'], ['4', 'wireframe'], ['1', 'ballstick']]) {
+  await page.keyboard.press(key);
+}
+check('3 / 4 switch to tube and wireframe styles and back', (await page.evaluate(() => window.clausto.getState().style)) === 'ballstick');
 check('no page errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 server.close();

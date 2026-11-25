@@ -15,7 +15,7 @@ export interface PaletteItem {
 
 interface Hooks {
   onOpen: () => void;
-  onSave: (format: 'gjf' | 'xyz') => void;
+  onSave: (format: 'gjf' | 'xyz' | 'mol' | 'sdf') => void;
   onHelp: () => void;
   onFolder?: () => void;
 }
@@ -33,6 +33,8 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   if (hooks.onFolder) cmd('Open folder…', 'Command', hooks.onFolder, 'directory workspace batch compare energies');
   cmd('Save as Gaussian input (.gjf)', 'Ctrl+S', () => hooks.onSave('gjf'), 'export write com');
   cmd('Save as .xyz', 'Command', () => hooks.onSave('xyz'), 'export write');
+  cmd('Save as .mol (MDL molfile)', 'Command', () => hooks.onSave('mol'), 'export write molfile mdl');
+  cmd('Save as .sdf', 'Command', () => hooks.onSave('sdf'), 'export write sd file');
   cmd('Undo', 'Ctrl+Z', s.undo);
   cmd('Redo', 'Ctrl+Shift+Z', s.redo);
   cmd('Clean up geometry (broom)', 'Command', () => void s.runBroom(), 'optimize optimise force field mmff minimize tidy');
@@ -50,6 +52,8 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   cmd('Bond tool', 'Tool', () => s.setTool('bond'), 'connect link');
   cmd('Ball and stick style', '1', () => s.setStyle('ballstick'), 'view render');
   cmd('Space filling style', '2', () => s.setStyle('spacefill'), 'view render cpk vdw');
+  cmd('Tube (licorice) style', '3', () => s.setStyle('tube'), 'view render stick');
+  cmd('Wireframe style', '4', () => s.setStyle('wireframe'), 'view render lines');
   cmd('Frame the molecule', 'Home', s.requestFrame, 'zoom fit view center');
   cmd('Freeze selected atoms', 'Command', () => s.freezeSelected(true), 'fix lock constrain');
   cmd('Unfreeze selected atoms', 'Command', () => s.freezeSelected(false), 'unfix unlock');

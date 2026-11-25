@@ -316,6 +316,10 @@ export function Controller() {
           return st.setStyle('ballstick');
         case '2':
           return st.setStyle('spacefill');
+        case '3':
+          return st.setStyle('tube');
+        case '4':
+          return st.setStyle('wireframe');
       }
     };
     window.addEventListener('keydown', onKey);

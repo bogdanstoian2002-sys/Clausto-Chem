@@ -30,7 +30,7 @@ import {
   neighbors,
 } from '@clausto/core';
 
-export type RenderStyle = 'ballstick' | 'spacefill';
+export type RenderStyle = 'ballstick' | 'spacefill' | 'tube' | 'wireframe';
 export type Tool = 'select' | 'add' | 'bond';
 /** Object mode picks whole groups; Edit mode picks single atoms (Tab toggles, like Blender). */
 export type EditMode = 'object' | 'edit';

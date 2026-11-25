@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Viewport, useEditor } from '@clausto/viewport';
 import { ELEMENTS, FRAGMENTS, angleDeg, dihedralDeg, distance, findBond, bondOrderName, type BondOrder } from '@clausto/core';
-import { parseByName, parseXyz, writeByFormat, parseGaussianLog } from '@clausto/io';
+import { parseByName, parseXyz, writeByFormat, parseGaussianLog, type WriteFormat } from '@clausto/io';
 import { Results } from './Results';
 import { Outliner } from './Outliner';
 import { SearchPalette } from './SearchPalette';
@@ -44,9 +44,20 @@ function Toolbar({ onOpen, onSearch, onFolder }: { onOpen: () => void; onSearch:
         <button onClick={() => download(`${baseName(s.fileName)}.gjf`, writeByFormat(s.mol, 'gjf'))} disabled={!s.mol.atoms.length} title="Save Gaussian input (Ctrl+S)">
           Save .gjf
         </button>
-        <button onClick={() => download(`${baseName(s.fileName)}.xyz`, writeByFormat(s.mol, 'xyz'))} disabled={!s.mol.atoms.length}>
-          Save .xyz
-        </button>
+        <select
+          aria-label="Save in another format"
+          value=""
+          disabled={!s.mol.atoms.length}
+          onChange={(e) => {
+            const fmt = e.target.value as WriteFormat;
+            if (fmt) download(`${baseName(s.fileName)}.${fmt}`, writeByFormat(s.mol, fmt));
+          }}
+        >
+          <option value="">Save as…</option>
+          <option value="xyz">.xyz</option>
+          <option value="mol">.mol (MDL)</option>
+          <option value="sdf">.sdf</option>
+        </select>
       </div>
       <div className="group">
         <button onClick={s.undo} disabled={!s.canUndo} title="Undo (Ctrl+Z)">↶</button>
@@ -88,6 +99,8 @@ function Toolbar({ onOpen, onSearch, onFolder }: { onOpen: () => void; onSearch:
       <div className="group">
         <button className={s.style === 'ballstick' ? 'on' : ''} onClick={() => s.setStyle('ballstick')} title="Ball and stick (1)">Ball & stick</button>
         <button className={s.style === 'spacefill' ? 'on' : ''} onClick={() => s.setStyle('spacefill')} title="Space filling (2)">Space fill</button>
+        <button className={s.style === 'tube' ? 'on' : ''} onClick={() => s.setStyle('tube')} title="Tubes / licorice (3)">Tube</button>
+        <button className={s.style === 'wireframe' ? 'on' : ''} onClick={() => s.setStyle('wireframe')} title="Wireframe (4)">Wire</button>
         <button onClick={s.requestFrame} title="Frame the molecule (Home or .)">Frame</button>
       </div>
     </header>
@@ -254,7 +267,7 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl+G', 'Group the selection'],
   ['F', 'With 2 atoms selected: create a bond, then cycle single, double, triple, aromatic, dative, none'],
   ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'],
-  ['1 / 2', 'Ball & stick / space fill'],
+  ['1 / 2 / 3 / 4', 'Ball & stick / space fill / tube / wireframe'],
   ['Home or .', 'Frame the molecule'],
 ];
 
@@ -340,7 +353,7 @@ export function App() {
       <input
         ref={fileInput}
         type="file"
-        accept=".xyz,.gjf,.com,.log,.out"
+        accept=".xyz,.gjf,.com,.mol,.sdf,.log,.out"
         hidden
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -352,7 +365,7 @@ export function App() {
         <Viewport />
         {box && <div className="box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
         {transform && <div className="hud">{transform.text}<span className="muted"> · type a number · Enter/click confirm · Esc cancel</span></div>}
-        {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com or Gaussian .log file (or several to compare them)</div>}
+        {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com, .mol/.sdf or Gaussian .log file (or several to compare them)</div>}
       </main>
       <aside className="side">
         <FolderPanel />
