@@ -54,4 +54,26 @@ describe('Gaussian log parser', () => {
     expect(bad.charge).toBe(1);
     expect(() => moleculeFromLog(bad)).toThrow(/No geometry/);
   });
+
+  it('does not count the geometry reprinted after "Optimization completed" as a step', () => {
+    const block = (kind: string, z: number) =>
+      `                         ${kind} orientation:\n ---\n Center     Atomic      Atomic             Coordinates (Angstroms)\n Number     Number       Type             X           Y           Z\n ---\n      1          8           0        0.000000    0.000000    ${z.toFixed(6)}\n      2          1           0        0.000000    0.800000   -0.497778\n ---\n`;
+    const text = [
+      block('Input', 0.2) + block('Standard', 0.1),
+      ' SCF Done:  E(RB3LYP) =  -76.1     A.U. after    8 cycles\n',
+      block('Input', 0.15) + block('Standard', 0.12),
+      ' SCF Done:  E(RB3LYP) =  -76.2     A.U. after    8 cycles\n',
+      ' Optimization completed.\n',
+      // reprint: input orientation differs (not reoriented yet), standard equals the last step
+      block('Input', 0.16) + block('Standard', 0.12),
+      ' Normal termination of Gaussian 16\n',
+    ].join('');
+    const log = parseGaussianLog(text);
+    expect(log.frames.map((f) => f.energy)).toEqual([-76.1, -76.2]);
+    expect(log.frames[1].optimized).toBe(true);
+    // the same reprint with identical input orientation
+    const log2 = parseGaussianLog(text.replace(/0\.160000/, '0.120000'));
+    expect(log2.frames).toHaveLength(2);
+  });
 });
+

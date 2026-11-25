@@ -129,3 +129,23 @@ def test_custom_script_and_cli(tmp_path, capsys):
     assert rep.rows == [{"file": "w", "error": "boom"}]
     assert main(["templates"]) == 0
     assert "energies" in capsys.readouterr().out
+
+
+def test_reprinted_final_geometry_is_not_a_step():
+    def block(kind, z):
+        return (
+            f"                         {kind} orientation:\n ---\n Center     Atomic      Atomic             Coordinates (Angstroms)\n"
+            f" Number     Number       Type             X           Y           Z\n ---\n"
+            f"      1          8           0        0.000000    0.000000    {z:.6f}\n"
+            f"      2          1           0        0.000000    0.800000   -0.497778\n ---\n"
+        )
+
+    text = (
+        block("Input", 0.2) + block("Standard", 0.1) + " SCF Done:  E(RB3LYP) =  -76.1     A.U. after    8 cycles\n"
+        + block("Input", 0.15) + block("Standard", 0.12) + " SCF Done:  E(RB3LYP) =  -76.2     A.U. after    8 cycles\n"
+        + " Optimization completed.\n" + block("Input", 0.16) + block("Standard", 0.12) + " Normal termination of Gaussian 16\n"
+    )
+    log = parse_log(text)
+    assert [f.energy for f in log.frames] == [-76.1, -76.2]
+    assert log.frames[-1].optimized
+    assert len(parse_log(text.replace("0.160000", "0.120000")).frames) == 2

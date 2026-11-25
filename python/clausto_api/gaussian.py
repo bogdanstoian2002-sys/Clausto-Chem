@@ -148,6 +148,10 @@ class GaussianLog:
         return Molecule([Atom(a.element, a.position) for a in f.atoms], self.charge, self.multiplicity, self.title)
 
 
+def _same_geometry(a: list[Atom], b: list[Atom]) -> bool:
+    return len(a) == len(b) and all(abs(p - q) < 1e-5 for x, y in zip(a, b) for p, q in zip(x.position, y.position))
+
+
 def _num(s: str) -> float:
     return float(s.replace("D", "E").replace("d", "e"))
 
@@ -203,11 +207,22 @@ def parse_log(text: str, path: Path | None = None) -> GaussianLog:
                 atoms.append(Atom(symbol(int(p[1])), (_num(p[-3]), _num(p[-2]), _num(p[-1]))))
                 k += 1
             i = k
+
+            def repeats_done(at: int) -> bool:
+                # after "Optimization completed" Gaussian reprints the final geometry: not a new step
+                if not -len(log.frames) <= at < 0:
+                    return False
+                f = log.frames[at]
+                return f.job == job and f.energy is not None and _same_geometry(f.atoms, atoms)
+
             if kind == "standard" and last_orientation == "input" and log.frames and log.frames[-1].energy is None:
-                log.frames[-1] = Frame(atoms, job=job)
+                if repeats_done(-2):
+                    log.frames.pop()
+                else:
+                    log.frames[-1] = Frame(atoms, job=job)
             elif kind == "input" and saw_standard and last_orientation == "standard":
                 pass
-            else:
+            elif not repeats_done(-1):
                 log.frames.append(Frame(atoms, job=job))
             last_orientation = kind
             i += 1
