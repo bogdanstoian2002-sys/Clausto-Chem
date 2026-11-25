@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Viewport, useEditor } from '@clausto/viewport';
 import { ELEMENTS, FRAGMENTS, angleDeg, dihedralDeg, distance, findBond, bondOrderName, type BondOrder } from '@clausto/core';
-import { parseByName, parseXyz, writeByFormat } from '@clausto/io';
+import { parseByName, parseXyz, writeByFormat, parseGaussianLog } from '@clausto/io';
+import { Results } from './Results';
 import { SAMPLES } from './samples';
 
 const QUICK_ELEMENTS = ['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', 'X'];
@@ -24,7 +25,7 @@ function Toolbar({ onOpen }: { onOpen: () => void }) {
     <header className="toolbar">
       <div className="brand">Clausto</div>
       <div className="group">
-        <button onClick={onOpen} title="Open .xyz, .gjf or .com (Ctrl+O)">Open</button>
+        <button onClick={onOpen} title="Open .xyz, .gjf, .com, or Gaussian .log/.out (Ctrl+O)">Open</button>
         <select
           aria-label="Load a sample molecule"
           value=""
@@ -292,7 +293,9 @@ export function App() {
   const openFile = async (file: File) => {
     const st = useEditor.getState();
     try {
-      st.load(parseByName(file.name, await file.text()), file.name);
+      const text = await file.text();
+      if (/\.(log|out)$/i.test(file.name)) st.loadLog(parseGaussianLog(text), file.name);
+      else st.load(parseByName(file.name, text), file.name);
     } catch (err) {
       st.say(`Could not open ${file.name}: ${(err as Error).message}`);
     }
@@ -338,7 +341,7 @@ export function App() {
       <input
         ref={fileInput}
         type="file"
-        accept=".xyz,.gjf,.com"
+        accept=".xyz,.gjf,.com,.log,.out"
         hidden
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -350,9 +353,10 @@ export function App() {
         <Viewport />
         {box && <div className="box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
         {transform && <div className="hud">{transform.text}<span className="muted"> · type a number · Enter/click confirm · Esc cancel</span></div>}
-        {dragOver && <div className="dropzone">Drop a .xyz, .gjf or .com file</div>}
+        {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com or Gaussian .log file</div>}
       </main>
       <aside className="side">
+        <Results />
         <Measurements />
         <FragmentLibrary />
         <Outliner />

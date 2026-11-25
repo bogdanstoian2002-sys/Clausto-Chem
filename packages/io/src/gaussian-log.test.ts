@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseGaussianLog, frontierOrbitals, finalEnergy, moleculeFromLog, HARTREE_TO_EV } from './gaussian-log';
+
+const text = readFileSync(join(__dirname, '..', 'fixtures', 'water-opt-freq.log'), 'utf8');
+const log = parseGaussianLog(text);
+
+describe('Gaussian log parser', () => {
+  it('reads routes, title, charge and multiplicity', () => {
+    expect(log.routes[0]).toBe('#p B3LYP/6-31G(d) opt freq');
+    expect(log.routes).toHaveLength(2);
+    expect(log.title).toBe('water');
+    expect([log.charge, log.multiplicity]).toEqual([0, 1]);
+  });
+  it('collects one frame per optimisation step (standard orientation wins over input)', () => {
+    // 3 optimisation steps + the frequency job's reprint
+    expect(log.frames).toHaveLength(4);
+    expect(log.frames[0].atoms[0].position[2]).toBeCloseTo(0.124444);
+    expect(log.frames.map((f) => f.energy)).toEqual([-76.4071234567, -76.4088765432, -76.4089533888, -76.4089533889]);
+    expect(log.frames[2].optimized).toBe(true);
+    expect(log.frames[0].convergence?.maxForce).toEqual({ value: 0.019802, threshold: 0.00045, converged: false });
+    expect(log.frames[2].convergence?.rmsDisplacement?.converged).toBe(true);
+    expect(log.frames.map((f) => f.job)).toEqual([1, 1, 1, 2]);
+    expect(finalEnergy(log)).toBeCloseTo(-76.4089533889, 10);
+  });
+  it('reads frequencies with symmetry, intensities and displacements', () => {
+    expect(log.modes.map((m) => m.frequency)).toEqual([1713.1046, 3727.4027, 3849.1257]);
+    expect(log.modes.map((m) => m.symmetry)).toEqual(['A1', 'A1', 'B2']);
+    expect(log.modes[0].irIntensity).toBeCloseTo(75.3217);
+    expect(log.modes[2].displacements[1]).toEqual([0, -0.56, 0.43]);
+  });
+  it('reads orbitals from the last population analysis, dipole and thermochemistry', () => {
+    const f = frontierOrbitals(log);
+    expect(f.homo).toBe(-0.29169);
+    expect(f.lumo).toBe(0.0647);
+    expect(f.gapEv).toBeCloseTo((0.0647 + 0.29169) * HARTREE_TO_EV, 6);
+    expect(log.orbitals.alphaVirtual).toHaveLength(3);
+    expect(log.dipole?.total).toBe(2.0975);
+    expect(log.thermo.zeroPointCorrection).toBe(0.021233);
+    expect(log.thermo.electronicPlusGibbs).toBe(-76.405357);
+    expect(log.terminations).toEqual([true, true]);
+  });
+  it('turns a frame into an editable molecule', () => {
+    const m = moleculeFromLog(log, 2);
+    expect(m.atoms.map((a) => a.element)).toEqual(['O', 'H', 'H']);
+    expect(m.bonds).toHaveLength(2);
+    expect(m.job.title).toBe('water');
+  });
+  it('reports error terminations', () => {
+    const bad = parseGaussianLog(' Charge =  1 Multiplicity = 2\n Convergence failure -- run terminated.\n Error termination via Lnk1e in /g16/l502.exe\n');
+    expect(bad.terminations).toEqual([false]);
+    expect(bad.errors[0]).toMatch(/Convergence failure/);
+    expect(bad.charge).toBe(1);
+    expect(() => moleculeFromLog(bad)).toThrow(/No geometry/);
+  });
+});

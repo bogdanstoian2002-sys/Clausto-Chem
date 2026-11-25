@@ -98,6 +98,9 @@ importers:
       '@clausto/core':
         specifier: workspace:*
         version: link:../core
+      '@clausto/io':
+        specifier: workspace:*
+        version: link:../io
       '@react-three/drei':
         specifier: ^10.7.6
         version: 10.7.9(@react-three/fiber@9.8.2(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.181.2))(@types/react@19.3.2)(@types/three@0.181.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.181.2)

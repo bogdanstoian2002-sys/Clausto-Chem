@@ -13,7 +13,8 @@
     "three": "^0.181.0",
     "zustand": "^5.0.8",
     "@clausto/chem": "workspace:*",
-    "openchemlib": "9.26.0"
+    "openchemlib": "9.26.0",
+    "@clausto/io": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "^19.2.2",

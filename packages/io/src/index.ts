@@ -18,3 +18,4 @@ export function parseByName(name: string, text: string): Molecule {
 export function writeByFormat(mol: Molecule, format: 'xyz' | 'gjf'): string {
   return format === 'xyz' ? writeXyz(mol) : writeGaussianInput(mol);
 }
+export * from './gaussian-log';

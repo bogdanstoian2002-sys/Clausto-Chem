@@ -2,6 +2,7 @@ import { Canvas } from '@react-three/fiber';
 import { OrbitControls, GizmoHelper, GizmoViewport } from '@react-three/drei';
 import { MoleculeView } from './MoleculeView';
 import { Controller } from './Controller';
+import { ModeAnimator } from './ModeAnimator';
 
 export function Viewport({ background = '#14161b' }: { background?: string }) {
   return (
@@ -16,6 +17,7 @@ export function Viewport({ background = '#14161b' }: { background?: string }) {
       <directionalLight position={[-6, -3, -8]} intensity={0.5} />
       <MoleculeView />
       <Controller />
+      <ModeAnimator />
       <OrbitControls makeDefault enableDamping={false} />
       <GizmoHelper alignment="bottom-left" margin={[64, 64]}>
         <GizmoViewport axisColors={['#ff3352', '#8bdc00', '#2890ff']} labelColor="#111" />
