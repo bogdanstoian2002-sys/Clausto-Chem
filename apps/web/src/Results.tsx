@@ -1,5 +1,5 @@
 import { useEditor } from '@clausto/viewport';
-import { HARTREE_TO_KCAL, frontierOrbitals, HARTREE_TO_EV, type GaussianLog } from '@clausto/io';
+import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, type GaussianLog } from '@clausto/io';
 
 const fmtE = (v?: number) => (v === undefined ? '—' : v.toFixed(6));
 
@@ -49,6 +49,8 @@ export function Results() {
   const f = log.frames[frame];
   const last = log.frames.map((x) => x.energy).filter((e) => e !== undefined).at(-1);
   const fo = frontierOrbitals(log);
+  const best = bestEnergy(log);
+  const scfMethod = log.frames.map((x) => x.method).filter(Boolean).at(-1);
   const ok = log.terminations.length > 0 && log.terminations.every(Boolean);
   const imag = log.modes.filter((m) => m.frequency < 0).length;
   const crit = f?.convergence;
@@ -65,8 +67,9 @@ export function Results() {
       <p className="mono small">{log.routes[0]}</p>
 
       <dl className="kv">
-        <dt>SCF energy</dt>
+        <dt>SCF energy{scfMethod ? ` (${scfMethod.replace(/^[RU]O?(?=[A-Z])/, '')})` : ''}</dt>
         <dd>{fmtE(last)} Ha</dd>
+        {best && best.energy !== last && (<><dt>{best.method} energy</dt><dd>{fmtE(best.energy)} Ha</dd></>)}
         {t.electronicPlusZPE !== undefined && (<><dt>E + ZPE</dt><dd>{fmtE(t.electronicPlusZPE)} Ha</dd></>)}
         {t.electronicPlusEnthalpy !== undefined && (<><dt>Enthalpy H</dt><dd>{fmtE(t.electronicPlusEnthalpy)} Ha</dd></>)}
         {t.electronicPlusGibbs !== undefined && (<><dt>Gibbs G</dt><dd>{fmtE(t.electronicPlusGibbs)} Ha</dd></>)}

@@ -60,6 +60,7 @@ A script that fails on one file does not stop the run: that file gets an `error`
 | --- | --- |
 | `log.name`, `log.path`, `log.title`, `log.routes`, `log.charge`, `log.multiplicity` | basics |
 | `log.energy` / `log.energies` | last SCF energy / every step's (Hartree) |
+| `log.best_energy`, `log.method` | highest-level energy of the last geometry (MP2, MP3, MP4, CCSD, CCSD(T), QCISD when printed, else SCF) and which method it is |
 | `log.zpe_energy`, `log.enthalpy`, `log.gibbs`, `log.thermo` | thermochemistry (Hartree) |
 | `log.frequencies`, `log.imaginary`, `log.modes` | cm⁻¹; modes also have symmetry, IR intensity, displacements |
 | `log.homo`, `log.lumo` (Hartree), `log.gap_ev`, `log.dipole` | orbitals and dipole (x, y, z, total in Debye) |

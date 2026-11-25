@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseGaussianLog, frontierOrbitals, finalEnergy, moleculeFromLog, HARTREE_TO_EV } from './gaussian-log';
+import { parseGaussianLog, frontierOrbitals, finalEnergy, bestEnergy, correlatedEnergy, moleculeFromLog, HARTREE_TO_EV } from './gaussian-log';
 
 const text = readFileSync(join(__dirname, '..', 'fixtures', 'water-opt-freq.log'), 'utf8');
 const log = parseGaussianLog(text);
@@ -75,5 +75,47 @@ describe('Gaussian log parser', () => {
     const log2 = parseGaussianLog(text.replace(/0\.160000/, '0.120000'));
     expect(log2.frames).toHaveLength(2);
   });
-});
 
+  it('reads post-HF energies and keeps the SCF energy apart', () => {
+    const geom =
+      '                         Standard orientation:\n ---\n Center     Atomic      Atomic             Coordinates (Angstroms)\n Number     Number       Type             X           Y           Z\n ---\n      1          8           0        0.000000    0.000000    0.110000\n ---\n';
+    const text = [
+      ' ----------\n #P CCSD(T)/STO-3G\n ----------\n',
+      geom,
+      ' SCF Done:  E(RHF) =  -74.9643287914     A.U. after    7 cycles\n',
+      ' E2 =    -0.3795333610D-01 EUMP2 =    -0.75002282127453D+02\n',
+      ' E3=       -0.10518803D-01        EUMP3=      -0.75012800931D+02\n',
+      ' MP4(SDQ)= -0.41D-02 UMP4(SDQ)= -0.75016900000D+02\n',
+      ' Wavefunction amplitudes converged. E(Corr)=     -75.017683639    \n',
+      ' CCSD(T)= -0.75018012345D+02\n',
+    ].join('');
+    const log = parseGaussianLog(text);
+    expect(log.frames[0].method).toBe('RHF');
+    expect(finalEnergy(log)).toBe(-74.9643287914);
+    expect(log.frames[0].correlated).toEqual({ method: 'CCSD(T)', energy: -75.018012345 });
+    expect(bestEnergy(log)).toEqual({ method: 'CCSD(T)', energy: -75.018012345 });
+    expect(correlatedEnergy(' E2 =    -0.3795333610D-01 EUMP2 =    -0.75002282127453D+02')).toEqual({ method: 'MP2', energy: -75.002282127453 });
+    expect(correlatedEnergy(' Wavefunction amplitudes converged. E(Corr)=     -75.0', '#p QCISD/6-31G')?.method).toBe('QCISD');
+    expect(correlatedEnergy(' MP4(SDTQ)= -0.1D-01 UMP4(SDTQ)= -0.75D+02')).toEqual({ method: 'MP4(SDTQ)', energy: -75 });
+    // without a post-HF energy the best one is the SCF energy with its method
+    expect(bestEnergy(parseGaussianLog(geom + ' SCF Done:  E(RB3LYP) =  -76.4     A.U. after    8 cycles\n'))).toEqual({ method: 'RB3LYP', energy: -76.4 });
+    expect(bestEnergy(parseGaussianLog(''))).toBeUndefined();
+  });
+
+  it('reads orbitals from the MP2 "Orbital energies and kinetic energies" table', () => {
+    const text = [
+      ' Orbital energies and kinetic energies (alpha):\n',
+      '                                 1                 2\n',
+      '   1         (A1)--O         -20.243755         28.659911\n',
+      '   5         (B1)--O          -0.388215          2.528731\n',
+      '   6         (A1)--V           0.570748          2.700187\n',
+      '   7         (B2)--V           0.708592          2.745955\n',
+      ' Total kinetic energy from orbitals= 7.451686029031D+01\n',
+    ].join('');
+    const f = frontierOrbitals(parseGaussianLog(text));
+    expect([f.homo, f.lumo]).toEqual([-0.388215, 0.570748]);
+    // eigenvalue lines, when printed, win over the table
+    const both = parseGaussianLog(' Alpha  occ. eigenvalues --  -0.30000\n Alpha virt. eigenvalues --    0.10000\n' + text);
+    expect(frontierOrbitals(both).homo).toBe(-0.3);
+  });
+});

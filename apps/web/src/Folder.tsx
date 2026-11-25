@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { useEditor } from '@clausto/viewport';
 import { formula, fuzzyScore } from '@clausto/core';
-import { HARTREE_TO_EV, HARTREE_TO_KCAL, HARTREE_TO_KJ, finalEnergy, frontierOrbitals, moleculeFromLog, parseByName, parseGaussianLog } from '@clausto/io';
+import { HARTREE_TO_EV, HARTREE_TO_KCAL, HARTREE_TO_KJ, bestEnergy, frontierOrbitals, moleculeFromLog, parseByName, parseGaussianLog } from '@clausto/io';
 import { saveFile } from './save';
 
 const STRUCTURE = /\.(xyz|gjf|com|mol|sdf)$/i;
@@ -15,7 +15,10 @@ export interface FolderEntry {
   kind: 'output' | 'input';
   summary?: {
     status: 'normal' | 'error' | 'unfinished';
+    /** The highest-level energy of the last geometry (post-HF if printed, else SCF). */
     energy?: number;
+    /** Which method `energy` comes from, e.g. "RB3LYP" or "MP2". */
+    method?: string;
     zpe?: number;
     gibbs?: number;
     imaginary?: number;
@@ -50,9 +53,11 @@ export function summarize(text: string): NonNullable<FolderEntry['summary']> {
   } catch {
     /* no geometry */
   }
+  const best = bestEnergy(log);
   return {
     status,
-    energy: finalEnergy(log),
+    energy: best?.energy,
+    method: best?.method,
     zpe: log.thermo.electronicPlusZPE,
     gibbs: log.thermo.electronicPlusGibbs,
     imaginary: log.modes.length ? log.modes.filter((m) => m.frequency < 0).length : undefined,
@@ -176,11 +181,11 @@ export function FolderPanel() {
   const fmt = (v: number | undefined, d = 2) => (v === undefined ? '' : v.toFixed(d));
 
   const saveCsv = async () => {
-    const header = ['file', 'formula', 'status', 'steps', 'E (Hartree)', 'E+ZPE (Hartree)', 'G (Hartree)', `dE (${unit})`, `dG (${unit})`, 'imaginary', 'gap (eV)'];
+    const header = ['file', 'formula', 'status', 'steps', 'method', 'E (Hartree)', 'E+ZPE (Hartree)', 'G (Hartree)', `dE (${unit})`, `dG (${unit})`, 'imaginary', 'gap (eV)'];
     const lines = [header.join(',')];
     for (const r of rows) {
       const s = r.e.summary;
-      lines.push([r.e.path, s?.formula, s?.status ?? r.e.error, s?.steps, s?.energy, s?.zpe, s?.gibbs, r.dE, r.dG, s?.imaginary, s?.gapEv].map(csvCell).join(','));
+      lines.push([r.e.path, s?.formula, s?.status ?? r.e.error, s?.steps, s?.method, s?.energy, s?.zpe, s?.gibbs, r.dE, r.dG, s?.imaginary, s?.gapEv].map(csvCell).join(','));
     }
     useEditor.getState().say(await saveFile(`${name}-energies.csv`, lines.join('\n') + '\n'));
   };
@@ -216,7 +221,7 @@ export function FolderPanel() {
           </thead>
           <tbody>
             {shown.map(({ e, dE: de, dG: dg }) => (
-              <tr key={e.path} className={e.path === active ? 'on' : ''} onClick={() => open(e.path)} title={`${e.path}${e.summary?.formula ? ` · ${e.summary.formula}` : ''}${e.summary?.energy !== undefined ? ` · E = ${e.summary.energy} Eh` : ''}`}>
+              <tr key={e.path} className={e.path === active ? 'on' : ''} onClick={() => open(e.path)} title={`${e.path}${e.summary?.formula ? ` · ${e.summary.formula}` : ''}${e.summary?.energy !== undefined ? ` · E(${e.summary.method ?? 'SCF'}) = ${e.summary.energy} Eh` : ''}`}>
                 <td className="file">{e.name.replace(OUTPUT, '')}</td>
                 <td className={e.summary?.status === 'normal' ? 'good' : 'bad'}>{e.error ? '!' : !e.summary ? '…' : e.summary.status === 'normal' ? '✓' : e.summary.status === 'error' ? '✗' : '…'}</td>
                 <td className="num">{fmt(de)}</td>
