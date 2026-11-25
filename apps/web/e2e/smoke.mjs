@@ -253,6 +253,37 @@ const al = await page.evaluate(() => Object.values(window.clausto.getState().ali
 const naName = await page.evaluate(() => window.clausto.getState().mol.groups.length);
 check('right-click rename sets a display-only name', al.includes('Sodium ion') && naName === 0, JSON.stringify(al));
 await page.fill('#outliner-filter', '');
+
+// Animator + animated .glb export
+const readGlb = (buf) => { const len = buf.readUInt32LE(12); return JSON.parse(buf.subarray(20, 20 + len).toString('utf8')); };
+await page.evaluate(() => { const st = window.clausto.getState(); st.setMode(null); st.load(st.mol, 'pose.gjf'); });
+const nAtoms = await page.evaluate(() => window.clausto.getState().mol.atoms.length);
+await page.click('#add-keyframe');
+await page.evaluate(() => { const st = window.clausto.getState(); const m = st.mol; st.commit({ ...m, atoms: m.atoms.map((a, i) => ({ ...a, position: i === 0 ? [a.position[0] + 1, a.position[1], a.position[2]] : a.position })) }); });
+await page.click('#add-keyframe');
+check('two keyframes recorded', (await page.evaluate(() => window.clausto.getState().keyframes.map((k) => k.time).join())) === '0,1');
+await page.click('#anim-play');
+await page.waitForTimeout(400);
+const moving = await page.evaluate(() => window.clausto.getState().mol.atoms[0].position[0]);
+await page.click('#anim-play');
+const kx = await page.evaluate(() => window.clausto.getState().keyframes.map((k) => k.positions[0][0]));
+check('preview plays between keyframes', moving > kx[0] + 0.05 && moving < kx[1] - 0.05, `${kx[0].toFixed(2)} < ${moving.toFixed(2)} < ${kx[1].toFixed(2)}`);
+let [dl] = await Promise.all([page.waitForEvent('download'), page.click('#export-glb')]);
+let gl = readGlb(readFileSync(await dl.path()));
+const realAtoms = await page.evaluate(() => window.clausto.getState().mol.atoms.filter((a) => a.element !== 'X' && a.element !== 'Bq').length);
+check('keyframe .glb is skinned with one bone per atom', gl.skins?.length > 0 && gl.skins[0].joints.length === realAtoms + 1, `${gl.skins?.[0]?.joints.length} joints, ${realAtoms} atoms`);
+check('keyframe .glb has one animation channel per atom', gl.animations?.[0]?.channels.length === realAtoms && gl.animations[0].channels.every((c) => c.target.path === 'translation'));
+await page.setInputFiles('input[type=file]', { name: 'water.log', mimeType: 'text/plain', buffer: logText });
+await page.waitForFunction(() => window.clausto.getState().fileName === 'water.log');
+await page.selectOption('#anim-source', 'vibration');
+[dl] = await Promise.all([page.waitForEvent('download'), page.click('#export-glb')]);
+gl = readGlb(readFileSync(await dl.path()));
+const times = gl.accessors[gl.animations[0].samplers[0].input];
+check('vibration .glb: 3 bones animated over one 1 s cycle', gl.animations[0].channels.length === 3 && Math.abs(times.max[0] - 1) < 1e-6 && dl.suggestedFilename() === 'water-vibration.glb', `${dl.suggestedFilename()} ${times.max}`);
+await page.selectOption('#anim-source', 'optimisation');
+[dl] = await Promise.all([page.waitForEvent('download'), page.click('#export-glb')]);
+gl = readGlb(readFileSync(await dl.path()));
+check('optimisation .glb has one key per step', gl.accessors[gl.animations[0].samplers[0].input].count === 4);
 check('no page errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 server.close();

@@ -5,6 +5,7 @@ import { parseByName, parseXyz, writeByFormat, parseGaussianLog } from '@clausto
 import { Results } from './Results';
 import { Outliner } from './Outliner';
 import { SearchPalette } from './SearchPalette';
+import { Animator } from './Animator';
 import { SAMPLES } from './samples';
 
 const QUICK_ELEMENTS = ['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', 'X'];
@@ -353,6 +354,7 @@ export function App() {
         <Measurements />
         <FragmentLibrary />
         <Outliner />
+        <Animator />
         <JobPanel />
       </aside>
       <footer className="status">

@@ -59,6 +59,10 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   cmd('Make dative bond', 'Bond', () => s.bondSelected('dative'), 'bond order coordinate arrow');
   cmd('Remove bond', 'Bond', () => s.bondSelected(null), 'break unbond');
   cmd('Keyboard shortcuts', '?', hooks.onHelp, 'help keys');
+  cmd('Add animation keyframe', 'Animate', () => s.addKeyframe(), 'pose key frame animate timeline');
+  cmd('Clear keyframes', 'Animate', s.clearKeyframes, 'reset animation');
+  cmd('Stop animation preview', 'Animate', () => s.play(null), 'pause');
+  cmd('Export animated .glb for PowerPoint', 'Export', () => document.getElementById('export-glb')?.click(), 'gltf 3d model powerpoint ppt animation save');
 
   for (const sm of SAMPLES) items.push({ label: `Open sample: ${sm.name}`, hint: 'Sample', run: () => s.load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`) });
   for (const f of FRAGMENTS) items.push({ label: `Insert fragment: ${f.name}`, hint: 'Fragment', run: () => s.insertFragment(f.name), keywords: 'add group' });

@@ -1,0 +1,149 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { isDummySymbol, type AtomAnimation, type Molecule, type Vec3 } from '@clausto/core';
+import { atomColor, atomRadius, bondSegments } from './appearance';
+import type { RenderStyle } from './store';
+
+/**
+ * Animated glTF for PowerPoint.
+ *
+ * PowerPoint only plays skeletal (skinned) animation, not plain node animation, so every atom gets its own bone.
+ * Each element is one skinned mesh (one material, as PowerPoint likes): its spheres follow their atom's bone, and
+ * half-bonds follow one atom at the atom end and both atoms (50/50) at the midpoint, so bonds stretch with the motion.
+ */
+export interface GlbOptions {
+  style?: RenderStyle;
+  /** Include bonds (ball and stick only). */
+  bonds?: boolean;
+  /** Sphere detail; lower it for big systems to keep the file small. */
+  detail?: 'low' | 'medium' | 'high';
+  /** Move the molecule's centre to the origin (PowerPoint rotates models around the origin). */
+  center?: boolean;
+}
+
+const DETAIL = { low: [12, 8, 8], medium: [20, 14, 12], high: [32, 22, 16] } as const;
+
+function skinned(geo: THREE.BufferGeometry, ends: (v: THREE.Vector3) => { joints: number[]; weights: number[] }) {
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const n = pos.count;
+  const idx = new Uint16Array(n * 4);
+  const wt = new Float32Array(n * 4);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    v.fromBufferAttribute(pos, i);
+    const { joints, weights } = ends(v);
+    joints.forEach((j, k) => {
+      idx[i * 4 + k] = j;
+      wt[i * 4 + k] = weights[k];
+    });
+  }
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(wt, 4));
+  geo.clearGroups();
+  return geo;
+}
+
+/** Build a three.js scene (one bone per atom) and the matching clip. Dummy atoms are left out. */
+export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opts: GlbOptions = {}): { scene: THREE.Scene; clip: THREE.AnimationClip | null } {
+  const style = opts.style ?? 'ballstick';
+  const detail = DETAIL[opts.detail ?? (mol.atoms.length > 150 ? 'low' : mol.atoms.length > 40 ? 'medium' : 'high')];
+  const real = mol.atoms.map((a, i) => (isDummySymbol(a.element) ? -1 : i)).filter((i) => i >= 0);
+  if (!real.length) throw new Error('Nothing to export: the molecule has no real atoms');
+  if (anim && anim.frames.some((f) => f.length !== mol.atoms.length)) throw new Error('The animation and the molecule have different atom counts');
+
+  const first: Vec3[] = anim ? anim.frames[0] : mol.atoms.map((a) => a.position);
+  const shift: Vec3 = [0, 0, 0];
+  if (opts.center ?? true) {
+    for (const i of real) for (let k = 0; k < 3; k++) shift[k] -= first[i][k] / real.length;
+  }
+  const at = (p: Vec3): Vec3 => [p[0] + shift[0], p[1] + shift[1], p[2] + shift[2]];
+
+  const scene = new THREE.Scene();
+  scene.name = 'Clausto';
+  const root = new THREE.Bone();
+  root.name = 'molecule';
+  scene.add(root);
+  // bone index 0 is the root; atom i has bone boneOf[i]
+  const bones: THREE.Bone[] = [root];
+  const boneOf = new Map<number, number>();
+  for (const i of real) {
+    const b = new THREE.Bone();
+    b.name = `atom_${i + 1}_${mol.atoms[i].element}`;
+    b.position.set(...at(first[i]));
+    root.add(b);
+    boneOf.set(i, bones.length);
+    bones.push(b);
+  }
+  scene.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton(bones);
+
+  // geometry in bind pose (world space), grouped by colour
+  const parts = new Map<string, THREE.BufferGeometry[]>();
+  const add = (color: string, g: THREE.BufferGeometry) => (parts.get(color) ?? parts.set(color, []).get(color)!).push(g);
+  const posed = { ...mol, atoms: mol.atoms.map((a, i) => ({ ...a, position: at(first[i]) })) };
+
+  for (const i of real) {
+    const a = posed.atoms[i];
+    const g = new THREE.SphereGeometry(atomRadius(a.element, style), detail[0], detail[1]).translate(...a.position);
+    add(atomColor(a.element), skinned(g, () => ({ joints: [boneOf.get(i)!], weights: [1] })));
+  }
+  if ((opts.bonds ?? true) && style === 'ballstick') {
+    const up = new THREE.Vector3(0, 1, 0);
+    for (const s of bondSegments(posed)) {
+      if (s.ends.flat().some((j) => !boneOf.has(j))) continue;
+      const from = new THREE.Vector3(...s.from);
+      const to = new THREE.Vector3(...s.to);
+      const len = from.distanceTo(to);
+      if (len < 1e-6) continue;
+      const g = new THREE.CylinderGeometry(s.radius, s.radius, len, detail[2], 1, true);
+      // y = -len/2 is the "from" end, +len/2 the "to" end (decide before moving it into place)
+      const endOf = new Float32Array((g.getAttribute('position') as THREE.BufferAttribute).count);
+      const p = g.getAttribute('position') as THREE.BufferAttribute;
+      for (let v = 0; v < p.count; v++) endOf[v] = p.getY(v) > 0 ? 1 : 0;
+      const q = new THREE.Quaternion().setFromUnitVectors(up, to.clone().sub(from).normalize());
+      g.applyMatrix4(new THREE.Matrix4().compose(from.clone().add(to).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
+      let v = 0;
+      add(
+        s.color,
+        skinned(g, () => {
+          const atoms = s.ends[endOf[v++]];
+          return { joints: atoms.map((j) => boneOf.get(j)!), weights: atoms.map(() => 1 / atoms.length) };
+        }),
+      );
+    }
+  }
+
+  for (const [color, geos] of parts) {
+    const geo = mergeGeometries(geos, false);
+    geos.forEach((g) => g.dispose());
+    if (!geo) continue;
+    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness: 0.35, metalness: 0 });
+    const mesh = new THREE.SkinnedMesh(geo, mat);
+    const sym = mol.atoms.find((a) => atomColor(a.element) === color)?.element ?? 'part';
+    mesh.name = sym;
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    mesh.bind(skeleton, new THREE.Matrix4());
+  }
+
+  let clip: THREE.AnimationClip | null = null;
+  if (anim && anim.frames.length > 1) {
+    const t0 = anim.times[0];
+    const times = anim.times.map((t) => t - t0);
+    const tracks = real.map((i) => {
+      const values = new Float32Array(anim.frames.length * 3);
+      anim.frames.forEach((f, k) => values.set(at(f[i]), k * 3));
+      return new THREE.VectorKeyframeTrack(`${bones[boneOf.get(i)!].name}.position`, times, values);
+    });
+    clip = new THREE.AnimationClip(anim.name, times[times.length - 1], tracks);
+  }
+  return { scene, clip };
+}
+
+/** Export as binary glTF (.glb). Runs in the browser (GLTFExporter needs FileReader). */
+export async function exportGlb(mol: Molecule, anim: AtomAnimation | null, opts: GlbOptions = {}): Promise<ArrayBuffer> {
+  const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
+  const { scene, clip } = buildSkinnedScene(mol, anim, opts);
+  const out = await new GLTFExporter().parseAsync(scene, { binary: true, animations: clip ? [clip] : [], onlyVisible: true });
+  return out as ArrayBuffer;
+}
