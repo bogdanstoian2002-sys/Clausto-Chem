@@ -20,6 +20,15 @@
     color-scheme: light;
   }
 }
+:root[data-theme='light'] {
+    --bg: #eef0f3;
+    --panel: #ffffff;
+    --panel-2: #f2f4f7;
+    --line: #d6dae1;
+    --text: #1b1f27;
+    --muted: #5d6573;
+    color-scheme: light;
+}
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; }
