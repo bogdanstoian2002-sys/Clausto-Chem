@@ -112,7 +112,7 @@ s = await state();
 check('adds a bonded Cl', s.n === 21);
 
 // open a .gjf via the file input
-await page.setInputFiles('input[type=file]', { name: 'test.gjf', mimeType: 'text/plain', buffer: Buffer.from('%chk=a.chk\n#p hf/sto-3g\n\nt\n\n0 1\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\nX 0 0 1\n\n') });
+await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'test.gjf', mimeType: 'text/plain', buffer: Buffer.from('%chk=a.chk\n#p hf/sto-3g\n\nt\n\n0 1\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\nX 0 0 1\n\n') });
 await page.waitForFunction(() => window.clausto.getState().fileName === 'test.gjf', null, { timeout: 5000 }).catch(() => {});
 s = await state();
 check('opens a .gjf with a dummy atom', s.n === 4);
@@ -173,7 +173,7 @@ const job = await page.evaluate(() => window.clausto.getState().mol.job.charge);
 check('inserting Na+ adds +1 to the job charge', job === 1);
 // ---- Phase 3: broom ----
 const sloppy = '#p hf\n\nsloppy ethanol\n\n0 1\nC 0 0 0\nC 1.7 0.2 0\nO 2.3 1.5 0.3\nH -0.4 1.1 0\nH -0.5 -0.6 0.8\nH -0.3 -0.5 -0.9\nH 2.0 -0.4 0.9\nH 2.1 -0.3 -0.9\nH 3.2 1.6 0.1\n\n';
-await page.setInputFiles('input[type=file]', { name: 'sloppy.gjf', mimeType: 'text/plain', buffer: Buffer.from(sloppy) });
+await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'sloppy.gjf', mimeType: 'text/plain', buffer: Buffer.from(sloppy) });
 await page.waitForFunction(() => window.clausto.getState().fileName === 'sloppy.gjf');
 await page.getByRole('button', { name: 'Clean (broom)' }).click();
 await page.waitForFunction(() => /Cleaned|failed/.test(window.clausto.getState().message), null, { timeout: 20000 });
@@ -193,7 +193,7 @@ const gjf = await page.evaluate(() => window.clausto.getState().mol.atoms.filter
 check('two atoms marked frozen', gjf === 2);
 // ---- Phase 3b: Gaussian output ----
 const logText = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'water-opt-freq.log'));
-await page.setInputFiles('input[type=file]', { name: 'water.log', mimeType: 'text/plain', buffer: logText });
+await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water.log', mimeType: 'text/plain', buffer: logText });
 await page.waitForFunction(() => window.clausto.getState().fileName === 'water.log');
 let L = await page.evaluate(() => { const s = window.clausto.getState(); return { frames: s.log?.frames.length, frame: s.frame, modes: s.log?.modes.length, n: s.mol.atoms.length }; });
 check('opens a Gaussian .log with its steps and modes', L.frames === 4 && L.frame === 3 && L.modes === 3 && L.n === 3, JSON.stringify(L));
@@ -273,7 +273,7 @@ let gl = readGlb(readFileSync(await dl.path()));
 const realAtoms = await page.evaluate(() => window.clausto.getState().mol.atoms.filter((a) => a.element !== 'X' && a.element !== 'Bq').length);
 check('keyframe .glb is skinned with one bone per atom', gl.skins?.length > 0 && gl.skins[0].joints.length === realAtoms + 1, `${gl.skins?.[0]?.joints.length} joints, ${realAtoms} atoms`);
 check('keyframe .glb has one animation channel per atom', gl.animations?.[0]?.channels.length === realAtoms && gl.animations[0].channels.every((c) => c.target.path === 'translation'));
-await page.setInputFiles('input[type=file]', { name: 'water.log', mimeType: 'text/plain', buffer: logText });
+await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water.log', mimeType: 'text/plain', buffer: logText });
 await page.waitForFunction(() => window.clausto.getState().fileName === 'water.log');
 await page.selectOption('#anim-source', 'vibration');
 [dl] = await Promise.all([page.waitForEvent('download'), page.click('#export-glb')]);
@@ -302,6 +302,29 @@ await page.selectOption('#anim-source', 'still');
 [dl] = await Promise.all([page.waitForEvent('download'), page.click('#export-obj')]);
 const objText = readFileSync(await dl.path(), 'utf8');
 check('still model saves as .obj', dl.suggestedFilename() === 'water.obj' && (objText.match(/^o /gm) ?? []).length === 2);
+
+// Folder workspace: several outputs at once, status and relative energies, click to open
+const variant = (dE) => Buffer.from(logText.toString().replace(/-76\.4089533889/g, (-76.4089533889 + dE).toFixed(10)));
+await page.evaluate(() => { document.activeElement?.blur(); window.clausto.getState().play(null); });
+const { mkdtempSync, writeFileSync: writeF, mkdirSync: mkd } = await import('node:fs');
+const { tmpdir } = await import('node:os');
+const folderDir = join(mkdtempSync(join(tmpdir(), 'clausto-')), 'series');
+mkd(folderDir);
+writeF(join(folderDir, 'b.log'), variant(0.0015936));
+writeF(join(folderDir, 'a.log'), variant(0));
+writeF(join(folderDir, 'c.log'), ' Error termination via Lnk1e\n');
+writeF(join(folderDir, 'water.xyz'), '3\nw\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n');
+writeF(join(folderDir, 'notes.txt'), 'ignored');
+await page.setInputFiles('input[webkitdirectory]', folderDir);
+await page.waitForFunction(() => document.querySelectorAll('.folder-table tbody tr').length === 3 && !document.querySelector('.folder p')?.textContent?.includes('reading'));
+const folderRows = await page.locator('.folder-table tbody tr').allInnerTexts();
+check('folder lists outputs in order with relative energies', /^a\s+✓\s+0\.00/.test(folderRows[0]) && /^b\s+✓\s+1\.00/.test(folderRows[1]) && /^c\s+✗/.test(folderRows[2]), folderRows.map((r) => r.replace(/\s+/g, ' ')).join(' | '));
+await page.locator('.folder-table tbody tr').nth(1).click();
+await page.waitForFunction(() => window.clausto.getState().fileName === 'b.log');
+check('clicking a folder row opens that output', true);
+[dl] = await Promise.all([page.waitForEvent('download'), page.click('#folder-csv')]);
+const csvText = readFileSync(await dl.path(), 'utf8').trim().split('\n');
+check('folder table saves as CSV', csvText.length === 4 && csvText[0].startsWith('file,formula,status') && csvText[2].includes('series/b.log') && dl.suggestedFilename() === 'series-energies.csv', csvText[2]);
 // Inside a claude.ai preview, saves go through the viewer's downloads capability; .glb/.gjf get zipped
 await page.evaluate(() => { window.claude = { use: async () => ({ save: async (r) => { window.__saved = { filename: r.filename, bytes: Array.from(new Uint8Array(await r.data.arrayBuffer())) }; return { status: 'saved' }; } }) }; });
 await page.click('text=Save .xyz');
@@ -313,7 +336,7 @@ const zpath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'n
 writeFileSync(zpath, Buffer.from(saved.bytes));
 let unz = '';
 try { unz = execFileSync('python3', ['-I', '-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(z.namelist()[0]); print(z.testzip()); print(z.read(z.namelist()[0]).decode().splitlines()[0])', zpath]).toString(); } catch (e) { unz = String(e); }
-check('in the preview, a .xyz save is offered as a valid .zip', saved.filename === 'water.xyz.zip' && /^water\.xyz\nNone\n3\b/.test(unz), `${saved.filename} ${unz.replace(/\n/g, ' | ')}`);
+check('in the preview, a .xyz save is offered as a valid .zip', saved.filename === 'b.xyz.zip' && /^b\.xyz\nNone\n3\b/.test(unz), `${saved.filename} ${unz.replace(/\n/g, ' | ')}`);
 await page.evaluate(() => { delete window.claude; });
 check('no page errors', errors.length === 0, errors.join(' | '));
 await browser.close();

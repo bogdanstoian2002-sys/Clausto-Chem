@@ -7,6 +7,7 @@ import { Outliner } from './Outliner';
 import { SearchPalette } from './SearchPalette';
 import { Animator } from './Animator';
 import { saveFile } from './save';
+import { FolderPanel, useFolder, useFolderPicker } from './Folder';
 import { SAMPLES } from './samples';
 
 const QUICK_ELEMENTS = ['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', 'X'];
@@ -18,7 +19,7 @@ function download(name: string, text: string) {
 const baseName = (f: string) => f.replace(/\.[^.]+$/, '') || 'molecule';
 const startTransform = (mode: 'grab' | 'rotate' | 'scale') => window.dispatchEvent(new CustomEvent('clausto:transform', { detail: mode }));
 
-function Toolbar({ onOpen, onSearch }: { onOpen: () => void; onSearch: () => void }) {
+function Toolbar({ onOpen, onSearch, onFolder }: { onOpen: () => void; onSearch: () => void; onFolder: () => void }) {
   const s = useEditor();
   return (
     <header className="toolbar">
@@ -26,6 +27,7 @@ function Toolbar({ onOpen, onSearch }: { onOpen: () => void; onSearch: () => voi
       <button className="searchbox" onClick={onSearch} title="Search everything (Ctrl+F)">🔍 Search… <kbd>Ctrl+F</kbd></button>
       <div className="group">
         <button onClick={onOpen} title="Open .xyz, .gjf, .com, or Gaussian .log/.out (Ctrl+O)">Open</button>
+        <button onClick={onFolder} title="Open a folder of Gaussian outputs and inputs: see every job's status and relative energies">Open folder</button>
         <select
           aria-label="Load a sample molecule"
           value=""
@@ -263,6 +265,7 @@ export function App() {
   const box = useEditor((s) => s.box);
   const [help, setHelp] = useState(false);
   const [palette, setPalette] = useState(false);
+  const folderPicker = useFolderPicker();
   const [dragOver, setDragOver] = useState(false);
 
   const openFile = async (file: File) => {
@@ -313,11 +316,14 @@ export function App() {
       onDrop={(e) => {
         e.preventDefault();
         setDragOver(false);
-        const f = e.dataTransfer.files[0];
-        if (f) openFile(f);
+        const files = Array.from(e.dataTransfer.files);
+        // several files dropped at once: treat them as a folder
+        if (files.length > 1) void useFolder.getState().setFolder(`${files.length} dropped files`, files);
+        else if (files[0]) openFile(files[0]);
       }}
     >
-      <Toolbar onOpen={() => fileInput.current?.click()} onSearch={() => setPalette(true)} />
+      <Toolbar onOpen={() => fileInput.current?.click()} onSearch={() => setPalette(true)} onFolder={folderPicker.pick} />
+      {folderPicker.input}
       <SearchPalette
         open={palette}
         onClose={() => setPalette(false)}
@@ -328,6 +334,7 @@ export function App() {
             download(`${baseName(s.fileName)}.${fmt}`, writeByFormat(s.mol, fmt));
           },
           onHelp: () => setHelp(true),
+          onFolder: folderPicker.pick,
         }}
       />
       <input
@@ -345,9 +352,10 @@ export function App() {
         <Viewport />
         {box && <div className="box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
         {transform && <div className="hud">{transform.text}<span className="muted"> · type a number · Enter/click confirm · Esc cancel</span></div>}
-        {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com or Gaussian .log file</div>}
+        {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com or Gaussian .log file (or several to compare them)</div>}
       </main>
       <aside className="side">
+        <FolderPanel />
         <Results />
         <Measurements />
         <FragmentLibrary />

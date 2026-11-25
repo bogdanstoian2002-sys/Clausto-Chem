@@ -1,0 +1,252 @@
+import { useMemo, useRef, useState } from 'react';
+import { create } from 'zustand';
+import { useEditor } from '@clausto/viewport';
+import { formula, fuzzyScore } from '@clausto/core';
+import { HARTREE_TO_EV, HARTREE_TO_KCAL, HARTREE_TO_KJ, finalEnergy, frontierOrbitals, moleculeFromLog, parseByName, parseGaussianLog } from '@clausto/io';
+import { saveFile } from './save';
+
+const STRUCTURE = /\.(xyz|gjf|com)$/i;
+const OUTPUT = /\.(log|out)$/i;
+
+export interface FolderEntry {
+  path: string;
+  name: string;
+  file: File;
+  kind: 'output' | 'input';
+  summary?: {
+    status: 'normal' | 'error' | 'unfinished';
+    energy?: number;
+    zpe?: number;
+    gibbs?: number;
+    imaginary?: number;
+    steps: number;
+    formula: string;
+    gapEv?: number;
+  };
+  error?: string;
+}
+
+interface FolderState {
+  name: string;
+  entries: FolderEntry[];
+  loading: number; // files still being read
+  active: string | null;
+  setFolder: (name: string, files: File[]) => Promise<void>;
+  close: () => void;
+  open: (path: string) => Promise<void>;
+}
+
+const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
+/** Summarise one Gaussian output for the folder table. */
+export function summarize(text: string): NonNullable<FolderEntry['summary']> {
+  const log = parseGaussianLog(text);
+  const jobs = log.terminations.length;
+  const status = jobs && log.terminations.every(Boolean) ? 'normal' : log.terminations.includes(false) ? 'error' : 'unfinished';
+  let f = '';
+  try {
+    const mol = moleculeFromLog(log);
+    f = formula(mol, mol.atoms.map((_, i) => i));
+  } catch {
+    /* no geometry */
+  }
+  return {
+    status,
+    energy: finalEnergy(log),
+    zpe: log.thermo.electronicPlusZPE,
+    gibbs: log.thermo.electronicPlusGibbs,
+    imaginary: log.modes.length ? log.modes.filter((m) => m.frequency < 0).length : undefined,
+    steps: log.frames.length,
+    formula: f,
+    gapEv: frontierOrbitals(log).gapEv,
+  };
+}
+
+let generation = 0;
+
+export const useFolder = create<FolderState>((set, get) => ({
+  name: '',
+  entries: [],
+  loading: 0,
+  active: null,
+  setFolder: async (name, files) => {
+    const entries: FolderEntry[] = files
+      .filter((f) => STRUCTURE.test(f.name) || OUTPUT.test(f.name))
+      .map((file) => {
+        const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+        return { path, name: file.name, file, kind: OUTPUT.test(file.name) ? 'output' : 'input' } as FolderEntry;
+      })
+      .sort((a, b) => natural(a.path, b.path));
+    const outputs = entries.filter((e) => e.kind === 'output');
+    const gen = ++generation;
+    set({ name, entries, loading: outputs.length, active: null });
+    useEditor.getState().say(`Folder ${name}: ${outputs.length} outputs, ${entries.length - outputs.length} inputs`);
+    // read outputs a few at a time so the page stays responsive on big folders
+    for (let k = 0; k < outputs.length; k += 4) {
+      const batch = outputs.slice(k, k + 4);
+      const done = await Promise.all(
+        batch.map(async (e) => {
+          try {
+            return { ...e, summary: summarize(await e.file.text()) };
+          } catch (err) {
+            return { ...e, error: (err as Error).message };
+          }
+        }),
+      );
+      if (gen !== generation) return; // another folder was opened meanwhile
+      const byPath = new Map(done.map((d) => [d.path, d]));
+      set((s) => ({ entries: s.entries.map((e) => byPath.get(e.path) ?? e), loading: s.loading - batch.length }));
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  },
+  close: () => {
+    generation++;
+    set({ name: '', entries: [], loading: 0, active: null });
+  },
+  open: async (path) => {
+    const e = get().entries.find((x) => x.path === path);
+    if (!e) return;
+    const st = useEditor.getState();
+    try {
+      const text = await e.file.text();
+      if (e.kind === 'output') st.loadLog(parseGaussianLog(text), e.name);
+      else st.load(parseByName(e.name, text), e.name);
+      set({ active: path });
+    } catch (err) {
+      st.say(`Could not open ${e.name}: ${(err as Error).message}`);
+    }
+  },
+}));
+
+const UNITS = { 'kcal/mol': HARTREE_TO_KCAL, 'kJ/mol': HARTREE_TO_KJ, eV: HARTREE_TO_EV } as const;
+type Unit = keyof typeof UNITS;
+
+/** Relative values against the lowest present one, in `unit`. */
+export function relativeTo(values: (number | undefined)[], unit: Unit): (number | undefined)[] {
+  const present = values.filter((v): v is number => v !== undefined);
+  if (!present.length) return values.map(() => undefined);
+  const min = Math.min(...present);
+  return values.map((v) => (v === undefined ? undefined : (v - min) * UNITS[unit]));
+}
+
+const csvCell = (v: unknown) => {
+  if (v === undefined || v === null) return '';
+  const s = String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/** Input for choosing a folder (all browsers support webkitdirectory). */
+export function useFolderPicker() {
+  const ref = useRef<HTMLInputElement>(null);
+  const input = (
+    <input
+      ref={ref}
+      type="file"
+      hidden
+      multiple
+      // @ts-expect-error non-standard but supported by every current browser
+      webkitdirectory=""
+      onChange={(e) => {
+        const files = Array.from(e.target.files ?? []);
+        const first = (files[0] as File & { webkitRelativePath?: string })?.webkitRelativePath ?? '';
+        if (files.length) void useFolder.getState().setFolder(first.split('/')[0] || 'Folder', files);
+        e.target.value = '';
+      }}
+    />
+  );
+  return { input, pick: () => ref.current?.click() };
+}
+
+/** The folder panel: every output with status and relative energies; click to open, save the table as CSV. */
+export function FolderPanel() {
+  const { name, entries, loading, active, open, close } = useFolder();
+  const [filter, setFilter] = useState('');
+  const [unit, setUnit] = useState<Unit>('kcal/mol');
+  const [showInputs, setShowInputs] = useState(false);
+
+  const outputs = useMemo(() => entries.filter((e) => e.kind === 'output'), [entries]);
+  const dE = useMemo(() => relativeTo(outputs.map((e) => e.summary?.energy), unit), [outputs, unit]);
+  const dG = useMemo(() => relativeTo(outputs.map((e) => e.summary?.gibbs), unit), [outputs, unit]);
+  const hasG = dG.some((v) => v !== undefined);
+  if (!name) return null;
+
+  const rows = outputs.map((e, i) => ({ e, dE: dE[i], dG: dG[i] }));
+  const shown = filter.trim() ? rows.filter((r) => fuzzyScore(filter, `${r.e.path} ${r.e.summary?.formula ?? ''}`) !== null) : rows;
+  const inputs = entries.filter((e) => e.kind === 'input');
+  const fmt = (v: number | undefined, d = 2) => (v === undefined ? '' : v.toFixed(d));
+
+  const saveCsv = async () => {
+    const header = ['file', 'formula', 'status', 'steps', 'E (Hartree)', 'E+ZPE (Hartree)', 'G (Hartree)', `dE (${unit})`, `dG (${unit})`, 'imaginary', 'gap (eV)'];
+    const lines = [header.join(',')];
+    for (const r of rows) {
+      const s = r.e.summary;
+      lines.push([r.e.path, s?.formula, s?.status ?? r.e.error, s?.steps, s?.energy, s?.zpe, s?.gibbs, r.dE, r.dG, s?.imaginary, s?.gapEv].map(csvCell).join(','));
+    }
+    useEditor.getState().say(await saveFile(`${name}-energies.csv`, lines.join('\n') + '\n'));
+  };
+
+  return (
+    <section className="folder">
+      <h3>
+        Folder: {name}
+        <button className="link" style={{ float: 'right' }} onClick={close} title="Close the folder">Close</button>
+      </h3>
+      <p className="muted small">
+        {outputs.length} outputs{inputs.length ? `, ${inputs.length} inputs` : ''}
+        {loading > 0 ? ` · reading ${loading}…` : ''}. Click a row to open it.
+      </p>
+      <div className="row-inline">
+        <input id="folder-filter" className="filter" placeholder="Filter files…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <select aria-label="Energy unit" value={unit} onChange={(e) => setUnit(e.target.value as Unit)}>
+          {Object.keys(UNITS).map((u) => (
+            <option key={u}>{u}</option>
+          ))}
+        </select>
+      </div>
+      <div className="folder-table">
+        <table>
+          <thead>
+            <tr>
+              <th>File</th>
+              <th title="Normal termination">✓</th>
+              <th title={`Energy relative to the lowest, ${unit}`}>ΔE</th>
+              {hasG && <th title={`Gibbs energy relative to the lowest, ${unit}`}>ΔG</th>}
+              <th title="Imaginary frequencies">Imag</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map(({ e, dE: de, dG: dg }) => (
+              <tr key={e.path} className={e.path === active ? 'on' : ''} onClick={() => open(e.path)} title={`${e.path}${e.summary?.formula ? ` · ${e.summary.formula}` : ''}${e.summary?.energy !== undefined ? ` · E = ${e.summary.energy} Eh` : ''}`}>
+                <td className="file">{e.name.replace(OUTPUT, '')}</td>
+                <td className={e.summary?.status === 'normal' ? 'good' : 'bad'}>{e.error ? '!' : !e.summary ? '…' : e.summary.status === 'normal' ? '✓' : e.summary.status === 'error' ? '✗' : '…'}</td>
+                <td className="num">{fmt(de)}</td>
+                {hasG && <td className="num">{fmt(dg)}</td>}
+                <td className={`num ${(e.summary?.imaginary ?? 0) > 0 ? 'bad' : ''}`}>{e.summary?.imaginary ?? ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {inputs.length > 0 && (
+        <>
+          <button className="link small" onClick={() => setShowInputs(!showInputs)}>
+            {showInputs ? 'Hide' : 'Show'} {inputs.length} input/structure files
+          </button>
+          {showInputs && (
+            <ul className="folder-inputs">
+              {inputs.map((e) => (
+                <li key={e.path} className={e.path === active ? 'on' : ''} onClick={() => open(e.path)}>
+                  {e.path}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      <div className="row-inline" style={{ marginTop: 6 }}>
+        <button id="folder-csv" onClick={saveCsv} disabled={loading > 0 || !outputs.length}>Save table (.csv)</button>
+      </div>
+      <p className="muted small">For custom reports (bond lengths, any property) over hundreds of files, use the ClaustoAPI Python scripts.</p>
+    </section>
+  );
+}
