@@ -6,17 +6,13 @@ import { Results } from './Results';
 import { Outliner } from './Outliner';
 import { SearchPalette } from './SearchPalette';
 import { Animator } from './Animator';
+import { saveFile } from './save';
 import { SAMPLES } from './samples';
 
 const QUICK_ELEMENTS = ['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', 'X'];
 
 function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  void saveFile(name, text).then((note) => useEditor.getState().say(note));
 }
 
 const baseName = (f: string) => f.replace(/\.[^.]+$/, '') || 'molecule';

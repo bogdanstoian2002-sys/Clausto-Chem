@@ -284,6 +284,20 @@ await page.selectOption('#anim-source', 'optimisation');
 [dl] = await Promise.all([page.waitForEvent('download'), page.click('#export-glb')]);
 gl = readGlb(readFileSync(await dl.path()));
 check('optimisation .glb has one key per step', gl.accessors[gl.animations[0].samplers[0].input].count === 4);
+
+// Inside a claude.ai preview, saves go through the viewer's downloads capability; .glb/.gjf get zipped
+await page.evaluate(() => { window.claude = { use: async () => ({ save: async (r) => { window.__saved = { filename: r.filename, bytes: Array.from(new Uint8Array(await r.data.arrayBuffer())) }; return { status: 'saved' }; } }) }; });
+await page.click('text=Save .xyz');
+await page.waitForFunction(() => window.__saved);
+const saved = await page.evaluate(() => window.__saved);
+const { writeFileSync } = await import('node:fs');
+const { execFileSync } = await import('node:child_process');
+const zpath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'node_modules', '.e2e-save.zip');
+writeFileSync(zpath, Buffer.from(saved.bytes));
+let unz = '';
+try { unz = execFileSync('python3', ['-I', '-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(z.namelist()[0]); print(z.testzip()); print(z.read(z.namelist()[0]).decode().splitlines()[0])', zpath]).toString(); } catch (e) { unz = String(e); }
+check('in the preview, a .xyz save is offered as a valid .zip', saved.filename === 'water.xyz.zip' && /^water\.xyz\nNone\n3\b/.test(unz), `${saved.filename} ${unz.replace(/\n/g, ' | ')}`);
+await page.evaluate(() => { delete window.claude; });
 check('no page errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 server.close();

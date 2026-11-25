@@ -1,17 +1,9 @@
 import { useState } from 'react';
 import { exportGlb, useEditor } from '@clausto/viewport';
+import { saveFile } from './save';
 import { keyframeAnimation, trajectoryAnimation, vibrationAnimation, type AtomAnimation } from '@clausto/core';
 
 export type AnimSource = 'keyframes' | 'vibration' | 'optimisation' | 'still';
-
-function downloadBytes(name: string, data: ArrayBuffer, type: string) {
-  const url = URL.createObjectURL(new Blob([data], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
 
 const baseName = (f: string) => f.replace(/\.[^.]+$/, '') || 'molecule';
 
@@ -67,8 +59,8 @@ export function Animator() {
       const mol = useEditor.getState().mol;
       const data = await exportGlb(mol, r.anim, { style });
       const suffix = r.anim ? `-${effective}` : '';
-      downloadBytes(`${baseName(st.fileName)}${suffix}.glb`, data, 'model/gltf-binary');
-      say(`Exported ${(data.byteLength / 1024).toFixed(0)} KB .glb${r.anim ? ` with a ${r.anim.times[r.anim.times.length - 1].toFixed(2)} s animation` : ''}. In PowerPoint: Insert > 3D Models > This Device.`);
+      const note = await saveFile(`${baseName(st.fileName)}${suffix}.glb`, data);
+      say(`${note}: ${(data.byteLength / 1024).toFixed(0)} KB .glb${r.anim ? ` with a ${r.anim.times[r.anim.times.length - 1].toFixed(2)} s animation` : ''}. In PowerPoint: Insert > 3D Models > This Device.`);
     } catch (e) {
       say(`Export failed: ${(e as Error).message}`);
     } finally {
