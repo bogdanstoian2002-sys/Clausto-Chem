@@ -1,5 +1,5 @@
 name: Desktop app
-# Builds the Tauri desktop installers. Pull requests that touch the desktop app build Linux only;
+# Builds the Tauri desktop installers. Pull requests that touch the desktop app build Linux and Windows;
 # "Run workflow" (Actions tab) and version tags (v0.1.0, ...) build Windows, macOS and Linux.
 # A tag also creates a draft GitHub release with the installers attached.
 on:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"ubuntu-22.04","name":"linux","args":""}]' || '[{"os":"ubuntu-22.04","name":"linux","args":""},{"os":"windows-latest","name":"windows","args":""},{"os":"macos-latest","name":"macos","args":"--target universal-apple-darwin"}]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"ubuntu-22.04","name":"linux","args":""},{"os":"windows-latest","name":"windows","args":""}]' || '[{"os":"ubuntu-22.04","name":"linux","args":""},{"os":"windows-latest","name":"windows","args":""},{"os":"macos-latest","name":"macos","args":"--target universal-apple-darwin"}]') }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     steps:
