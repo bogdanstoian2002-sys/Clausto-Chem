@@ -296,6 +296,24 @@ check('records the optimisation as a .webm video with a duration', dl.suggestedF
 const gifBuf = readFileSync(await dl.path());
 const gifFrames = (gifBuf.toString('latin1').match(/\x21\xf9\x04/g) ?? []).length;
 check('optimisation saves as an animated GIF', dl.suggestedFilename() === 'water-optimisation.gif' && gifBuf.subarray(0, 6).toString() === 'GIF89a' && gifFrames >= 15, `${gifFrames} frames, ${gifBuf.length} bytes`);
+
+// Rotations between keyframes stay rigid (a turning water keeps its shape)
+const rigid = await page.evaluate(async () => {
+  const st = window.clausto.getState();
+  st.play(null);
+  st.load({ ...st.mol, atoms: [{ element: 'O', position: [0, 0, 0] }, { element: 'H', position: [0.76, 0.59, 0] }, { element: 'H', position: [-0.76, 0.59, 0] }], bonds: [{ a: 0, b: 1, order: 1 }, { a: 0, b: 2, order: 1 }], groups: [] }, 'turn.gjf');
+  st.addKeyframe(0);
+  const m = window.clausto.getState().mol;
+  window.clausto.getState().commit({ ...m, atoms: m.atoms.map((a) => ({ ...a, position: [-a.position[0] + 3, -a.position[1], a.position[2]] })) });
+  window.clausto.getState().addKeyframe(1);
+  return null;
+});
+await page.selectOption('#anim-source', 'keyframes');
+await page.click('#anim-play');
+await page.waitForTimeout(500);
+const hh = await page.evaluate(() => { const p = window.clausto.getState().mol.atoms.map((a) => a.position); return Math.hypot(p[1][0] - p[2][0], p[1][1] - p[2][1], p[1][2] - p[2][2]); });
+await page.click('#anim-play');
+check('a molecule turning between keyframes keeps its shape', Math.abs(hh - 1.52) < 0.01, `H-H ${hh.toFixed(3)} Å mid-turn (1.52 at rest)`);
 await page.evaluate(() => document.activeElement?.blur());
 const kBefore = await page.evaluate(() => window.clausto.getState().keyframes.length);
 await page.keyboard.press('i');
@@ -303,7 +321,7 @@ check('I inserts a keyframe', (await page.evaluate(() => window.clausto.getState
 await page.selectOption('#anim-source', 'still');
 [dl] = await Promise.all([page.waitForEvent('download'), page.click('#export-obj')]);
 const objText = readFileSync(await dl.path(), 'utf8');
-check('still model saves as .obj', dl.suggestedFilename() === 'water.obj' && (objText.match(/^o /gm) ?? []).length === 2);
+check('still model saves as .obj', dl.suggestedFilename() === 'turn.obj' && (objText.match(/^o /gm) ?? []).length === 2);
 
 // Folder workspace: several outputs at once, status and relative energies, click to open
 const variant = (dE) => Buffer.from(logText.toString().replace(/-76\.4089533889/g, (-76.4089533889 + dE).toFixed(10)));

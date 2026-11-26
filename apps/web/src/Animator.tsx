@@ -2,17 +2,26 @@ import { useState } from 'react';
 import { exportGlb, exportStill, useEditor } from '@clausto/viewport';
 import { canRecordVideo, recordAnimation, renderGif } from './video';
 import { saveFile } from './save';
-import { keyframeAnimation, trajectoryAnimation, vibrationAnimation, type AtomAnimation } from '@clausto/core';
+import { components, rigidKeyframeAnimation, trajectoryAnimation, vibrationAnimation, type AtomAnimation, type Molecule } from '@clausto/core';
 
 export type AnimSource = 'keyframes' | 'vibration' | 'optimisation' | 'still';
 
 const baseName = (f: string) => f.replace(/\.[^.]+$/, '') || 'molecule';
 
+/** Pieces that should turn as one between keyframes: your groups, then each remaining separate molecule. */
+export function rigidGroups(mol: Molecule): number[][] {
+  const used = new Set(mol.groups.flatMap((g) => g.atoms));
+  const rest = components(mol)
+    .map((c) => c.filter((i) => !used.has(i)))
+    .filter((c) => c.length > 1);
+  return [...mol.groups.map((g) => g.atoms), ...rest];
+}
+
 /** Build the animation for a source from the current editor state (throws with a readable message when it can't). */
 export function animationFor(source: AnimSource, opts: { secondsPerStep: number; modeIndex: number | null }): AtomAnimation | null {
   const s = useEditor.getState();
   if (source === 'still') return null;
-  if (source === 'keyframes') return keyframeAnimation(s.keyframes);
+  if (source === 'keyframes') return rigidKeyframeAnimation(s.keyframes, rigidGroups(s.mol));
   if (!s.log) throw new Error('Open a Gaussian .log first');
   if (source === 'optimisation') {
     if (s.log.frames.length < 2) throw new Error('This .log has only one geometry');
@@ -126,7 +135,7 @@ export function Animator() {
 
       {effective === 'keyframes' && (
         <>
-          <p className="muted small">Pose the molecule, add a keyframe, move atoms (G/R), add another. Playback blends between them.</p>
+          <p className="muted small">Pose the molecule, add a keyframe (I), move or rotate atoms (G/R), add another. Each molecule or group turns as one piece between keyframes, so rotations don't squash it.</p>
           <ul className="keyframes">
             {keyframes.map((k, i) => (
               <li key={`${i}-${k.time}`}>
