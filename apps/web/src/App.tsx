@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Viewport, useEditor } from '@clausto/viewport';
-import { ELEMENTS, angleDeg, dihedralDeg, distance, findBond, bondOrderName, type BondOrder } from '@clausto/core';
+import { ELEMENTS, FRAGMENTS, angleDeg, dihedralDeg, distance, findBond, bondOrderName, type BondOrder } from '@clausto/core';
 import { parseByName, parseXyz, writeByFormat } from '@clausto/io';
 import { SAMPLES } from './samples';
 
@@ -91,20 +91,70 @@ function Toolbar({ onOpen }: { onOpen: () => void }) {
 function Measurements() {
   const mol = useEditor((s) => s.mol);
   const sel = useEditor((s) => s.selection);
+  const setInternal = useEditor((s) => s.setInternal);
   const p = sel.map((i) => mol.atoms[i]?.position).filter(Boolean);
   const label = (i: number) => `${mol.atoms[i]?.element}${i + 1}`;
-  let text = '';
-  if (sel.length === 2 && p.length === 2) text = `Distance ${sel.map(label).join('–')}: ${distance(p[0], p[1]).toFixed(4)} Å`;
-  if (sel.length === 3 && p.length === 3) text = `Angle ${sel.map(label).join('–')}: ${angleDeg(p[0], p[1], p[2]).toFixed(2)}°`;
-  if (sel.length === 4 && p.length === 4) text = `Dihedral ${sel.map(label).join('–')}: ${dihedralDeg(p[0], p[1], p[2], p[3]).toFixed(2)}°`;
+  let kind = '';
+  let value = NaN;
+  if (sel.length === 2 && p.length === 2) [kind, value] = ['Distance', distance(p[0], p[1])];
+  if (sel.length === 3 && p.length === 3) [kind, value] = ['Angle', angleDeg(p[0], p[1], p[2])];
+  if (sel.length === 4 && p.length === 4) [kind, value] = ['Dihedral', dihedralDeg(p[0], p[1], p[2], p[3])];
+  const unit = kind === 'Distance' ? 'Å' : '°';
+  const shown = kind ? value.toFixed(kind === 'Distance' ? 4 : 2) : '';
   return (
     <section>
       <h3>Selection</h3>
       <p className="muted">
         {sel.length ? `${sel.length} of ${mol.atoms.length} atoms` : `${mol.atoms.length} atoms, none selected`}
       </p>
-      {text ? <p className="measure">{text}</p> : <p className="muted small">Pick 2, 3 or 4 atoms (Shift+click) to measure a distance, angle or dihedral.</p>}
+      {kind ? (
+        <label className="measure-edit">
+          {kind} {sel.map(label).join('–')}
+          <span className="row-inline">
+            <input
+              id="internal-coordinate"
+              type="number"
+              step={kind === 'Distance' ? 0.01 : 1}
+              defaultValue={shown}
+              key={sel.join() + shown}
+              onKeyDown={(e) => e.key === 'Enter' && setInternal(Number.parseFloat((e.target as HTMLInputElement).value))}
+              onBlur={(e) => e.target.value !== shown && setInternal(Number.parseFloat(e.target.value))}
+            />
+            <span>{unit}</span>
+          </span>
+          <span className="muted small">Type a value and press Enter; the side of the last picked atom moves.</span>
+        </label>
+      ) : (
+        <p className="muted small">Pick 2, 3 or 4 atoms (Shift+click) to measure and set a distance, angle or dihedral.</p>
+      )}
       <SelectionActions />
+    </section>
+  );
+}
+
+function FragmentLibrary() {
+  const insert = useEditor((s) => s.insertFragment);
+  const [choice, setChoice] = useState('Methyl');
+  const cats = [...new Set(FRAGMENTS.map((f) => f.category))];
+  const frag = FRAGMENTS.find((f) => f.name === choice);
+  return (
+    <section>
+      <h3>Fragment library</h3>
+      <div className="row-inline">
+        <select id="fragment-choice" aria-label="Fragment" value={choice} onChange={(e) => setChoice(e.target.value)}>
+          {cats.map((c) => (
+            <optgroup key={c} label={c}>
+              {FRAGMENTS.filter((f) => f.category === c).map((f) => (
+                <option key={f.name}>{f.name}</option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        <button onClick={() => insert(choice)}>Insert</button>
+      </div>
+      <p className="muted small">
+        {frag?.capDir ? 'Substituent: select one H first, and it is replaced by this group.' : 'Placed next to the molecule as a new group you can move with G and R.'}
+      </p>
     </section>
   );
 }
@@ -299,6 +349,7 @@ export function App() {
       </main>
       <aside className="side">
         <Measurements />
+        <FragmentLibrary />
         <Outliner />
         <JobPanel />
       </aside>

@@ -17,6 +17,14 @@ import {
   removeGroup,
   renameGroup,
   expandToGroups,
+  setDistance,
+  setAngle,
+  setDihedral,
+  FRAGMENTS,
+  placeFragment,
+  attachFragment,
+  freeSpot,
+  neighbors,
 } from '@clausto/core';
 
 export type RenderStyle = 'ballstick' | 'spacefill';
@@ -75,6 +83,10 @@ export interface EditorState {
   /** Bond tool: first click picks an atom, second click cycles the bond between them. */
   bondClick: (i: number) => void;
   groupSelected: (name?: string) => void;
+  /** Set the distance (2 atoms), angle (3) or dihedral (4) of the selection, in pick order. */
+  setInternal: (value: number) => void;
+  /** Insert a library fragment: replaces a selected terminal atom when it is a substituent, otherwise places it beside the molecule. */
+  insertFragment: (name: string) => void;
   ungroup: (groupIndex: number) => void;
   renameGroupAt: (groupIndex: number, name: string) => void;
   selectGroup: (groupIndex: number, additive?: boolean) => void;
@@ -186,6 +198,34 @@ export const useEditor = create<EditorState>((set, get) => {
       if (selection.length !== 1 || selection[0] === i) return set({ selection: [i], message: 'Bond tool: now click the second atom' });
       const r = cycleBond(mol, selection[0], i);
       sync(history.push(r.mol), { selection: [selection[0], i], message: `Bond: ${bondOrderName(r.order)}. Press F to change the type, or click a new atom to start another bond` });
+    },
+    setInternal: (value) => {
+      const { mol, selection: s } = get();
+      if (!Number.isFinite(value)) return;
+      let next = mol;
+      if (s.length === 2) next = setDistance(mol, s[0], s[1], value);
+      else if (s.length === 3) next = setAngle(mol, s[0], s[1], s[2], value);
+      else if (s.length === 4) next = setDihedral(mol, s[0], s[1], s[2], s[3], value);
+      else return;
+      sync(history.push(next), { message: `${['', '', 'Distance', 'Angle', 'Dihedral'][s.length]} set to ${value}${s.length === 2 ? ' Å' : '°'} (the last picked atom's side moved)` });
+    },
+    insertFragment: (name) => {
+      const frag = FRAGMENTS.find((f) => f.name === name);
+      if (!frag) return;
+      const { mol, selection } = get();
+      try {
+        const canAttach = frag.capDir && selection.length === 1 && neighbors(mol, selection[0]).length === 1;
+        if (frag.capDir && !canAttach && mol.atoms.length) {
+          return set({ message: `To add ${frag.name}, first select one H (or other end atom) to replace` });
+        }
+        const r = canAttach ? attachFragment(mol, frag, selection[0]) : placeFragment(mol, frag, freeSpot(mol));
+        sync(history.push(r.mol), {
+          selection: r.indices,
+          message: canAttach ? `Replaced the selected atom with ${frag.name}` : `Inserted ${frag.name} as a group${frag.charge ? ` (job charge now ${r.mol.job.charge})` : ''}`,
+        });
+      } catch (e) {
+        set({ message: (e as Error).message });
+      }
     },
     groupSelected: (name) => {
       const { mol, selection } = get();
