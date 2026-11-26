@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useEditor } from './store';
-import { atomColor, atomRadius, bondSegments } from './appearance';
+import { atomColor, atomRadius, bondSegments, showsBonds } from './appearance';
 
 export { atomColor, atomRadius, bondSegments };
 import { pickTargets } from './pick';
@@ -40,7 +40,8 @@ function Atoms() {
 
 function Bonds() {
   const mol = useEditor((s) => s.mol);
-  const segs = useMemo(() => bondSegments(mol), [mol]);
+  const style = useEditor((s) => s.style);
+  const segs = useMemo(() => bondSegments(mol, style), [mol, style]);
   const ref = useRef<THREE.InstancedMesh>(null!);
   const cap = Math.max(16, 2 ** Math.ceil(Math.log2(segs.length + 1)));
   useLayoutEffect(() => {
@@ -129,7 +130,7 @@ export function MoleculeView() {
   return (
     <group>
       <Atoms />
-      {style === 'ballstick' && <Bonds />}
+      {showsBonds(style) && <Bonds />}
       <FrozenMarkers />
       <SelectionHalo />
     </group>

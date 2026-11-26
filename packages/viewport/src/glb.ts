@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { isDummySymbol, type AtomAnimation, type Molecule, type Vec3 } from '@clausto/core';
-import { atomColor, atomRadius, bondSegments } from './appearance';
+import { atomColor, atomRadius, bondSegments, showsBonds } from './appearance';
 import type { RenderStyle } from './store';
 
 /**
@@ -87,9 +87,9 @@ export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opt
     const g = new THREE.SphereGeometry(atomRadius(a.element, style), detail[0], detail[1]).translate(...a.position);
     add(atomColor(a.element), skinned(g, () => ({ joints: [boneOf.get(i)!], weights: [1] })));
   }
-  if ((opts.bonds ?? true) && style === 'ballstick') {
+  if ((opts.bonds ?? true) && showsBonds(style)) {
     const up = new THREE.Vector3(0, 1, 0);
-    for (const s of bondSegments(posed)) {
+    for (const s of bondSegments(posed, style)) {
       if (s.ends.flat().some((j) => !boneOf.has(j))) continue;
       const from = new THREE.Vector3(...s.from);
       const to = new THREE.Vector3(...s.to);

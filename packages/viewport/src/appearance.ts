@@ -1,11 +1,18 @@
 import { element, isDummySymbol, type Molecule, type Vec3, perpendicular, normalize, sub, cross, neighbors } from '@clausto/core';
 import type { RenderStyle } from './store';
 
+/** Single-bond tube radius (Å) per style; multiple bonds scale from it. */
+export const BOND_SCALE: Record<RenderStyle, number> = { ballstick: 1, spacefill: 1, tube: 1.4, wireframe: 0.3 };
+
 export function atomRadius(symbol: string, style: RenderStyle): number {
+  if (style === 'tube') return 0.11 * BOND_SCALE.tube;
+  if (style === 'wireframe') return isDummySymbol(symbol) ? 0.08 : 0.045;
   if (isDummySymbol(symbol)) return style === 'spacefill' ? 0.35 : 0.18;
   const vdw = element(symbol)?.vdwRadius ?? 1.7;
   return style === 'spacefill' ? vdw : vdw * 0.24;
 }
+
+export const showsBonds = (style: RenderStyle) => style !== 'spacefill';
 
 export function atomColor(symbol: string): string {
   return element(symbol)?.color ?? '#ff1493';
@@ -21,7 +28,8 @@ export interface Segment {
 }
 
 /** Split each bond into two half-cylinders coloured by atom, with parallel tubes for double/triple bonds. */
-export function bondSegments(mol: Molecule): Segment[] {
+export function bondSegments(mol: Molecule, style: RenderStyle = 'ballstick'): Segment[] {
+  const scale = BOND_SCALE[style];
   const out: Segment[] = [];
   for (const b of mol.bonds) {
     const A = mol.atoms[b.a];
@@ -46,8 +54,8 @@ export function bondSegments(mol: Molecule): Segment[] {
       const mid: Vec3 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
       // aromatic: second tube thinner
       const r = b.order === 1.5 && k === 1 ? radius * 0.6 : radius;
-      out.push({ from: p, to: mid, radius: r, color: atomColor(A.element), ends: [[b.a], [b.a, b.b]] });
-      out.push({ from: mid, to: q, radius: r, color: atomColor(B.element), ends: [[b.a, b.b], [b.b]] });
+      out.push({ from: p, to: mid, radius: r * scale, color: atomColor(A.element), ends: [[b.a], [b.a, b.b]] });
+      out.push({ from: mid, to: q, radius: r * scale, color: atomColor(B.element), ends: [[b.a, b.b], [b.b]] });
     });
   }
   return out;

@@ -5,7 +5,7 @@ import { formula, fuzzyScore } from '@clausto/core';
 import { HARTREE_TO_EV, HARTREE_TO_KCAL, HARTREE_TO_KJ, finalEnergy, frontierOrbitals, moleculeFromLog, parseByName, parseGaussianLog } from '@clausto/io';
 import { saveFile } from './save';
 
-const STRUCTURE = /\.(xyz|gjf|com)$/i;
+const STRUCTURE = /\.(xyz|gjf|com|mol|sdf)$/i;
 const OUTPUT = /\.(log|out)$/i;
 
 export interface FolderEntry {
