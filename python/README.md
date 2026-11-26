@@ -65,6 +65,7 @@ A script that fails on one file does not stop the run: that file gets an `error`
 | `log.frequencies`, `log.imaginary`, `log.modes` | cm⁻¹; modes also have symmetry, IR intensity, displacements |
 | `log.homo`, `log.lumo` (Hartree), `log.gap_ev`, `log.dipole` | orbitals and dipole (x, y, z, total in Debye) |
 | `log.normal_termination`, `log.errors`, `log.optimized`, `log.frames` | status, every geometry with energy and convergence |
+| `log.irc` | for an IRC job: the path in order (reverse end → TS → forward end), each point with `coordinate`, `energy`, `atoms`; `log.frames` then holds the same points |
 | `log.molecule(frame=-1)` | a `Molecule` with `distance(a, b)`, `angle(a, b, c)`, `dihedral(a, b, c, d)`, `formula`, `mass`, `to_xyz()` |
 
 Atom numbers are 1-based, as in GaussView. Unit helpers: `convert(hartree, "kcal/mol")`,

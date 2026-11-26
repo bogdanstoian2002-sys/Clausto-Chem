@@ -32,7 +32,7 @@ export function animationFor(source: AnimSource, opts: { secondsPerStep: number;
   if (!s.log) throw new Error('Open a Gaussian .log first');
   if (source === 'optimisation') {
     if (s.log.frames.length < 2) throw new Error('This .log has only one geometry');
-    return trajectoryAnimation(s.log.frames.map((f) => f.atoms.map((a) => a.position)), opts.secondsPerStep, 'Optimisation');
+    return trajectoryAnimation(s.log.frames.map((f) => f.atoms.map((a) => a.position)), opts.secondsPerStep, s.log.irc ? 'Reaction path' : 'Optimisation');
   }
   const m = opts.modeIndex ?? s.mode ?? 0;
   const mode = s.log.modes[m];
@@ -56,6 +56,8 @@ export function Animator() {
   const [secondsPerStep, setSecondsPerStep] = useState(0.25);
   const effective: AnimSource = (source === 'vibration' && !hasModes) || (source === 'optimisation' && !hasSteps) ? 'keyframes' : source;
   const modeIndex = mode ?? 0;
+  // file-name part: an IRC plays its reaction path through the same "steps" source
+  const tag = effective === 'optimisation' && log?.irc ? 'reaction-path' : effective;
   const [mp4, setMp4] = useState(false);
   useEffect(() => void canSaveMp4().then(setMp4), []);
 
@@ -77,7 +79,7 @@ export function Animator() {
       play(null);
       const mol = useEditor.getState().mol;
       const data = await exportGlb(mol, r.anim, { style });
-      const suffix = r.anim ? `-${effective}` : '';
+      const suffix = r.anim ? `-${tag}` : '';
       const note = await saveFile(`${baseName(st.fileName)}${suffix}.glb`, data);
       say(`${note}: ${(data.byteLength / 1024).toFixed(0)} KB .glb${r.anim ? ` with a ${r.anim.times[r.anim.times.length - 1].toFixed(2)} s animation` : ''}. In PowerPoint: Insert > 3D Models > This Device.`);
     } catch (e) {
@@ -101,7 +103,7 @@ export function Animator() {
   const onVideo = () => {
     const r = build();
     if (!r?.anim) return;
-    const name = `${baseName(useEditor.getState().fileName)}-${effective}.webm`;
+    const name = `${baseName(useEditor.getState().fileName)}-${tag}.webm`;
     return run('Recording', async () => {
       say(`Recording ${name}… keep this tab visible`);
       const blob = await recordAnimation(r.anim!, { loops: 2 });
@@ -113,7 +115,7 @@ export function Animator() {
   const onMp4 = () => {
     const r = build();
     if (!r?.anim) return;
-    const name = `${baseName(useEditor.getState().fileName)}-${effective}.mp4`;
+    const name = `${baseName(useEditor.getState().fileName)}-${tag}.mp4`;
     return run('Video', async () => {
       const mp4 = await renderMp4(r.anim!, { onProgress: (f) => say(`Rendering ${name}… ${Math.round(f * 100)}%`) });
       const note = await saveFile(name, mp4.buffer.slice(mp4.byteOffset, mp4.byteOffset + mp4.byteLength) as ArrayBuffer);
@@ -124,7 +126,7 @@ export function Animator() {
   const onGif = () => {
     const r = build();
     if (!r?.anim) return;
-    const name = `${baseName(useEditor.getState().fileName)}-${effective}.gif`;
+    const name = `${baseName(useEditor.getState().fileName)}-${tag}.gif`;
     return run('GIF', async () => {
       const gif = await renderGif(r.anim!, { onProgress: (f) => say(`Rendering ${name}… ${Math.round(f * 100)}%`) });
       const note = await saveFile(name, gif.buffer.slice(gif.byteOffset, gif.byteOffset + gif.byteLength) as ArrayBuffer);
@@ -148,7 +150,7 @@ export function Animator() {
         <select id="anim-source" value={effective} onChange={(e) => setSource(e.target.value as AnimSource)} style={{ display: 'block', width: '100%', marginTop: 3 }}>
           <option value="keyframes">My keyframes</option>
           <option value="vibration" disabled={!hasModes}>Vibration{hasModes ? ` ${modeIndex + 1} (${log!.modes[modeIndex].frequency.toFixed(0)} cm⁻¹)` : ' (open a freq .log)'}</option>
-          <option value="optimisation" disabled={!hasSteps}>Optimisation steps{hasSteps ? ` (${log!.frames.length})` : ' (open an opt .log)'}</option>
+          <option value="optimisation" disabled={!hasSteps}>{log?.irc ? `Reaction path (IRC, ${log.frames.length} points)` : `Optimisation steps${hasSteps ? ` (${log!.frames.length})` : ' (open an opt .log)'}`}</option>
           <option value="still">No animation (still model)</option>
         </select>
       </label>
@@ -183,7 +185,7 @@ export function Animator() {
       )}
       {effective === 'optimisation' && (
         <label>
-          Seconds per step
+          {log?.irc ? 'Seconds per IRC point' : 'Seconds per step'}
           <input type="number" min={0.02} step={0.05} value={secondsPerStep} onChange={(e) => setSecondsPerStep(Math.max(0.02, Number.parseFloat(e.target.value) || 0.25))} />
         </label>
       )}

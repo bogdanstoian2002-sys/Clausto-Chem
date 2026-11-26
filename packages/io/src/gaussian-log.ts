@@ -46,6 +46,15 @@ export interface Thermochemistry {
   electronicPlusGibbs?: number;
 }
 
+/** One point on an IRC reaction path. */
+export interface IrcPoint {
+  atoms: Atom[];
+  /** Reaction coordinate (sqrt(amu)·bohr): negative along the reverse path, 0 at the transition state. */
+  coordinate: number;
+  /** Energy (Hartree) at this point, when the file gives it. */
+  energy?: number;
+}
+
 export interface GaussianLog {
   routes: string[];
   title: string;
@@ -59,6 +68,11 @@ export interface GaussianLog {
   /** One entry per job step: true for "Normal termination". */
   terminations: boolean[];
   errors: string[];
+  /**
+   * For an IRC job: the reaction path in order, reverse end → transition state → forward end. `frames` then
+   * holds these same geometries (one per point) instead of every intermediate step in the file.
+   */
+  irc?: IrcPoint[];
 }
 
 function sameGeometry(a: Atom[], b: Atom[]): boolean {
@@ -86,6 +100,12 @@ export function parseGaussianLog(text: string): GaussianLog {
   };
   let job = 1;
   let sawStandard = false;
+  // IRC bookkeeping
+  const ircRaw: { path: number; point: number; atoms?: Atom[]; coordinate: number; energy?: number }[] = [];
+  let ircJob = 0;
+  let ircFirstFrame = -1;
+  let chkEnergy: number | undefined;
+  let ircSummary: { energy: number; coordinate: number }[] = [];
   let lastOrientation: 'input' | 'standard' | null = null;
   const thermoKeys: [RegExp, keyof Thermochemistry][] = [
     [/^ Zero-point correction=\s+(\S+)/, 'zeroPointCorrection'],
@@ -112,6 +132,55 @@ export function parseGaussianLog(text: string): GaussianLog {
     if (m) {
       log.charge = +m[1];
       log.multiplicity = +m[2];
+      continue;
+    }
+
+    m = /^ Point Number:\s+(\d+)\s+Path Number:\s+(\d+)/.exec(line);
+    if (m) {
+      if (!ircJob) {
+        ircJob = job;
+        ircFirstFrame = log.frames.findIndex((f) => f.job === job);
+      }
+      const last = log.frames.at(-1)?.job === job ? log.frames.at(-1) : undefined;
+      const pt = { path: +m[2], point: +m[1], coordinate: 0, energy: last?.energy, atoms: last?.atoms };
+      // newer Gaussian prints the converged point itself ("CURRENT STRUCTURE"); older versions don't
+      let k = i + 1;
+      if (/CURRENT STRUCTURE/.test(lines[k] ?? '')) {
+        let dashes = 0;
+        for (; k < lines.length && dashes < 2; k++) if (/^ -+\s*$/.test(lines[k])) dashes++;
+        const atoms: Atom[] = [];
+        for (; k < lines.length && !/^ -+\s*$/.test(lines[k]); k++) {
+          const p = lines[k].trim().split(/\s+/);
+          const z = Number.parseInt(p[1], 10);
+          atoms.push({ element: z > 0 ? (element(z)?.symbol ?? 'X') : 'X', position: [num(p[p.length - 3]), num(p[p.length - 2]), num(p[p.length - 1])] });
+        }
+        if (atoms.length) pt.atoms = atoms;
+      }
+      for (let q = k; q < Math.min(lines.length, k + 6); q++) {
+        const rc = /NET REACTION COORDINATE UP TO THIS POINT =\s+(\S+)/.exec(lines[q]);
+        if (rc) {
+          pt.coordinate = num(rc[1]);
+          break;
+        }
+      }
+      ircRaw.push(pt);
+      continue;
+    }
+    m = /^\s+Energy From Chk =\s+(\S+)/.exec(line);
+    if (m) {
+      chkEnergy = num(m[1]);
+      continue;
+    }
+    if (/^\s+Summary of reaction path following/.test(line)) {
+      ircSummary = [];
+      let k = i + 1;
+      while (k < lines.length && !/Energy\s+RxCoord/.test(lines[k]) && k < i + 4) k++;
+      for (k = k + 1; k < lines.length; k++) {
+        const p = lines[k].trim().split(/\s+/);
+        if (p.length < 3 || !/^\d+$/.test(p[0])) break;
+        ircSummary.push({ energy: num(p[1]), coordinate: num(p[2]) });
+      }
+      i = k;
       continue;
     }
 
@@ -259,6 +328,8 @@ export function parseGaussianLog(text: string): GaussianLog {
     if (/^ Link1:\s+Proceeding to internal job step/.test(line)) job++;
   }
 
+  if (ircRaw.length) buildIrc(log, ircRaw, ircJob, ircFirstFrame, chkEnergy, ircSummary);
+
   // title: the text between the first pair of dashed lines after the link summary ("1/18=...")
   const linkIdx = lines.findIndex((l) => /^ 1\/\d/.test(l));
   if (linkIdx >= 0) {
@@ -285,6 +356,44 @@ export function correlatedEnergy(line: string, route = ''): { method: string; en
   m = /^ (CCSD\(T\)|QCISD\(T\)|QCISD\(TQ\))=\s*(\S+)/.exec(line);
   if (m) return { method: m[1], energy: num(m[2]) };
   return undefined;
+}
+
+/** Put an IRC's points in path order (reverse end, TS, forward end) and make them the log's frames. */
+function buildIrc(
+  log: GaussianLog,
+  raw: { path: number; point: number; atoms?: Atom[]; coordinate: number; energy?: number }[],
+  job: number,
+  firstFrame: number,
+  chkEnergy: number | undefined,
+  summary: { energy: number; coordinate: number }[],
+) {
+  const ts = firstFrame >= 0 ? log.frames[firstFrame] : log.frames.find((f) => f.job === job);
+  const points: IrcPoint[] = [];
+  if (ts) points.push({ atoms: ts.atoms, coordinate: 0, energy: ts.energy ?? chkEnergy });
+  for (const r of raw) {
+    if (r.point === 0 || !r.atoms) continue;
+    points.push({ atoms: r.atoms, coordinate: r.path === 2 ? -Math.abs(r.coordinate) : Math.abs(r.coordinate), energy: r.energy });
+  }
+  points.sort((a, b) => a.coordinate - b.coordinate);
+  if (points.length < 2) return;
+  // the summary table has the converged energies (relative to the TS) in the same order
+  const tsE = points.find((p) => p.coordinate === 0)?.energy;
+  const rows = [...summary].sort((a, b) => a.coordinate - b.coordinate);
+  if (rows.length === points.length && rows.every((r, k) => Math.abs(r.coordinate - points[k].coordinate) < 1e-3)) {
+    // only fill gaps: the SCF energies are more precise than the 5-decimal table
+    rows.forEach((r, k) => {
+      if (points[k].energy !== undefined) return;
+      if (Math.abs(r.energy) > 1) points[k].energy = r.energy; // absolute (some versions)
+      else if (tsE !== undefined) points[k].energy = tsE + r.energy;
+    });
+  }
+  log.irc = points;
+  const method = log.frames.find((f) => f.job === job && f.method)?.method;
+  log.frames = [
+    ...log.frames.filter((f) => f.job < job),
+    ...points.map((p) => ({ atoms: p.atoms, energy: p.energy, job, ...(method && { method }) })),
+    ...log.frames.filter((f) => f.job > job),
+  ];
 }
 
 /** Highest occupied / lowest unoccupied alpha orbital energies (Hartree) and the gap in eV. */

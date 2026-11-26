@@ -181,3 +181,38 @@ def test_post_hf_energies_and_orbital_table():
     plain = parse_log(geom + " SCF Done:  E(RB3LYP) =  -76.4     A.U. after    8 cycles\n")
     assert (plain.method, plain.best_energy) == ("RB3LYP", -76.4)
     assert parse_log("").best_energy is None
+
+
+def _fake_irc() -> str:
+    """A small hand-made IRC output in the Gaussian 16 layout (same as the web parser's test)."""
+    dash = " " + "-" * 69
+
+    def orient(x):
+        return ["                          Input orientation:", dash, " Center     Atomic      Atomic             Coordinates (Angstroms)", " Number     Number       Type             X           Y           Z", dash,
+                "      1          1           0        0.000000    0.000000    0.000000", f"      2          1           0        {x:.6f}    0.000000    0.000000", dash]
+
+    def scf(e):
+        return [f" SCF Done:  E(RHF) =  {e:.9f}     A.U. after    5 cycles"]
+
+    def point(nr, path, x, rc):
+        return [f" Point Number:   {nr}          Path Number:   {path}", "                    CURRENT STRUCTURE", "                Cartesian Coordinates (Ang):", dash,
+                " Center     Atomic                     Coordinates (Angstroms)", " Number     Number                        X           Y           Z", dash,
+                "      1          1                    0.000000    0.000000    0.000000", f"      2          1                    {x:.6f}    0.000000    0.000000", dash,
+                "   CHANGE IN THE REACTION COORDINATE =    0.10000", f"   NET REACTION COORDINATE UP TO THIS POINT =    {rc:.5f}"]
+
+    summary = ["    Summary of reaction path following", dash, "                        Energy    RxCoord",
+               "   1                   -0.05000  -0.20000", "   2                   -0.02000  -0.10000", "   3                    0.00000   0.00000",
+               "   4                   -0.01000   0.10000", "   5                   -0.03000   0.20000", dash, " Normal termination of Gaussian 16"]
+    lines = [" ----------------------------", " #p IRC=(calcfc,maxpoints=2) hf/sto-3g", " ----------------------------", " Charge =  0 Multiplicity = 1"]
+    lines += orient(1.0) + scf(-1.0) + [" Point Number:   0          Path Number:   1"]
+    lines += orient(0.9) + scf(-1.01) + point(1, 1, 0.9, 0.1) + orient(0.8) + scf(-1.03) + point(2, 1, 0.8, 0.2)
+    lines += orient(1.1) + scf(-1.02) + point(1, 2, 1.1, 0.1) + orient(1.2) + point(2, 2, 1.2, 0.2) + summary
+    return "\n".join(lines)
+
+
+def test_irc_path():
+    log = parse_log(_fake_irc())
+    assert [p.coordinate for p in log.irc] == [-0.2, -0.1, 0.0, 0.1, 0.2]
+    assert [f.atoms[1].position[0] for f in log.frames] == [1.2, 1.1, 1.0, 0.9, 0.8]
+    assert [round(p.energy, 6) for p in log.irc] == [-1.05, -1.02, -1.0, -1.01, -1.03]
+    assert log.frames[2].method == "RHF"

@@ -332,6 +332,17 @@ if (await page.locator('#export-mp4').count()) {
 const gifBuf = readFileSync(await dl.path());
 const gifFrames = (gifBuf.toString('latin1').match(/\x21\xf9\x04/g) ?? []).length;
 check('optimisation saves as an animated GIF', dl.suggestedFilename() === 'water-optimisation.gif' && gifBuf.subarray(0, 6).toString() === 'GIF89a' && gifFrames >= 15, `${gifFrames} frames, ${gifBuf.length} bytes`);
+// IRC: the reaction path replaces the raw steps, in order reverse end -> TS -> forward end
+const ircText = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'irc-h2-synthetic.log'));
+await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'irc-h2.log', mimeType: 'text/plain', buffer: ircText });
+await page.waitForFunction(() => window.clausto.getState().fileName === 'irc-h2.log');
+await page.selectOption('#anim-source', 'optimisation');
+const ircUi = await page.evaluate(() => ({ opt: document.querySelector('#anim-source option[value="optimisation"]')?.textContent, label: document.querySelector('label[for="step-slider"]')?.textContent }));
+[dl] = await Promise.all([page.waitForEvent('download'), page.click('#export-glb')]);
+gl = readGlb(readFileSync(await dl.path()));
+check('IRC .log plays as a reaction path (5 points, named reaction-path)', /Reaction path \(IRC, 5 points\)/.test(ircUi.opt) && /IRC point/.test(ircUi.label) && dl.suggestedFilename() === 'irc-h2-reaction-path.glb' && gl.accessors[gl.animations[0].samplers[0].input].count === 5, `${JSON.stringify(ircUi)} ${dl.suggestedFilename()}`);
+await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water.log', mimeType: 'text/plain', buffer: logText });
+await page.waitForFunction(() => window.clausto.getState().fileName === 'water.log');
 
 // Rotations between keyframes stay rigid (a turning water keeps its shape)
 const rigid = await page.evaluate(async () => {

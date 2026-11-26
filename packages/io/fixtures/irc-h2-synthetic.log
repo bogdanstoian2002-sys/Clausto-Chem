@@ -1,0 +1,107 @@
+ ----------------------------
+ #p IRC=(calcfc,maxpoints=2) hf/sto-3g
+ ----------------------------
+ Charge =  0 Multiplicity = 1
+                          Input orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        1.000000    0.000000    0.000000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RHF) =  -1.000000000     A.U. after    5 cycles
+ Point Number:   0          Path Number:   1
+                          Input orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        0.900000    0.000000    0.000000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RHF) =  -1.010000000     A.U. after    5 cycles
+ Point Number:   1          Path Number:   1
+                    CURRENT STRUCTURE
+                Cartesian Coordinates (Ang):
+ ---------------------------------------------------------------------
+ Center     Atomic                     Coordinates (Angstroms)
+ Number     Number                        X           Y           Z
+ ---------------------------------------------------------------------
+      1          1                    0.000000    0.000000    0.000000
+      2          1                    0.900000    0.000000    0.000000
+ ---------------------------------------------------------------------
+   CHANGE IN THE REACTION COORDINATE =    0.10000
+   NET REACTION COORDINATE UP TO THIS POINT =    0.10000
+                          Input orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        0.800000    0.000000    0.000000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RHF) =  -1.030000000     A.U. after    5 cycles
+ Point Number:   2          Path Number:   1
+                    CURRENT STRUCTURE
+                Cartesian Coordinates (Ang):
+ ---------------------------------------------------------------------
+ Center     Atomic                     Coordinates (Angstroms)
+ Number     Number                        X           Y           Z
+ ---------------------------------------------------------------------
+      1          1                    0.000000    0.000000    0.000000
+      2          1                    0.800000    0.000000    0.000000
+ ---------------------------------------------------------------------
+   CHANGE IN THE REACTION COORDINATE =    0.10000
+   NET REACTION COORDINATE UP TO THIS POINT =    0.20000
+                          Input orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        1.100000    0.000000    0.000000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RHF) =  -1.020000000     A.U. after    5 cycles
+ Point Number:   1          Path Number:   2
+                    CURRENT STRUCTURE
+                Cartesian Coordinates (Ang):
+ ---------------------------------------------------------------------
+ Center     Atomic                     Coordinates (Angstroms)
+ Number     Number                        X           Y           Z
+ ---------------------------------------------------------------------
+      1          1                    0.000000    0.000000    0.000000
+      2          1                    1.100000    0.000000    0.000000
+ ---------------------------------------------------------------------
+   CHANGE IN THE REACTION COORDINATE =    0.10000
+   NET REACTION COORDINATE UP TO THIS POINT =    0.10000
+                          Input orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        1.200000    0.000000    0.000000
+ ---------------------------------------------------------------------
+ Point Number:   2          Path Number:   2
+                    CURRENT STRUCTURE
+                Cartesian Coordinates (Ang):
+ ---------------------------------------------------------------------
+ Center     Atomic                     Coordinates (Angstroms)
+ Number     Number                        X           Y           Z
+ ---------------------------------------------------------------------
+      1          1                    0.000000    0.000000    0.000000
+      2          1                    1.200000    0.000000    0.000000
+ ---------------------------------------------------------------------
+   CHANGE IN THE REACTION COORDINATE =    0.10000
+   NET REACTION COORDINATE UP TO THIS POINT =    0.20000
+    Summary of reaction path following
+ ---------------------------------------------------------------------
+                        Energy    RxCoord
+   1                   -0.05000  -0.20000
+   2                   -0.02000  -0.10000
+   3                    0.00000   0.00000
+   4                   -0.01000   0.10000
+   5                   -0.03000   0.20000
+ ---------------------------------------------------------------------
+ Normal termination of Gaussian 16
