@@ -118,6 +118,21 @@ await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'tes
 await page.waitForFunction(() => window.clausto.getState().fileName === 'test.gjf', null, { timeout: 5000 }).catch(() => {});
 s = await state();
 check('opens a .gjf with a dummy atom', s.n === 4);
+// G X X: the second X switches to the local axis, for one atom along its bond
+await page.evaluate(() => window.clausto.getState().setSelection([2]));
+await page.keyboard.press('g');
+await page.keyboard.press('x');
+await page.keyboard.press('x');
+await page.keyboard.type('0.5');
+s = await state();
+const hud = s.t?.text ?? '';
+await page.keyboard.press('Enter');
+s = await state();
+const h2 = s.pos[2];
+const oh = Math.hypot(h2[0], h2[1], h2[2]);
+const r0 = Math.hypot(-0.24, 0.93);
+check('G X X 0.5 stretches a bond along its own (local) axis', /along local X: 0\.5/.test(hud) && Math.abs(oh - r0 - 0.5) < 1e-6 && Math.abs(h2[0] / oh + 0.24 / r0) < 1e-6 && Math.abs(h2[2]) < 1e-9, `${hud} · O-H ${oh.toFixed(4)}`);
+await page.keyboard.press('Control+z');
 
 await page.keyboard.press('2');
 await page.waitForTimeout(200);
