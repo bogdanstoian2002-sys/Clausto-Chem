@@ -1,0 +1,23 @@
+{
+  "name": "clausto",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @clausto/web dev",
+    "build": "pnpm --filter @clausto/web build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "e2e": "node apps/web/e2e/smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  },
+  "packageManager": "pnpm@10.28.0",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

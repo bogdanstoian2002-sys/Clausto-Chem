@@ -1,0 +1,145 @@
+import { element, isDummySymbol, normalizeSymbol } from './elements';
+import { type Vec3, add, distance, normalize, perpendicular, scale, sub, cross } from './vec';
+
+export type BondOrder = 1 | 1.5 | 2 | 3;
+
+export interface Atom {
+  /** Element symbol, or `X` / `Bq` for dummy atoms. */
+  element: string;
+  position: Vec3;
+}
+
+export interface Bond {
+  a: number;
+  b: number;
+  order: BondOrder;
+}
+
+/** Gaussian job metadata that is carried through a read/write round trip. */
+export interface GaussianJob {
+  link0: string[];
+  route: string;
+  title: string;
+  charge: number;
+  multiplicity: number;
+  /** Everything after the molecule specification, kept verbatim (connectivity, basis sets, ModRedundant...). */
+  trailing: string;
+}
+
+export interface Molecule {
+  atoms: Atom[];
+  bonds: Bond[];
+  job: GaussianJob;
+}
+
+export const defaultJob = (): GaussianJob => ({
+  link0: ['%nprocshared=4', '%mem=4GB'],
+  route: '#p B3LYP/6-31G(d) opt freq',
+  title: 'Created with Clausto',
+  charge: 0,
+  multiplicity: 1,
+  trailing: '',
+});
+
+export const emptyMolecule = (): Molecule => ({ atoms: [], bonds: [], job: defaultJob() });
+
+/** Bond tolerance factor applied to the sum of covalent radii. */
+export const BOND_TOLERANCE = 1.15;
+
+/** Guess single bonds from interatomic distances. Dummy atoms never bond. O(n²), fine for a few thousand atoms. */
+export function perceiveBonds(atoms: Atom[], tolerance = BOND_TOLERANCE): Bond[] {
+  const bonds: Bond[] = [];
+  const radii = atoms.map((a) => (isDummySymbol(a.element) ? -1 : (element(a.element)?.covalentRadius ?? 0.77)));
+  for (let i = 0; i < atoms.length; i++) {
+    if (radii[i] < 0) continue;
+    for (let j = i + 1; j < atoms.length; j++) {
+      if (radii[j] < 0) continue;
+      const d = distance(atoms[i].position, atoms[j].position);
+      if (d > 0.1 && d <= (radii[i] + radii[j]) * tolerance) bonds.push({ a: i, b: j, order: 1 });
+    }
+  }
+  return bonds;
+}
+
+export function centroid(atoms: Atom[], indices: Iterable<number>): Vec3 {
+  let c: Vec3 = [0, 0, 0];
+  let n = 0;
+  for (const i of indices) {
+    c = add(c, atoms[i].position);
+    n++;
+  }
+  return n ? scale(c, 1 / n) : c;
+}
+
+/** Remove atoms and any bonds touching them, renumbering the remaining bonds. */
+export function deleteAtoms(mol: Molecule, indices: Iterable<number>): Molecule {
+  const remove = new Set(indices);
+  const map = new Map<number, number>();
+  const atoms: Atom[] = [];
+  mol.atoms.forEach((a, i) => {
+    if (!remove.has(i)) {
+      map.set(i, atoms.length);
+      atoms.push(a);
+    }
+  });
+  const bonds = mol.bonds
+    .filter((b) => map.has(b.a) && map.has(b.b))
+    .map((b) => ({ ...b, a: map.get(b.a)!, b: map.get(b.b)! }));
+  return { ...mol, atoms, bonds };
+}
+
+export function addAtom(mol: Molecule, atom: Atom, bondTo?: number): Molecule {
+  const atoms = [...mol.atoms, { element: normalizeSymbol(atom.element), position: atom.position }];
+  const bonds = [...mol.bonds];
+  if (bondTo !== undefined && bondTo >= 0 && !isDummySymbol(atom.element)) {
+    bonds.push({ a: bondTo, b: atoms.length - 1, order: 1 });
+  }
+  return { ...mol, atoms, bonds };
+}
+
+export function neighbors(mol: Molecule, i: number): number[] {
+  const out: number[] = [];
+  for (const b of mol.bonds) {
+    if (b.a === i) out.push(b.b);
+    else if (b.b === i) out.push(b.a);
+  }
+  return out;
+}
+
+/** Ideal bond length guess between two elements. */
+export function idealBondLength(e1: string, e2: string): number {
+  return (element(e1)?.covalentRadius ?? 0.77) + (element(e2)?.covalentRadius ?? 0.77);
+}
+
+/**
+ * Pick a position for a new atom bonded to atom `i`, pointing away from its existing neighbours.
+ * Good enough for building; the broom (Phase 3) cleans up the geometry.
+ */
+export function suggestBondedPosition(mol: Molecule, i: number, newElement: string): Vec3 {
+  const p = mol.atoms[i].position;
+  const nb = neighbors(mol, i).map((j) => mol.atoms[j].position);
+  const len = idealBondLength(mol.atoms[i].element, newElement);
+  let dir: Vec3;
+  if (nb.length === 0) dir = [1, 0, 0];
+  else if (nb.length === 1) {
+    // ~109.5° from the existing bond
+    const u = normalize(sub(nb[0], p));
+    const perp = perpendicular(u);
+    dir = normalize(add(scale(u, -0.334), scale(perp, 0.943)));
+  } else {
+    let s: Vec3 = [0, 0, 0];
+    for (const q of nb) s = add(s, normalize(sub(q, p)));
+    dir = scale(s, -1);
+    if (Math.hypot(...dir) < 1e-3) {
+      // neighbours cancel out (e.g. linear or planar): go perpendicular to the first two
+      dir = cross(sub(nb[0], p), sub(nb[1], p));
+      if (Math.hypot(...dir) < 1e-6) dir = perpendicular(sub(nb[0], p));
+    }
+    dir = normalize(dir);
+  }
+  return add(p, scale(dir, len));
+}
+
+export function moleculeFromAtoms(atoms: Atom[], job: Partial<GaussianJob> = {}): Molecule {
+  return { atoms, bonds: perceiveBonds(atoms), job: { ...defaultJob(), ...job } };
+}
