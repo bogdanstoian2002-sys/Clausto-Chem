@@ -1,10 +1,12 @@
-//! Clausto desktop: the web app in a native window, plus two small commands the page calls through
-//! `window.__TAURI__`: files the app was opened with (double-click in Explorer/Finder), and saving to Downloads.
+//! Clausto desktop: the web app in a native window, plus a few commands the page calls through
+//! `window.__TAURI__`: files the app was opened with (double-click in Explorer/Finder), saving to Downloads,
+//! opening a real folder, and running ClaustoAPI Python scripts over it with the user's own Python.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use tauri::Manager;
+use tauri_plugin_dialog::DialogExt;
 
 /// Files waiting to be opened by the page (from the command line, or from Finder on macOS).
 #[derive(Default)]
@@ -74,13 +76,179 @@ fn save_file(app: tauri::AppHandle, name: String, data: Vec<u8>) -> Result<Strin
     Ok(path.to_string_lossy().into_owned())
 }
 
+#[derive(serde::Serialize)]
+struct FolderFile {
+    /// path relative to the chosen folder, with `/` separators
+    path: String,
+    text: String,
+}
+
+#[derive(serde::Serialize)]
+struct Folder {
+    dir: String,
+    name: String,
+    files: Vec<FolderFile>,
+}
+
+/// Every chemistry file under `dir` (subfolders up to 4 deep), skipping hidden folders and files over 200 MB.
+fn chemistry_files(dir: &Path) -> Vec<FolderFile> {
+    fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<FolderFile>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut items: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        items.sort();
+        for p in items {
+            let hidden = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.'));
+            if hidden {
+                continue;
+            }
+            if p.is_dir() {
+                if depth < 4 {
+                    walk(root, &p, depth + 1, out);
+                }
+            } else if is_chemistry_file(&p) && std::fs::metadata(&p).map(|m| m.len() <= 200 << 20).unwrap_or(false) {
+                let Ok(bytes) = std::fs::read(&p) else { continue };
+                let rel = p.strip_prefix(root).unwrap_or(&p).components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+                out.push(FolderFile { path: rel, text: String::from_utf8_lossy(&bytes).into_owned() });
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, 0, &mut out);
+    out
+}
+
+fn folder_at(dir: PathBuf) -> Folder {
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Folder".into());
+    let files = chemistry_files(&dir);
+    Folder { dir: dir.to_string_lossy().into_owned(), name, files }
+}
+
+/// Ask for a folder and read its chemistry files. None if the user cancels.
+#[tauri::command]
+async fn open_folder(app: tauri::AppHandle) -> Option<Folder> {
+    let picked = app.dialog().file().set_title("Open a folder of Gaussian files").blocking_pick_folder()?;
+    let dir = picked.into_path().ok()?;
+    tauri::async_runtime::spawn_blocking(move || folder_at(dir)).await.ok()
+}
+
+/// Read a folder again (after a script has written into it).
+#[tauri::command]
+async fn reread_folder(dir: String) -> Option<Folder> {
+    tauri::async_runtime::spawn_blocking(move || folder_at(PathBuf::from(dir))).await.ok()
+}
+
+/// Ask for a Python script. None if the user cancels.
+#[tauri::command]
+async fn pick_script(app: tauri::AppHandle) -> Option<String> {
+    let picked = app.dialog().file().set_title("Choose a ClaustoAPI script").add_filter("Python script", &["py"]).blocking_pick_file()?;
+    Some(picked.into_path().ok()?.to_string_lossy().into_owned())
+}
+
+fn command(program: &str) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut c = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console window flashing up
+    }
+    c
+}
+
+/// The user's Python 3: $CLAUSTO_PYTHON, else `py -3` (Windows launcher), `python3`, `python`.
+fn find_python() -> Option<(Vec<String>, String)> {
+    let mut candidates: Vec<Vec<String>> = Vec::new();
+    if let Ok(p) = std::env::var("CLAUSTO_PYTHON") {
+        candidates.push(vec![p]);
+    }
+    if cfg!(windows) {
+        candidates.push(vec!["py".into(), "-3".into()]);
+    }
+    candidates.push(vec!["python3".into()]);
+    candidates.push(vec!["python".into()]);
+    candidates.into_iter().find_map(|argv| {
+        let out = command(&argv[0]).args(&argv[1..]).arg("--version").output().ok()?;
+        let v = String::from_utf8_lossy(if out.stdout.is_empty() { &out.stderr } else { &out.stdout }).trim().to_string();
+        (out.status.success() && v.starts_with("Python 3")).then_some((argv, v))
+    })
+}
+
+/// Where the bundled clausto_api package lives (its parent goes on PYTHONPATH).
+fn python_lib(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let dir = app.path().resource_dir().ok()?.join("python");
+    dir.join("clausto_api").join("__init__.py").is_file().then_some(dir)
+}
+
+#[derive(serde::Serialize)]
+struct PythonInfo {
+    version: Option<String>,
+    templates: Vec<String>,
+}
+
+/// Which Python Clausto will use, and the built-in script templates.
+#[tauri::command]
+async fn python_info(app: tauri::AppHandle) -> PythonInfo {
+    let templates = python_lib(&app)
+        .and_then(|d| std::fs::read_dir(d.join("clausto_api").join("templates")).ok())
+        .map(|rd| {
+            let mut t: Vec<String> = rd
+                .filter_map(|e| e.ok()?.path().file_stem()?.to_str().map(String::from))
+                .filter(|n| !n.starts_with('_'))
+                .collect();
+            t.sort();
+            t.dedup();
+            t
+        })
+        .unwrap_or_default();
+    let version = tauri::async_runtime::spawn_blocking(|| find_python().map(|(_, v)| v)).await.ok().flatten();
+    PythonInfo { version, templates }
+}
+
+#[derive(serde::Serialize)]
+struct ScriptRun {
+    ok: bool,
+    stdout: String,
+    stderr: String,
+}
+
+/// Run `python -m clausto_api run <script> <folder>` with the package in `lib` on PYTHONPATH.
+fn run_clausto(lib: &Path, script: &str, folder: &str) -> Result<ScriptRun, String> {
+    let (argv, _) = find_python().ok_or("No Python 3 found. Install it from python.org (tick \"Add python.exe to PATH\"), then try again.")?;
+    let sep = if cfg!(windows) { ";" } else { ":" };
+    let path = match std::env::var("PYTHONPATH") {
+        Ok(p) if !p.is_empty() => format!("{}{sep}{p}", lib.display()),
+        _ => lib.display().to_string(),
+    };
+    let out = command(&argv[0])
+        .args(&argv[1..])
+        .args(["-m", "clausto_api", "run", script, folder])
+        .env("PYTHONPATH", path)
+        .env("PYTHONIOENCODING", "utf-8")
+        .current_dir(folder)
+        .output()
+        .map_err(|e| format!("Could not start Python: {e}"))?;
+    Ok(ScriptRun {
+        ok: out.status.success(),
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    })
+}
+
+/// Run a ClaustoAPI script (a built-in template name or a .py path) over a folder, with the bundled package.
+#[tauri::command]
+async fn run_script(app: tauri::AppHandle, script: String, folder: String) -> Result<ScriptRun, String> {
+    let lib = python_lib(&app).ok_or("The ClaustoAPI package is missing from this install.")?;
+    tauri::async_runtime::spawn_blocking(move || run_clausto(&lib, &script, &folder)).await.map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Windows and Linux pass double-clicked files as arguments
     let from_args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).filter(|p| is_chemistry_file(p)).collect();
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(Opened(Mutex::new(from_args)))
-        .invoke_handler(tauri::generate_handler![take_opened_files, save_file])
+        .invoke_handler(tauri::generate_handler![take_opened_files, save_file, open_folder, reread_folder, pick_script, python_info, run_script])
         .build(tauri::generate_context!())
         .expect("error while starting Clausto")
         .run(|_app, _event| {
@@ -108,6 +276,37 @@ mod tests {
         assert_eq!(safe_name("a<b>:c?.gjf"), "a_b__c_.gjf");
         assert_eq!(safe_name("..."), "clausto");
         assert_eq!(safe_name(""), "clausto");
+    }
+
+    #[test]
+    fn reads_chemistry_files_recursively() {
+        let dir = std::env::temp_dir().join(format!("clausto-folder-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::create_dir_all(dir.join(".hidden")).unwrap();
+        std::fs::write(dir.join("a.log"), "x").unwrap();
+        std::fs::write(dir.join("notes.txt"), "x").unwrap();
+        std::fs::write(dir.join("sub").join("b.gjf"), "y").unwrap();
+        std::fs::write(dir.join(".hidden").join("c.log"), "z").unwrap();
+        let f: Vec<String> = chemistry_files(&dir).into_iter().map(|f| f.path).collect();
+        assert_eq!(f, vec!["a.log", "sub/b.gjf"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn runs_a_template_over_a_folder() {
+        if find_python().is_none() {
+            eprintln!("no Python 3 here; skipping");
+            return;
+        }
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let dir = std::env::temp_dir().join(format!("clausto-run-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(repo.join("packages/io/fixtures/water-opt-freq.log"), dir.join("water.log")).unwrap();
+        let r = run_clausto(&repo.join("python"), "energies", dir.to_str().unwrap()).unwrap();
+        assert!(r.ok, "{}", r.stderr);
+        assert!(r.stdout.contains("RB3LYP") && r.stdout.contains("1 rows"), "{}", r.stdout);
+        assert!(std::fs::read_dir(&dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with("energies-report")));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -458,6 +458,25 @@ check('?embed shows a compact viewer with the chosen sample and style', emb.n ==
 await embedPage.close();
 // Desktop app (Tauri): a fake bridge stands in for the native side
 const desk = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+// the fake bridge runs the real ClaustoAPI package for run_script, the way the Rust side does
+const { execFileSync: execPy } = await import('node:child_process');
+const { mkdtempSync: mkd2, copyFileSync, readdirSync } = await import('node:fs');
+const { tmpdir: tmp2 } = await import('node:os');
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const deskDir = join(mkd2(join(tmp2(), 'clausto-desk-')), 'runs');
+(await import('node:fs')).mkdirSync(deskDir);
+copyFileSync(join(repoRoot, 'packages', 'io', 'fixtures', 'water-opt-freq.log'), join(deskDir, 'water.log'));
+const readDesk = () => ({ dir: deskDir, name: 'runs', files: readdirSync(deskDir).filter((f) => /\.(log|gjf|xyz)$/.test(f)).map((f) => ({ path: f, text: readFileSync(join(deskDir, f), 'utf8') })) });
+await desk.exposeFunction('__deskNative', (cmd, script) => {
+  if (cmd === 'folder') return readDesk();
+  if (cmd === 'templates') return readdirSync(join(repoRoot, 'python', 'clausto_api', 'templates')).filter((f) => f.endsWith('.py') && !f.startsWith('_')).map((f) => f.replace(/\.py$/, ''));
+  try {
+    const stdout = execPy('python3', ['-m', 'clausto_api', 'run', script, deskDir], { env: { ...process.env, PYTHONPATH: join(repoRoot, 'python') }, encoding: 'utf8' });
+    return { ok: true, stdout, stderr: '' };
+  } catch (e) {
+    return { ok: false, stdout: e.stdout ?? '', stderr: e.stderr ?? String(e) };
+  }
+});
 await desk.addInitScript(() => {
   const calls = [];
   const listeners = {};
@@ -468,6 +487,9 @@ await desk.addInitScript(() => {
         calls.push({ cmd, name: args?.name, size: args?.data?.length });
         if (cmd === 'take_opened_files') return calls.filter((c) => c.cmd === cmd).length === 1 ? [{ name: 'opened.xyz', text: '3\nwater\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n' }] : [];
         if (cmd === 'save_file') return `/home/me/Downloads/${args.name}`;
+        if (cmd === 'open_folder' || cmd === 'reread_folder') return window.__deskNative('folder');
+        if (cmd === 'python_info') return { version: 'Python 3 (test)', templates: await window.__deskNative('templates') };
+        if (cmd === 'run_script') return window.__deskNative('run', args.script);
         throw new Error(`unknown ${cmd}`);
       },
     },
@@ -481,6 +503,15 @@ await desk.selectOption('select[aria-label="Save in another format"]', 'xyz');
 await desk.waitForFunction(() => window.__deskCalls.some((c) => c.cmd === 'save_file'));
 const deskSave = await desk.evaluate(() => ({ call: window.__deskCalls.find((c) => c.cmd === 'save_file'), msg: document.querySelector('.status')?.textContent ?? '', sw: navigator.serviceWorker?.controller ? 'yes' : 'no', install: !!document.querySelector('button[title*="Install"]') }));
 check('desktop: saves straight to Downloads, no service worker or install button', deskSave.call.name === 'opened.xyz' && deskSave.call.size > 20 && deskSave.msg.includes('Saved to /home/me/Downloads/opened.xyz') && !deskSave.install, JSON.stringify(deskSave));
+await desk.getByRole('button', { name: 'Open folder' }).first().click();
+await desk.waitForSelector('#run-script:not([disabled])');
+const scripts = await desk.$$eval('#script-choice option', (o) => o.map((x) => x.value));
+await desk.selectOption('#script-choice', 'bond_lengths');
+await desk.click('#run-script');
+await desk.waitForSelector('.script-output', { timeout: 30000 });
+const runOut = await desk.textContent('.script-output');
+const reports = readdirSync(deskDir).filter((f) => f.startsWith('bond_lengths-report'));
+check('desktop: runs a ClaustoAPI script on the open folder and saves its report there', scripts.includes('energies') && scripts.includes('__custom') && /1 rows/.test(runOut) && reports.length === 1, `${scripts.join(' ')} | ${runOut.slice(-80)} | ${reports}`);
 await desk.close();
 check('no page errors', errors.length === 0, errors.join(' | '));
 await browser.close();

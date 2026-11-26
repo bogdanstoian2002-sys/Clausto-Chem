@@ -88,6 +88,10 @@
       "rpm": {
         "desktopTemplate": "linux/clausto.desktop"
       }
+    },
+    "resources": {
+      "../../../python/clausto_api/*.py": "python/clausto_api/",
+      "../../../python/clausto_api/templates/*.py": "python/clausto_api/templates/"
     }
   }
 }

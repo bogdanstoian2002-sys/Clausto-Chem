@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { useEditor } from '@clausto/viewport';
 import { formula, fuzzyScore } from '@clausto/core';
 import { HARTREE_TO_EV, HARTREE_TO_KCAL, HARTREE_TO_KJ, bestEnergy, frontierOrbitals, moleculeFromLog, parseByName, parseGaussianLog } from '@clausto/io';
 import { saveFile } from './save';
+import { folderFiles, isDesktop, openNativeFolder, pickScript, pythonInfo, rereadFolder, runScript } from './desktop';
 
 const STRUCTURE = /\.(xyz|gjf|com|mol|sdf)$/i;
 const OUTPUT = /\.(log|out)$/i;
@@ -31,10 +32,12 @@ export interface FolderEntry {
 
 interface FolderState {
   name: string;
+  /** The folder's real path (desktop app only; browsers don't reveal it). */
+  dir?: string;
   entries: FolderEntry[];
   loading: number; // files still being read
   active: string | null;
-  setFolder: (name: string, files: File[]) => Promise<void>;
+  setFolder: (name: string, files: File[], dir?: string) => Promise<void>;
   close: () => void;
   open: (path: string) => Promise<void>;
 }
@@ -74,7 +77,7 @@ export const useFolder = create<FolderState>((set, get) => ({
   entries: [],
   loading: 0,
   active: null,
-  setFolder: async (name, files) => {
+  setFolder: async (name, files, dir) => {
     const entries: FolderEntry[] = files
       .filter((f) => STRUCTURE.test(f.name) || OUTPUT.test(f.name))
       .map((file) => {
@@ -84,7 +87,7 @@ export const useFolder = create<FolderState>((set, get) => ({
       .sort((a, b) => natural(a.path, b.path));
     const outputs = entries.filter((e) => e.kind === 'output');
     const gen = ++generation;
-    set({ name, entries, loading: outputs.length, active: null });
+    set({ name, dir, entries, loading: outputs.length, active: null });
     useEditor.getState().say(`Folder ${name}: ${outputs.length} outputs, ${entries.length - outputs.length} inputs`);
     // read outputs a few at a time so the page stays responsive on big folders
     for (let k = 0; k < outputs.length; k += 4) {
@@ -106,7 +109,7 @@ export const useFolder = create<FolderState>((set, get) => ({
   },
   close: () => {
     generation++;
-    set({ name: '', entries: [], loading: 0, active: null });
+    set({ name: '', dir: undefined, entries: [], loading: 0, active: null });
   },
   open: async (path) => {
     const e = get().entries.find((x) => x.path === path);
@@ -159,12 +162,18 @@ export function useFolderPicker() {
       }}
     />
   );
-  return { input, pick: () => ref.current?.click() };
+  const pick = async () => {
+    if (!isDesktop()) return ref.current?.click();
+    // the desktop app uses the system dialog, so it knows the real folder (needed to run scripts there)
+    const f = await openNativeFolder();
+    if (f) await useFolder.getState().setFolder(f.name, folderFiles(f), f.dir);
+  };
+  return { input, pick };
 }
 
 /** The folder panel: every output with status and relative energies; click to open, save the table as CSV. */
 export function FolderPanel() {
-  const { name, entries, loading, active, open, close } = useFolder();
+  const { name, dir, entries, loading, active, open, close } = useFolder();
   const [filter, setFilter] = useState('');
   const [unit, setUnit] = useState<Unit>('kcal/mol');
   const [showInputs, setShowInputs] = useState(false);
@@ -251,7 +260,59 @@ export function FolderPanel() {
       <div className="row-inline" style={{ marginTop: 6 }}>
         <button id="folder-csv" onClick={saveCsv} disabled={loading > 0 || !outputs.length}>Save table (.csv)</button>
       </div>
-      <p className="muted small">For custom reports (bond lengths, any property) over hundreds of files, use the ClaustoAPI Python scripts.</p>
+      {dir && isDesktop() ? (
+        <ScriptRunner dir={dir} name={name} busy={loading > 0} />
+      ) : (
+        <p className="muted small">For custom reports (bond lengths, any property) over hundreds of files, use the ClaustoAPI Python scripts.</p>
+      )}
     </section>
+  );
+}
+
+/** Desktop only: run a ClaustoAPI script (built-in template or the user's own .py) over the open folder. */
+function ScriptRunner({ dir, name, busy }: { dir: string; name: string; busy: boolean }) {
+  const [info, setInfo] = useState<{ version: string | null; templates: string[] } | null>(null);
+  const [script, setScript] = useState('energies');
+  const [custom, setCustom] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => void pythonInfo().then(setInfo, () => setInfo({ version: null, templates: [] })), []);
+  if (!info) return null;
+  const chosen = custom ?? script;
+  const run = async () => {
+    setRunning(true);
+    setResult(null);
+    try {
+      const r = await runScript(chosen, dir);
+      setResult({ ok: r.ok, text: (r.stdout + (r.stderr ? `\n${r.stderr}` : '')).trim() });
+      // pick up the report (and anything else the script wrote) in the table
+      const f = await rereadFolder(dir);
+      if (f) await useFolder.getState().setFolder(name, folderFiles(f), dir);
+      useEditor.getState().say(r.ok ? `Script finished: ${chosen.split(/[\\/]/).pop()}` : 'The script failed: see the output in the folder panel');
+    } catch (e) {
+      setResult({ ok: false, text: String(e) });
+    } finally {
+      setRunning(false);
+    }
+  };
+  return (
+    <div className="script-runner">
+      <h4>Run a Python script on this folder</h4>
+      {info.version ? (
+        <p className="muted small">Using {info.version}. Reports are saved into the folder (.xlsx with openpyxl, otherwise .csv).</p>
+      ) : (
+        <p className="bad small">No Python 3 found. Install it from python.org (on Windows tick “Add python.exe to PATH”), then reopen Clausto.</p>
+      )}
+      <div className="row-inline">
+        <select id="script-choice" aria-label="Script" value={custom ? '__custom' : script} onChange={(e) => (e.target.value === '__custom' ? void pickScript().then((p) => p && setCustom(p)) : (setCustom(null), setScript(e.target.value)))}>
+          {info.templates.map((t) => (
+            <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>
+          ))}
+          <option value="__custom">{custom ? custom.split(/[\\/]/).pop() : 'My own script (.py)…'}</option>
+        </select>
+        <button id="run-script" onClick={run} disabled={running || busy || !info.version}>{running ? 'Running…' : 'Run'}</button>
+      </div>
+      {result && <pre className={`script-output ${result.ok ? '' : 'bad'}`}>{result.text || (result.ok ? 'Done.' : 'Failed with no output.')}</pre>}
+    </div>
   );
 }
