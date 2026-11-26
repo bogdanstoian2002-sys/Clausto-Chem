@@ -3,6 +3,7 @@ import { useEditor } from '@clausto/viewport';
 import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, components, formula, search, type Molecule } from '@clausto/core';
 import { parseXyz } from '@clausto/io';
 import { SAMPLES } from './samples';
+import { useFolder } from './Folder';
 
 export interface PaletteItem {
   label: string;
@@ -16,6 +17,7 @@ interface Hooks {
   onOpen: () => void;
   onSave: (format: 'gjf' | 'xyz') => void;
   onHelp: () => void;
+  onFolder?: () => void;
 }
 
 const startTransform = (mode: 'grab' | 'rotate' | 'scale') => window.dispatchEvent(new CustomEvent('clausto:transform', { detail: mode }));
@@ -28,6 +30,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   const cmd = (label: string, hint: string, run: () => void, keywords = '') => items.push({ label, hint, run, keywords });
 
   cmd('Open file…', 'Ctrl+O', hooks.onOpen, 'load import xyz gjf com log out');
+  if (hooks.onFolder) cmd('Open folder…', 'Command', hooks.onFolder, 'directory workspace batch compare energies');
   cmd('Save as Gaussian input (.gjf)', 'Ctrl+S', () => hooks.onSave('gjf'), 'export write com');
   cmd('Save as .xyz', 'Command', () => hooks.onSave('xyz'), 'export write');
   cmd('Undo', 'Ctrl+Z', s.undo);
@@ -91,6 +94,8 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   s.log?.modes.forEach((m, i) =>
     items.push({ label: `Vibration ${i + 1}: ${m.frequency.toFixed(1)} cm⁻¹`, hint: m.symmetry || 'Mode', run: () => s.setMode(i), keywords: 'mode frequency animate ir' }),
   );
+  const folder = useFolder.getState();
+  for (const e of folder.entries) items.push({ label: `Open from folder: ${e.path}`, hint: e.summary?.formula || (e.kind === 'output' ? 'Output' : 'Input'), run: () => void folder.open(e.path), keywords: 'file' });
   return items;
 }
 

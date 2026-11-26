@@ -145,3 +145,16 @@ button.broom { font-weight: 600; }
 .keyframes li { display: grid; grid-template-columns: auto 1fr auto auto auto; gap: 6px; align-items: center; }
 .keyframes input { margin: 0 !important; padding: 3px 6px !important; }
 .keyframes button { padding: 2px 8px; }
+.folder-table { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.folder-table table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.folder-table th { position: sticky; top: 0; background: var(--panel-2); text-align: left; font-weight: 600; padding: 4px 6px; color: var(--muted); }
+.folder-table td { padding: 3px 6px; border-top: 1px solid var(--line); cursor: pointer; white-space: nowrap; }
+.folder-table td.file { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.folder-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.folder-table td.good { color: var(--good); }
+.folder-table td.bad { color: var(--bad); }
+.folder-table tr:hover td { background: var(--panel-2); }
+.folder-table tr.on td { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.folder-inputs { list-style: none; margin: 4px 0; padding: 0; font-size: 12px; max-height: 160px; overflow: auto; }
+.folder-inputs li { padding: 3px 6px; border-radius: 5px; cursor: pointer; }
+.folder-inputs li:hover, .folder-inputs li.on { background: var(--panel-2); }
