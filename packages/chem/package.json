@@ -1,0 +1,12 @@
+{
+  "name": "@clausto/chem",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@clausto/core": "workspace:*",
+    "openchemlib": "9.26.0"
+  }
+}

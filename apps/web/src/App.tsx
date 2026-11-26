@@ -78,6 +78,9 @@ function Toolbar({ onOpen }: { onOpen: () => void }) {
         <button onClick={() => startTransform('rotate')} title="Rotate (R)">Rotate R</button>
         <button onClick={() => startTransform('scale')} title="Scale (S)">Scale S</button>
         <button onClick={s.deleteSelected} disabled={!s.selection.length} title="Delete selected (X or Delete)">Delete</button>
+        <button className="broom" onClick={() => s.runBroom()} disabled={s.busy || s.mol.atoms.length < 2} title="Broom: clean up the geometry with a force field (MMFF94s). Frozen atoms stay put.">
+          {s.busy ? 'Cleaning…' : 'Clean (broom)'}
+        </button>
       </div>
       <div className="group">
         <button className={s.style === 'ballstick' ? 'on' : ''} onClick={() => s.setStyle('ballstick')} title="Ball and stick (1)">Ball & stick</button>
@@ -192,6 +195,8 @@ function SelectionActions() {
         <button onClick={() => s.groupSelected()} title="Ctrl+G">Group</button>
         <button onClick={() => s.addDummy('centroid')} title="Add a dummy atom X at the geometric centre of the selection">Dummy at centroid</button>
         <button onClick={() => s.addDummy('mass')} title="Add a dummy atom X at the centre of mass of the selection">Dummy at centre of mass</button>
+        {sel.some((i) => !s.mol.atoms[i]?.frozen) && <button onClick={() => s.freezeSelected(true)} title="The broom will not move frozen atoms; saved as freeze code -1 in .gjf">Freeze</button>}
+        {sel.some((i) => s.mol.atoms[i]?.frozen) && <button onClick={() => s.freezeSelected(false)}>Unfreeze</button>}
       </div>
     </div>
   );

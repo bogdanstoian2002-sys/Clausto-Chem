@@ -90,3 +90,5 @@ button.mode { border-style: dashed; }
 .row-inline { display: flex; gap: 6px; align-items: center; }
 .row-inline input, .row-inline select { flex: 1; min-width: 0; margin: 0; }
 .measure-edit { display: grid; gap: 4px; color: var(--text) !important; font-size: 13px !important; }
+
+button.broom { font-weight: 600; }
