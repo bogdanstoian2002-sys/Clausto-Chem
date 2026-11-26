@@ -14,6 +14,10 @@ export interface LogFrame {
   atoms: Atom[];
   /** SCF energy in Hartree, if one was printed for this geometry. */
   energy?: number;
+  /** The SCF method from "E(RB3LYP)", e.g. "RB3LYP" or "RHF". */
+  method?: string;
+  /** The last post-HF energy printed for this geometry (MP2, MP3, MP4(SDTQ), CCSD, CCSD(T), QCISD...). */
+  correlated?: { method: string; energy: number };
   convergence?: { maxForce?: ConvergenceItem; rmsForce?: ConvergenceItem; maxDisplacement?: ConvergenceItem; rmsDisplacement?: ConvergenceItem };
   /** True for a geometry that ends an optimisation ("Optimization completed"), e.g. each point of a relaxed scan. */
   optimized?: boolean;
@@ -145,7 +149,37 @@ export function parseGaussianLog(text: string): GaussianLog {
     m = /^ SCF Done:\s+E\((\S+)\)\s+=\s+(\S+)/.exec(line);
     if (m) {
       const f = log.frames[log.frames.length - 1];
-      if (f) f.energy = num(m[2]);
+      if (f) {
+        f.energy = num(m[2]);
+        f.method = m[1];
+      }
+      continue;
+    }
+
+    // post-HF energies: attach to the current geometry; the last one printed is the highest level
+    const corr = correlatedEnergy(line, log.routes.join(' '));
+    if (corr) {
+      const f = log.frames[log.frames.length - 1];
+      if (f) f.correlated = corr;
+      continue;
+    }
+
+    // MP2 / CC runs with Density print an orbital table instead of "eigenvalues --" lines
+    m = /^ Orbital energies and kinetic energies(?: \((alpha|beta)\))?:/.exec(line);
+    if (m) {
+      const spin = m[1] === 'beta' ? 'beta' : 'alpha';
+      const occ: number[] = [];
+      const virt: number[] = [];
+      let k = i + 2;
+      for (; k < lines.length; k++) {
+        const r = /^\s+\d+\s+\(\S*\)--([OV])\s+(-?\d+\.\d+)/.exec(lines[k]);
+        if (!r) break;
+        (r[1] === 'O' ? occ : virt).push(Number(r[2]));
+      }
+      const o = log.orbitals;
+      if (spin === 'alpha' && !o.alphaOccupied.length && !o.alphaVirtual.length) Object.assign(o, { alphaOccupied: occ, alphaVirtual: virt });
+      if (spin === 'beta' && !o.betaOccupied.length && !o.betaVirtual.length) Object.assign(o, { betaOccupied: occ, betaVirtual: virt });
+      i = k - 1;
       continue;
     }
 
@@ -238,6 +272,21 @@ export function parseGaussianLog(text: string): GaussianLog {
   return log;
 }
 
+/** Recognise one line that prints a post-HF total energy. `route` tells CCSD from QCISD. */
+export function correlatedEnergy(line: string, route = ''): { method: string; energy: number } | undefined {
+  let m = /EUMP2 =\s*(\S+)/.exec(line);
+  if (m) return { method: 'MP2', energy: num(m[1]) };
+  m = /EUMP3=\s*(\S+)/.exec(line);
+  if (m) return { method: 'MP3', energy: num(m[1]) };
+  m = /UMP4\((\w+)\)=\s*(\S+)/.exec(line);
+  if (m) return { method: `MP4(${m[1]})`, energy: num(m[2]) };
+  m = /^ Wavefunction amplitudes converged\. E\(Corr\)=\s*(\S+)/.exec(line);
+  if (m) return { method: /QCISD/i.test(route) ? 'QCISD' : /\bCCD\b/i.test(route) ? 'CCD' : 'CCSD', energy: num(m[1]) };
+  m = /^ (CCSD\(T\)|QCISD\(T\)|QCISD\(TQ\))=\s*(\S+)/.exec(line);
+  if (m) return { method: m[1], energy: num(m[2]) };
+  return undefined;
+}
+
 /** Highest occupied / lowest unoccupied alpha orbital energies (Hartree) and the gap in eV. */
 export function frontierOrbitals(log: GaussianLog) {
   const homo = log.orbitals.alphaOccupied.at(-1);
@@ -248,6 +297,19 @@ export function frontierOrbitals(log: GaussianLog) {
 /** The last SCF energy in the file (Hartree). */
 export function finalEnergy(log: GaussianLog): number | undefined {
   for (let k = log.frames.length - 1; k >= 0; k--) if (log.frames[k].energy !== undefined) return log.frames[k].energy;
+  return undefined;
+}
+
+/**
+ * The highest-level energy of the last geometry that has one: a post-HF energy when the job printed one,
+ * else the SCF energy. Use it to compare jobs; `finalEnergy` is always the SCF value.
+ */
+export function bestEnergy(log: GaussianLog): { method: string; energy: number } | undefined {
+  for (let k = log.frames.length - 1; k >= 0; k--) {
+    const f = log.frames[k];
+    if (f.correlated) return f.correlated;
+    if (f.energy !== undefined) return { method: f.method ?? 'SCF', energy: f.energy };
+  }
   return undefined;
 }
 

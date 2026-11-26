@@ -213,6 +213,23 @@ if (outDir) await page.screenshot({ path: join(outDir, 'clausto-log.png') });
 await page.getByRole('button', { name: 'Stop' }).click();
 const zf = await page.evaluate(() => window.clausto.getState().mol.atoms[1].position[1]);
 check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, String(zf));
+// MP2 output: shows the correlated energy next to the SCF one, and orbitals from the MP2 table
+const mp2 = String(logText).split('\n').slice(0, 1).join('\n') + [
+  '', ' ----------', ' #P MP2/STO-3G Density', ' ----------',
+  '                         Standard orientation:', ' ---', ' Center     Atomic      Atomic             Coordinates (Angstroms)', ' Number     Number       Type             X           Y           Z', ' ---',
+  '      1          8           0        0.000000    0.000000    0.110000', '      2          1           0        0.000000    0.780000   -0.440000', '      3          1           0        0.000000   -0.780000   -0.440000', ' ---',
+  ' SCF Done:  E(RHF) =  -74.9643287914     A.U. after    7 cycles',
+  ' E2 =    -0.3795333610D-01 EUMP2 =    -0.75002282127454D+02',
+  ' Orbital energies and kinetic energies (alpha):', '                                 1                 2',
+  '   5         (B1)--O          -0.388215          2.528731', '   6         (A1)--V           0.570748          2.700187',
+  ' Total kinetic energy from orbitals= 7.451686029031D+01', ' Normal termination of Gaussian 16', '',
+].join('\n');
+await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water-mp2.log', mimeType: 'text/plain', buffer: Buffer.from(mp2) });
+await page.waitForFunction(() => window.clausto.getState().fileName === 'water-mp2.log');
+const kv = (await page.locator('.results .kv').innerText()).replace(/\s+/g, ' ');
+check('an MP2 output shows the MP2 energy and its HOMO / LUMO', /SCF energy \(HF\) -74\.96\d+ Ha/.test(kv) && /MP2 energy -75\.00228\d* Ha/.test(kv) && /HOMO \/ LUMO -10\.56 \/ 15\.53 eV/.test(kv), kv);
+await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water.log', mimeType: 'text/plain', buffer: logText });
+await page.waitForFunction(() => window.clausto.getState().fileName === 'water.log');
 
 // Ctrl+F search palette
 await page.evaluate(() => { document.activeElement?.blur(); window.clausto.getState().setTool('select'); });

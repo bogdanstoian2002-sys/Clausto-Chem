@@ -31,6 +31,8 @@ class Frame:
 
     atoms: list[Atom]
     energy: float | None = None  # SCF energy, Hartree
+    method: str | None = None  # SCF method from "E(RB3LYP)", e.g. "RB3LYP" or "RHF"
+    correlated: tuple[str, float] | None = None  # last post-HF (method, energy) for this geometry, e.g. ("MP2", -75.0)
     convergence: dict[str, Convergence] = field(default_factory=dict)  # max_force, rms_force, max_displacement, rms_displacement
     optimized: bool = False  # "Optimization completed" after this geometry (e.g. each relaxed scan point)
     job: int = 1  # job step (Link1), from 1
@@ -97,6 +99,26 @@ class GaussianLog:
         return None
 
     @property
+    def best_energy(self) -> float | None:
+        """Highest-level energy of the last geometry: post-HF (MP2, CCSD(T), ...) when printed, else SCF."""
+        best = self._best()
+        return best[1] if best else None
+
+    @property
+    def method(self) -> str | None:
+        """The method `best_energy` comes from, e.g. "RB3LYP" or "MP2"."""
+        best = self._best()
+        return best[0] if best else None
+
+    def _best(self) -> tuple[str, float] | None:
+        for f in reversed(self.frames):
+            if f.correlated:
+                return f.correlated
+            if f.energy is not None:
+                return (f.method or "SCF", f.energy)
+        return None
+
+    @property
     def energies(self) -> list[float]:
         """SCF energy of every step that printed one (Hartree)."""
         return [f.energy for f in self.frames if f.energy is not None]
@@ -150,6 +172,27 @@ class GaussianLog:
 
 def _same_geometry(a: list[Atom], b: list[Atom]) -> bool:
     return len(a) == len(b) and all(abs(p - q) < 1e-5 for x, y in zip(a, b) for p, q in zip(x.position, y.position))
+
+
+def correlated_energy(line: str, route: str = "") -> tuple[str, float] | None:
+    """Recognise one line that prints a post-HF total energy; `route` tells CCSD from QCISD."""
+    m = re.search(r"EUMP2 =\s*(\S+)", line)
+    if m:
+        return ("MP2", _num(m.group(1)))
+    m = re.search(r"EUMP3=\s*(\S+)", line)
+    if m:
+        return ("MP3", _num(m.group(1)))
+    m = re.search(r"UMP4\((\w+)\)=\s*(\S+)", line)
+    if m:
+        return (f"MP4({m.group(1)})", _num(m.group(2)))
+    m = re.match(r"^ Wavefunction amplitudes converged\. E\(Corr\)=\s*(\S+)", line)
+    if m:
+        method = "QCISD" if re.search("QCISD", route, re.I) else "CCD" if re.search(r"\bCCD\b", route, re.I) else "CCSD"
+        return (method, _num(m.group(1)))
+    m = re.match(r"^ (CCSD\(T\)|QCISD\(T\)|QCISD\(TQ\))=\s*(\S+)", line)
+    if m:
+        return (m.group(1), _num(m.group(2)))
+    return None
 
 
 def _num(s: str) -> float:
@@ -232,7 +275,35 @@ def parse_log(text: str, path: Path | None = None) -> GaussianLog:
         if m:
             if log.frames:
                 log.frames[-1].energy = _num(m.group(2))
+                log.frames[-1].method = m.group(1)
             i += 1
+            continue
+
+        corr = correlated_energy(line, " ".join(log.routes))
+        if corr:
+            if log.frames:
+                log.frames[-1].correlated = corr
+            i += 1
+            continue
+
+        # MP2 / CC runs with Density print an orbital table instead of "eigenvalues --" lines
+        m = re.match(r"^ Orbital energies and kinetic energies(?: \((alpha|beta)\))?:", line)
+        if m:
+            occ: list[float] = []
+            virt: list[float] = []
+            k = i + 2
+            while k < n:
+                r = re.match(r"^\s+\d+\s+\(\S*\)--([OV])\s+(-?\d+\.\d+)", lines[k])
+                if not r:
+                    break
+                (occ if r.group(1) == "O" else virt).append(float(r.group(2)))
+                k += 1
+            if m.group(1) == "beta":
+                if not log.beta_occupied and not log.beta_virtual:
+                    log.beta_occupied, log.beta_virtual = occ, virt
+            elif not log.alpha_occupied and not log.alpha_virtual:
+                log.alpha_occupied, log.alpha_virtual = occ, virt
+            i = k
             continue
 
         m = re.match(r"^ (Maximum|RMS)\s+(Force|Displacement)\s+(\S+)\s+(\S+)\s+(YES|NO)", line)

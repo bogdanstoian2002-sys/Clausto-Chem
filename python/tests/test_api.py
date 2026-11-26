@@ -149,3 +149,35 @@ def test_reprinted_final_geometry_is_not_a_step():
     assert [f.energy for f in log.frames] == [-76.1, -76.2]
     assert log.frames[-1].optimized
     assert len(parse_log(text.replace("0.160000", "0.120000")).frames) == 2
+
+
+def test_post_hf_energies_and_orbital_table():
+    # same expectations as packages/io/src/gaussian-log.test.ts
+    geom = (
+        "                         Standard orientation:\n ---\n Center     Atomic      Atomic             Coordinates (Angstroms)\n"
+        " Number     Number       Type             X           Y           Z\n ---\n"
+        "      1          8           0        0.000000    0.000000    0.110000\n ---\n"
+    )
+    text = (
+        " ----------\n #P CCSD(T)/STO-3G\n ----------\n"
+        + geom
+        + " SCF Done:  E(RHF) =  -74.9643287914     A.U. after    7 cycles\n"
+        " E2 =    -0.3795333610D-01 EUMP2 =    -0.75002282127453D+02\n"
+        " E3=       -0.10518803D-01        EUMP3=      -0.75012800931D+02\n"
+        " Wavefunction amplitudes converged. E(Corr)=     -75.017683639    \n"
+        " CCSD(T)= -0.75018012345D+02\n"
+        " Orbital energies and kinetic energies (alpha):\n"
+        "                                 1                 2\n"
+        "   1         (A1)--O         -20.243755         28.659911\n"
+        "   5         (B1)--O          -0.388215          2.528731\n"
+        "   6         (A1)--V           0.570748          2.700187\n"
+        " Total kinetic energy from orbitals= 7.451686029031D+01\n"
+    )
+    log = parse_log(text)
+    assert log.frames[0].method == "RHF"
+    assert log.energy == -74.9643287914
+    assert (log.method, log.best_energy) == ("CCSD(T)", -75.018012345)
+    assert (log.homo, log.lumo) == (-0.388215, 0.570748)
+    plain = parse_log(geom + " SCF Done:  E(RB3LYP) =  -76.4     A.U. after    8 cycles\n")
+    assert (plain.method, plain.best_energy) == ("RB3LYP", -76.4)
+    assert parse_log("").best_energy is None
