@@ -1,0 +1,93 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Clausto",
+  "version": "0.1.0",
+  "identifier": "com.clausto.desktop",
+  "build": {
+    "frontendDist": "../../web/dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "pnpm --filter @clausto/web dev",
+    "beforeBuildCommand": "pnpm --filter @clausto/web build"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Clausto",
+        "width": 1400,
+        "height": 900,
+        "minWidth": 800,
+        "minHeight": 560,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Education",
+    "shortDescription": "3D molecular builder, animator and Gaussian viewer",
+    "longDescription": "Build molecules with Blender-style controls, clean them up with a force field, read Gaussian inputs and outputs, and animate vibrations, optimisations and reactions for PowerPoint.",
+    "copyright": "MIT License",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "gjf",
+          "com"
+        ],
+        "name": "Gaussian input",
+        "description": "Gaussian input file",
+        "role": "Editor",
+        "mimeType": "chemical/x-gaussian-input"
+      },
+      {
+        "ext": [
+          "log",
+          "out"
+        ],
+        "name": "Gaussian output",
+        "description": "Gaussian output file",
+        "role": "Viewer",
+        "mimeType": "chemical/x-gaussian-log"
+      },
+      {
+        "ext": [
+          "xyz"
+        ],
+        "name": "XYZ coordinates",
+        "description": "XYZ coordinate file",
+        "role": "Editor",
+        "mimeType": "chemical/x-xyz"
+      },
+      {
+        "ext": [
+          "mol",
+          "sdf"
+        ],
+        "name": "MDL molfile",
+        "description": "MDL molfile or SD file",
+        "role": "Editor",
+        "mimeType": "chemical/x-mdl-molfile"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/clausto.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/clausto.desktop"
+      }
+    }
+  }
+}

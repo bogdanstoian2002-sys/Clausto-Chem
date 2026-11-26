@@ -437,6 +437,32 @@ await embedPage.waitForFunction(() => window.clausto?.getState().mol.atoms.lengt
 const emb = await embedPage.evaluate(() => ({ n: window.clausto.getState().mol.atoms.length, style: window.clausto.getState().style, side: !!document.querySelector('.side'), open: document.querySelector('.embed-open')?.getAttribute('href') }));
 check('?embed shows a compact viewer with the chosen sample and style', emb.n === 24 && emb.style === 'tube' && !emb.side && /\?sample=caffeine&style=tube$/.test(emb.open), JSON.stringify(emb));
 await embedPage.close();
+// Desktop app (Tauri): a fake bridge stands in for the native side
+const desk = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+await desk.addInitScript(() => {
+  const calls = [];
+  const listeners = {};
+  window.__deskCalls = calls;
+  window.__TAURI__ = {
+    core: {
+      invoke: async (cmd, args) => {
+        calls.push({ cmd, name: args?.name, size: args?.data?.length });
+        if (cmd === 'take_opened_files') return calls.filter((c) => c.cmd === cmd).length === 1 ? [{ name: 'opened.xyz', text: '3\nwater\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n' }] : [];
+        if (cmd === 'save_file') return `/home/me/Downloads/${args.name}`;
+        throw new Error(`unknown ${cmd}`);
+      },
+    },
+    event: { listen: async (e, fn) => ((listeners[e] = fn), () => {}) },
+  };
+});
+await desk.goto(`http://localhost:${port}/`);
+await desk.waitForFunction(() => window.clausto?.getState().fileName === 'opened.xyz');
+check('desktop: opens the file the app was started with', (await desk.evaluate(() => window.clausto.getState().mol.atoms.length)) === 3);
+await desk.selectOption('select[aria-label="Save in another format"]', 'xyz');
+await desk.waitForFunction(() => window.__deskCalls.some((c) => c.cmd === 'save_file'));
+const deskSave = await desk.evaluate(() => ({ call: window.__deskCalls.find((c) => c.cmd === 'save_file'), msg: document.querySelector('.status')?.textContent ?? '', sw: navigator.serviceWorker?.controller ? 'yes' : 'no', install: !!document.querySelector('button[title*="Install"]') }));
+check('desktop: saves straight to Downloads, no service worker or install button', deskSave.call.name === 'opened.xyz' && deskSave.call.size > 20 && deskSave.msg.includes('Saved to /home/me/Downloads/opened.xyz') && !deskSave.install, JSON.stringify(deskSave));
+await desk.close();
 check('no page errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 server.close();

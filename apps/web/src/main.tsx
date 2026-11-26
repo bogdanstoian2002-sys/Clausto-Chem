@@ -23,6 +23,8 @@ const topLevel = (() => {
     return false;
   }
 })();
-if (import.meta.env.PROD && 'serviceWorker' in navigator && topLevel && (location.protocol === 'https:' || location.hostname === 'localhost') && !/[?&]embed\b/.test(location.search)) {
+// Not in the desktop app: it already has everything offline, and its origin isn't https.
+const desktop = '__TAURI__' in window || '__TAURI_INTERNALS__' in window;
+if (import.meta.env.PROD && 'serviceWorker' in navigator && topLevel && !desktop && (location.protocol === 'https:' || location.hostname === 'localhost') && !/[?&]embed\b/.test(location.search)) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 }

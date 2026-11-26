@@ -8,3 +8,7 @@ test-results/
 __pycache__/
 *.egg-info/
 .pytest_cache/
+
+# Tauri build output
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/schemas/
