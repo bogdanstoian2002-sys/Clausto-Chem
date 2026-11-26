@@ -25,16 +25,18 @@ export interface Segment {
   color: string;
   /** Atoms each end follows when animated: an atom end follows that atom, a midpoint follows both. */
   ends: [number[], number[]];
+  /** Index of the bond in mol.bonds. */
+  bond: number;
 }
 
 /** Split each bond into two half-cylinders coloured by atom, with parallel tubes for double/triple bonds. */
 export function bondSegments(mol: Molecule, style: RenderStyle = 'ballstick'): Segment[] {
   const scale = BOND_SCALE[style];
   const out: Segment[] = [];
-  for (const b of mol.bonds) {
+  mol.bonds.forEach((b, bond) => {
     const A = mol.atoms[b.a];
     const B = mol.atoms[b.b];
-    if (!A || !B) continue;
+    if (!A || !B) return;
     const dir = sub(B.position, A.position);
     const count = b.order === 3 ? 3 : b.order === 1 || b.order === 'dative' ? 1 : 2;
     // offset direction: in the plane of a neighbouring atom when there is one, so double bonds lie in the ring plane
@@ -53,11 +55,11 @@ export function bondSegments(mol: Molecule, style: RenderStyle = 'ballstick'): S
       const q: Vec3 = [B.position[0] + shift[0], B.position[1] + shift[1], B.position[2] + shift[2]];
       const mid: Vec3 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
       // aromatic: second tube thinner
-      const r = b.order === 1.5 && k === 1 ? radius * 0.6 : radius;
-      out.push({ from: p, to: mid, radius: r * scale, color: atomColor(A.element), ends: [[b.a], [b.a, b.b]] });
-      out.push({ from: mid, to: q, radius: r * scale, color: atomColor(B.element), ends: [[b.a, b.b], [b.b]] });
+      const r = (b.order === 1.5 && k === 1 ? radius * 0.6 : radius) * scale * (b.fade ?? 1);
+      out.push({ from: p, to: mid, radius: r, color: atomColor(A.element), ends: [[b.a], [b.a, b.b]], bond });
+      out.push({ from: mid, to: q, radius: r, color: atomColor(B.element), ends: [[b.a, b.b], [b.b]], bond });
     });
-  }
+  });
   return out;
 }
 

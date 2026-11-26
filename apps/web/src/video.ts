@@ -1,5 +1,5 @@
 import { useEditor } from '@clausto/viewport';
-import { animationDuration, sampleAnimation, type AtomAnimation } from '@clausto/core';
+import { animationDuration, poseAt, type AtomAnimation } from '@clausto/core';
 import { encodeGif, type GifFrame } from './gif';
 
 /** Seconds the preview player holds at the end of each loop (kept in step with AnimationPlayer). */
@@ -158,8 +158,7 @@ export async function renderGif(anim: AtomAnimation, opts: { width?: number; fps
   useEditor.setState({ recording: true });
   try {
     for (let k = 0; k < n; k++) {
-      const pos = sampleAnimation(anim, anim.times[0] + k / fps);
-      useEditor.setState({ mol: { ...base, atoms: base.atoms.map((a, i) => ({ ...a, position: pos[i] })) } });
+      useEditor.setState({ mol: poseAt(base, anim, anim.times[0] + k / fps) });
       await nextFrame();
       await nextFrame();
       ctx.drawImage(canvas, 0, 0, w, h);

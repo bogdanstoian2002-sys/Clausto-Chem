@@ -69,3 +69,48 @@ describe('rigid keyframes', () => {
     expect(anim.frames[0]).toEqual(water);
   });
 });
+
+import { bondVisibilityAt, keyframeBonds, poseAt } from './animation';
+import { moleculeFromAtoms } from './molecule';
+
+describe('bonds forming and breaking', () => {
+  // A-B bonded at t=0; B moves away and bonds to C at t=1
+  const p0: Vec3[] = [[0, 0, 0], [1.5, 0, 0], [5, 0, 0]];
+  const p1: Vec3[] = [[0, 0, 0], [3.5, 0, 0], [5, 0, 0]];
+  const keys = [
+    { time: 0, positions: p0, bonds: [{ a: 0, b: 1, order: 1 as const }] },
+    { time: 1, positions: p1, bonds: [{ a: 2, b: 1, order: 1 as const }] },
+  ];
+  it('lists every bond with its visibility per keyframe', () => {
+    expect(keyframeBonds(keys)).toEqual([
+      { a: 0, b: 1, order: 1, visibility: [1, 0] },
+      { a: 1, b: 2, order: 1, visibility: [0, 1] },
+    ]);
+    // unchanged bonds, or keyframes recorded without bonds: nothing to animate
+    expect(keyframeBonds([keys[0], { ...keys[1], bonds: keys[0].bonds }])).toBeUndefined();
+    expect(keyframeBonds([keys[0], { time: 1, positions: p1 }])).toBeUndefined();
+  });
+  it('fades bonds in and out through the sampled animation', () => {
+    const anim = rigidKeyframeAnimation(keys, [], { fps: 4 });
+    expect(anim.bonds!.map((b) => b.visibility)).toEqual([
+      [1, 0.75, 0.5, 0.25, 0],
+      [0, 0.25, 0.5, 0.75, 1],
+    ]);
+    expect(bondVisibilityAt(anim, 0.125)).toEqual([0.875, 0.125]);
+    const mol = moleculeFromAtoms(p0.map((position) => ({ element: 'C', position })));
+    const mid = poseAt(mol, anim, 0.5);
+    expect(mid.atoms[1].position[0]).toBeCloseTo(2.5);
+    expect(mid.bonds).toEqual([
+      { a: 0, b: 1, order: 1, fade: 0.5 },
+      { a: 1, b: 2, order: 1, fade: 0.5 },
+    ]);
+    expect(poseAt(mol, anim, 1).bonds).toEqual([{ a: 1, b: 2, order: 1 }]);
+  });
+  it('cross-fades a bond whose order changes', () => {
+    const b = keyframeBonds([
+      { time: 0, positions: p0, bonds: [{ a: 0, b: 1, order: 1 }] },
+      { time: 1, positions: p0, bonds: [{ a: 1, b: 0, order: 2 }] },
+    ]);
+    expect(b?.map((x) => [x.order, x.visibility])).toEqual([[1, [1, 0]], [2, [0, 1]]]);
+  });
+});

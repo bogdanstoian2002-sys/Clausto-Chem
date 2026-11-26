@@ -74,3 +74,45 @@ describe('still export', () => {
     expect(n).toBeGreaterThan(100);
   });
 });
+
+describe('bonds that form or break in the .glb', () => {
+  it('gets its own bone, scaled by visibility, while kept bonds stay on the atom bones', async () => {
+    const { rigidKeyframeAnimation } = await import('@clausto/core');
+    const p0: Vec3[] = [[0, 0, 0], [0.96, 0, 0], [3, 0, 0]];
+    const p1: Vec3[] = [[0, 0, 0], [2.04, 0, 0], [3, 0, 0]];
+    const mol = moleculeFromAtoms(p0.map((position, i) => ({ element: i === 1 ? 'H' : 'O', position })));
+    const anim = rigidKeyframeAnimation(
+      [
+        { time: 0, positions: p0, bonds: [{ a: 0, b: 1, order: 1 }] },
+        { time: 1, positions: p1, bonds: [{ a: 1, b: 2, order: 1 }] },
+      ],
+      [],
+      { fps: 2 },
+    );
+    const { scene, clip } = buildSkinnedScene(mol, anim);
+    const mesh = scene.children.find((c) => (c as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh;
+    const names = mesh.skeleton.bones.map((b) => b.name);
+    expect(names).toEqual(['molecule', 'atom_1_O', 'atom_2_H', 'atom_3_O', 'bond_1_2', 'bond_2_3']);
+    const scale = clip!.tracks.find((t) => t.name === 'bond_2_3.scale')!;
+    expect(Array.from(scale.values.slice(0, 3)).map((v) => +v.toFixed(3))).toEqual([0.001, 1, 0.001]); // hidden at the start
+    expect(scale.values[6]).toBeCloseTo(1); // fully drawn at the end
+    // rest pose = first frame: the forming bond starts hidden, the breaking one drawn
+    expect(mesh.skeleton.bones[5].scale.x).toBeCloseTo(0.001);
+    expect(mesh.skeleton.bones[4].scale.x).toBeCloseTo(1);
+    // the bond's vertices move with the bond bone: at the end, H-O(3) is drawn between x = 2.04 and 3
+    const mixer = new THREE.AnimationMixer(scene);
+    mixer.clipAction(clip!).play();
+    mixer.setTime(0.999);
+    scene.updateMatrixWorld(true);
+    const xs: number[] = [];
+    for (const m of scene.children.filter((c): c is THREE.SkinnedMesh => (c as THREE.SkinnedMesh).isSkinnedMesh)) {
+      m.skeleton.update();
+      const idx = m.geometry.getAttribute('skinIndex');
+      const v = new THREE.Vector3();
+      for (let i = 0; i < idx.count; i++) if (idx.getX(i) === 5) xs.push(m.getVertexPosition(i, v).x);
+    }
+    const shift = -(p0[0][0] + p0[1][0] + p0[2][0]) / 3;
+    expect(Math.min(...xs) - shift).toBeCloseTo(2.04, 1);
+    expect(Math.max(...xs) - shift).toBeCloseTo(3, 1);
+  });
+});

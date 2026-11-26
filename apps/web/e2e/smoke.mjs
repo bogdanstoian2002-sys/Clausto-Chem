@@ -331,6 +331,36 @@ await page.waitForTimeout(500);
 const hh = await page.evaluate(() => { const p = window.clausto.getState().mol.atoms.map((a) => a.position); return Math.hypot(p[1][0] - p[2][0], p[1][1] - p[2][1], p[1][2] - p[2][2]); });
 await page.click('#anim-play');
 check('a molecule turning between keyframes keeps its shape', Math.abs(hh - 1.52) < 0.01, `H-H ${hh.toFixed(3)} Å mid-turn (1.52 at rest)`);
+// A reaction: bonds break and form between keyframes (SN2, Cl- + CH3Br -> ClCH3 + Br-)
+await page.evaluate(() => {
+  const st = window.clausto.getState();
+  st.play(null);
+  const H = (x) => [[x, 1.03, 0], [x, -0.51, 0.89], [x, -0.51, -0.89]];
+  const atoms = (hx, br, cl) => [[0, 0, 0], ...H(hx), [br, 0, 0], [cl, 0, 0]];
+  const els = ['C', 'H', 'H', 'H', 'Br', 'Cl'];
+  const ch = [1, 2, 3].map((b) => ({ a: 0, b, order: 1 }));
+  st.load({ ...st.mol, title: 'SN2', atoms: atoms(-0.36, 1.94, -3.2).map((position, i) => ({ element: els[i], position })), bonds: [...ch, { a: 0, b: 4, order: 1 }], groups: [] }, 'sn2.gjf');
+  st.addKeyframe(0);
+  const m = window.clausto.getState().mol;
+  window.clausto.getState().commit({ ...m, atoms: atoms(0.36, 3.4, -1.79).map((position, i) => ({ element: els[i], position })), bonds: [...ch, { a: 0, b: 5, order: 1 }] });
+  window.clausto.getState().addKeyframe(2);
+});
+await page.click('#anim-play');
+await page.waitForTimeout(1000);
+const fading = await page.evaluate(() => window.clausto.getState().mol.bonds.filter((b) => b.fade !== undefined).map((b) => `${b.a}-${b.b}`).sort().join());
+await page.click('#anim-play');
+check('a breaking bond fades out while the new one fades in', fading === '0-4,0-5', fading);
+[dl] = await Promise.all([page.waitForEvent('download'), page.click('#export-glb')]);
+const sn2 = readFileSync(await dl.path());
+gl = readGlb(sn2);
+const bondNodes = gl.nodes.filter((n) => /^bond_/.test(n.name ?? '')).map((n) => n.name).sort().join();
+const scaleCh = gl.animations[0].channels.filter((c) => c.target.path === 'scale').length;
+check('reaction .glb: forming/breaking bonds get scaled bones', bondNodes === 'bond_1_5,bond_1_6' && scaleCh === 2, `${bondNodes} · ${scaleCh} scale channels`);
+if (outDir) {
+  (await import('node:fs')).writeFileSync(join(outDir, 'sn2-reaction.glb'), sn2);
+  const [g] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click('#export-gif')]);
+  await g.saveAs(join(outDir, 'sn2-reaction.gif'));
+}
 await page.evaluate(() => document.activeElement?.blur());
 const kBefore = await page.evaluate(() => window.clausto.getState().keyframes.length);
 await page.keyboard.press('i');
@@ -338,7 +368,7 @@ check('I inserts a keyframe', (await page.evaluate(() => window.clausto.getState
 await page.selectOption('#anim-source', 'still');
 [dl] = await Promise.all([page.waitForEvent('download'), page.click('#export-obj')]);
 const objText = readFileSync(await dl.path(), 'utf8');
-check('still model saves as .obj', dl.suggestedFilename() === 'turn.obj' && (objText.match(/^o /gm) ?? []).length === 2);
+check('still model saves as .obj (one object per element)', dl.suggestedFilename() === 'sn2.obj' && (objText.match(/^o /gm) ?? []).length === 4, `${dl.suggestedFilename()} ${(objText.match(/^o /gm) ?? []).length}`);
 
 // Folder workspace: several outputs at once, status and relative energies, click to open
 const variant = (dE) => Buffer.from(logText.toString().replace(/-76\.4089533889/g, (-76.4089533889 + dE).toFixed(10)));
