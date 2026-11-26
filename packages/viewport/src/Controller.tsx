@@ -275,11 +275,19 @@ export function Controller() {
           e.preventDefault();
           return st.selectAll();
         }
+        if (k === 'g') {
+          e.preventDefault();
+          return st.groupSelected();
+        }
         return;
       }
       if (e.altKey && k === 'a') {
         e.preventDefault();
         return st.clearSelection();
+      }
+      if (k === 'tab') {
+        e.preventDefault();
+        return st.toggleEditMode();
       }
       switch (k) {
         case 'g':
@@ -300,8 +308,10 @@ export function Controller() {
           st.setBoxSelecting(false);
           return st.setTool('select');
         case 'home':
-        case 'f':
+        case '.':
           return st.requestFrame();
+        case 'f':
+          return st.cycleSelectedBond();
         case '1':
           return st.setStyle('ballstick');
         case '2':
@@ -357,6 +367,11 @@ export function Controller() {
       if (d.button !== 0 || Math.hypot(p[0] - d.x, p[1] - d.y) > 4) return; // a drag, not a click
       const hit = pickTargets.atoms ? rayAt(p).intersectObject(pickTargets.atoms, false)[0] : undefined;
       const idx = hit?.instanceId;
+      if (st.tool === 'bond') {
+        if (idx !== undefined) st.bondClick(idx);
+        else st.clearSelection();
+        return;
+      }
       if (st.tool === 'add') {
         if (idx !== undefined) st.addAtomNear(idx);
         else {

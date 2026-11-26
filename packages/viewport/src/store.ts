@@ -8,10 +8,21 @@ import {
   addAtom,
   suggestBondedPosition,
   type Vec3,
+  type BondOrder,
+  addDummyAtCenter,
+  setBond,
+  cycleBond,
+  bondOrderName,
+  createGroup,
+  removeGroup,
+  renameGroup,
+  expandToGroups,
 } from '@clausto/core';
 
 export type RenderStyle = 'ballstick' | 'spacefill';
-export type Tool = 'select' | 'add';
+export type Tool = 'select' | 'add' | 'bond';
+/** Object mode picks whole groups; Edit mode picks single atoms (Tab toggles, like Blender). */
+export type EditMode = 'object' | 'edit';
 
 export interface TransformStatus {
   mode: 'grab' | 'rotate' | 'scale';
@@ -24,6 +35,7 @@ export interface EditorState {
   selection: number[];
   style: RenderStyle;
   tool: Tool;
+  editMode: EditMode;
   addElement: string;
   boxSelecting: boolean;
   transform: TransformStatus | null;
@@ -55,6 +67,17 @@ export interface EditorState {
   setJob: (job: Partial<GaussianJob>) => void;
   setStyle: (s: RenderStyle) => void;
   setTool: (t: Tool) => void;
+  toggleEditMode: () => void;
+  addDummy: (kind: 'centroid' | 'mass') => void;
+  /** Bond the two selected atoms with this order (null removes the bond). */
+  bondSelected: (order: BondOrder | null) => void;
+  cycleSelectedBond: () => void;
+  /** Bond tool: first click picks an atom, second click cycles the bond between them. */
+  bondClick: (i: number) => void;
+  groupSelected: (name?: string) => void;
+  ungroup: (groupIndex: number) => void;
+  renameGroupAt: (groupIndex: number, name: string) => void;
+  selectGroup: (groupIndex: number, additive?: boolean) => void;
   setAddElement: (e: string) => void;
   setBoxSelecting: (b: boolean) => void;
   setTransform: (t: TransformStatus | null) => void;
@@ -74,6 +97,7 @@ export const useEditor = create<EditorState>((set, get) => {
     selection: [],
     style: 'ballstick',
     tool: 'select',
+    editMode: 'object',
     addElement: 'C',
     boxSelecting: false,
     transform: null,
@@ -100,11 +124,15 @@ export const useEditor = create<EditorState>((set, get) => {
       sync(mol, { selection: validSelection(get().selection, mol) });
     },
     select: (i, additive) => {
-      const sel = get().selection;
-      if (!additive) return set({ selection: [i] });
-      set({ selection: sel.includes(i) ? sel.filter((j) => j !== i) : [...sel, i] });
+      const { selection: sel, editMode, mol } = get();
+      const picked = editMode === 'object' ? expandToGroups(mol, [i]) : [i];
+      if (!additive) return set({ selection: picked });
+      if (sel.includes(i)) return set({ selection: sel.filter((j) => !picked.includes(j)) });
+      set({ selection: [...sel, ...picked.filter((j) => !sel.includes(j))] });
     },
     setSelection: (indices, additive) => {
+      const { editMode, mol } = get();
+      if (editMode === 'object') indices = expandToGroups(mol, indices);
       const base = additive ? get().selection : [];
       set({ selection: [...base, ...indices.filter((i) => !base.includes(i))] });
     },
@@ -132,6 +160,50 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     setStyle: (style) => set({ style }),
     setTool: (tool) => set({ tool }),
+    toggleEditMode: () => {
+      const editMode = get().editMode === 'object' ? 'edit' : 'object';
+      set({ editMode, message: editMode === 'edit' ? 'Edit mode: click picks single atoms, even inside groups' : 'Object mode: click picks whole groups' });
+    },
+    addDummy: (kind) => {
+      const { mol, selection } = get();
+      if (!selection.length) return set({ message: 'Select the atoms to centre the dummy atom on' });
+      const next = addDummyAtCenter(mol, selection, kind);
+      sync(history.push(next), { selection: [next.atoms.length - 1], message: `Dummy atom X added at the ${kind === 'mass' ? 'centre of mass' : 'centroid'} of ${selection.length} atoms` });
+    },
+    bondSelected: (order) => {
+      const { mol, selection } = get();
+      if (selection.length !== 2) return set({ message: 'Select exactly 2 atoms to set a bond' });
+      sync(history.push(setBond(mol, selection[0], selection[1], order)), { message: `Bond set to ${bondOrderName(order)}` });
+    },
+    cycleSelectedBond: () => {
+      const { mol, selection } = get();
+      if (selection.length !== 2) return set({ message: 'Select exactly 2 atoms, then press F to cycle the bond' });
+      const r = cycleBond(mol, selection[0], selection[1]);
+      sync(history.push(r.mol), { message: `Bond: ${bondOrderName(r.order)} (F again to cycle)` });
+    },
+    bondClick: (i) => {
+      const { mol, selection } = get();
+      if (selection.length !== 1 || selection[0] === i) return set({ selection: [i], message: 'Bond tool: now click the second atom' });
+      const r = cycleBond(mol, selection[0], i);
+      sync(history.push(r.mol), { selection: [selection[0], i], message: `Bond: ${bondOrderName(r.order)}. Press F to change the type, or click a new atom to start another bond` });
+    },
+    groupSelected: (name) => {
+      const { mol, selection } = get();
+      if (!selection.length) return set({ message: 'Select atoms to group first' });
+      const next = createGroup(mol, selection, name);
+      sync(history.push(next), { message: `Grouped ${selection.length} atoms as ${next.groups[next.groups.length - 1].name}` });
+    },
+    ungroup: (g) => sync(history.push(removeGroup(get().mol, g)), { message: 'Group removed (atoms kept)' }),
+    renameGroupAt: (g, name) => {
+      const mol = get().mol;
+      if (mol.groups[g]?.name === name.trim() || !name.trim()) return;
+      sync(history.push(renameGroup(mol, g, name)));
+    },
+    selectGroup: (g, additive) => {
+      const atoms = get().mol.groups[g]?.atoms ?? [];
+      const base = additive ? get().selection : [];
+      set({ selection: [...base, ...atoms.filter((i) => !base.includes(i))] });
+    },
     setAddElement: (addElement) => set({ addElement, tool: 'add' }),
     setBoxSelecting: (boxSelecting) => set({ boxSelecting }),
     setTransform: (transform) => set({ transform }),
