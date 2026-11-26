@@ -57,6 +57,12 @@ export interface GaussianLog {
   errors: string[];
 }
 
+function sameGeometry(a: Atom[], b: Atom[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) for (let k = 0; k < 3; k++) if (Math.abs(a[i].position[k] - b[i].position[k]) > 1e-5) return false;
+  return true;
+}
+
 const num = (s: string) => Number.parseFloat(s.replace(/D/i, 'E'));
 
 /** Parse a Gaussian output (.log / .out) file. Tolerant: it reads what is there and skips the rest. */
@@ -118,12 +124,18 @@ export function parseGaussianLog(text: string): GaussianLog {
         atoms.push({ element: el, position: [num(p[p.length - 3]), num(p[p.length - 2]), num(p[p.length - 1])] });
       }
       i = k;
+      // After "Optimization completed" Gaussian reprints the final geometry: don't count it as a new step
+      const repeatsDone = (at: number) => {
+        const f = log.frames[at];
+        return !!f && f.job === job && f.energy !== undefined && sameGeometry(f.atoms, atoms);
+      };
       // Gaussian prints Input then Standard orientation for the same step: keep one frame per step
       if (kind === 'standard' && lastOrientation === 'input' && log.frames.length && log.frames[log.frames.length - 1].energy === undefined) {
-        log.frames[log.frames.length - 1] = { atoms, job };
+        if (repeatsDone(log.frames.length - 2)) log.frames.pop();
+        else log.frames[log.frames.length - 1] = { atoms, job };
       } else if (kind === 'input' && sawStandard && lastOrientation === 'standard') {
         // NoSymm-free run already uses standard orientation; ignore later input reprints
-      } else {
+      } else if (!repeatsDone(log.frames.length - 1)) {
         log.frames.push({ atoms, job });
       }
       lastOrientation = kind;
