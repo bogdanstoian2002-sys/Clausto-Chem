@@ -5,17 +5,14 @@ import { parseByName, parseXyz, writeByFormat, parseGaussianLog } from '@clausto
 import { Results } from './Results';
 import { Outliner } from './Outliner';
 import { SearchPalette } from './SearchPalette';
+import { Animator } from './Animator';
+import { saveFile } from './save';
 import { SAMPLES } from './samples';
 
 const QUICK_ELEMENTS = ['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', 'X'];
 
 function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  void saveFile(name, text).then((note) => useEditor.getState().say(note));
 }
 
 const baseName = (f: string) => f.replace(/\.[^.]+$/, '') || 'molecule';
@@ -242,6 +239,7 @@ const SHORTCUTS: [string, string][] = [
   ['Left drag / right drag / wheel', 'Orbit / pan / zoom'],
   ['Click, Shift+click', 'Select, add to selection'],
   ['Ctrl+F', 'Search everything: commands, fragments, elements, atoms, groups'],
+  ['I', 'Insert an animation keyframe of the current pose'],
   ['A, Alt+A', 'Select all (toggle), deselect all'],
   ['B then drag', 'Box select'],
   ['G / R / S', 'Move / rotate / scale the selection'],
@@ -298,6 +296,7 @@ export function App() {
         download(`${baseName(s.fileName)}.gjf`, writeByFormat(s.mol, 'gjf'));
       }
       if (!typing && e.key === '?') setHelp((h) => !h);
+      if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'i' && !useEditor.getState().transform) useEditor.getState().addKeyframe();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -353,6 +352,7 @@ export function App() {
         <Measurements />
         <FragmentLibrary />
         <Outliner />
+        <Animator />
         <JobPanel />
       </aside>
       <footer className="status">

@@ -1,0 +1,55 @@
+import { element, isDummySymbol, type Molecule, type Vec3, perpendicular, normalize, sub, cross, neighbors } from '@clausto/core';
+import type { RenderStyle } from './store';
+
+export function atomRadius(symbol: string, style: RenderStyle): number {
+  if (isDummySymbol(symbol)) return style === 'spacefill' ? 0.35 : 0.18;
+  const vdw = element(symbol)?.vdwRadius ?? 1.7;
+  return style === 'spacefill' ? vdw : vdw * 0.24;
+}
+
+export function atomColor(symbol: string): string {
+  return element(symbol)?.color ?? '#ff1493';
+}
+
+export interface Segment {
+  from: Vec3;
+  to: Vec3;
+  radius: number;
+  color: string;
+  /** Atoms each end follows when animated: an atom end follows that atom, a midpoint follows both. */
+  ends: [number[], number[]];
+}
+
+/** Split each bond into two half-cylinders coloured by atom, with parallel tubes for double/triple bonds. */
+export function bondSegments(mol: Molecule): Segment[] {
+  const out: Segment[] = [];
+  for (const b of mol.bonds) {
+    const A = mol.atoms[b.a];
+    const B = mol.atoms[b.b];
+    if (!A || !B) continue;
+    const dir = sub(B.position, A.position);
+    const count = b.order === 3 ? 3 : b.order === 1 || b.order === 'dative' ? 1 : 2;
+    // offset direction: in the plane of a neighbouring atom when there is one, so double bonds lie in the ring plane
+    let off = perpendicular(dir);
+    const nb = neighbors(mol, b.a).find((j) => j !== b.b) ?? neighbors(mol, b.b).find((j) => j !== b.a);
+    if (nb !== undefined) {
+      const n = cross(dir, sub(mol.atoms[nb].position, A.position));
+      if (Math.hypot(...n) > 1e-6) off = normalize(cross(n, dir));
+    }
+    const radius = b.order === 'dative' ? 0.045 : count === 1 ? 0.11 : 0.065;
+    const spread = count === 3 ? 0.17 : 0.11;
+    const offsets = count === 1 ? [0] : count === 2 ? [-spread, spread] : [-spread, 0, spread];
+    offsets.forEach((o, k) => {
+      const shift: Vec3 = [off[0] * o, off[1] * o, off[2] * o];
+      const p: Vec3 = [A.position[0] + shift[0], A.position[1] + shift[1], A.position[2] + shift[2]];
+      const q: Vec3 = [B.position[0] + shift[0], B.position[1] + shift[1], B.position[2] + shift[2]];
+      const mid: Vec3 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
+      // aromatic: second tube thinner
+      const r = b.order === 1.5 && k === 1 ? radius * 0.6 : radius;
+      out.push({ from: p, to: mid, radius: r, color: atomColor(A.element), ends: [[b.a], [b.a, b.b]] });
+      out.push({ from: mid, to: q, radius: r, color: atomColor(B.element), ends: [[b.a, b.b], [b.b]] });
+    });
+  }
+  return out;
+}
+

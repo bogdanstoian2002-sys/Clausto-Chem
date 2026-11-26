@@ -9,6 +9,8 @@ import {
   addAtom,
   suggestBondedPosition,
   type Vec3,
+  type Keyframe,
+  type AtomAnimation,
   type BondOrder,
   addDummyAtCenter,
   setBond,
@@ -104,6 +106,19 @@ export interface EditorState {
   /** Display-only names for groups and molecules, kept in this browser only (never written to files). */
   aliases: Record<string, string>;
   setAlias: (key: string, alias: string | null) => void;
+  /** Keyframes for the animator (whole-molecule positions at given times). */
+  keyframes: Keyframe[];
+  /** True while a video or GIF is being captured (hides the axis gizmo). */
+  recording: boolean;
+  /** Animation currently previewing in the viewport, or null. */
+  playing: AtomAnimation | null;
+  addKeyframe: (time?: number) => void;
+  removeKeyframe: (i: number) => void;
+  setKeyframeTime: (i: number, time: number) => void;
+  clearKeyframes: () => void;
+  /** Jump the molecule to keyframe i (as an undoable edit), to adjust it. */
+  goToKeyframe: (i: number) => void;
+  play: (anim: AtomAnimation | null) => void;
   setFrame: (i: number) => void;
   setMode: (i: number | null) => void;
   setModeAmplitude: (a: number) => void;
@@ -148,7 +163,7 @@ function loadChemistry(): Promise<ChemEngine> {
 
 export const useEditor = create<EditorState>((set, get) => {
   const sync = (mol: Molecule, extra: Partial<EditorState> = {}) =>
-    set({ mol, canUndo: history.canUndo, canRedo: history.canRedo, ...extra });
+    set({ mol, canUndo: history.canUndo, canRedo: history.canRedo, playing: null, ...extra });
   const validSelection = (sel: number[], mol: Molecule) => sel.filter((i) => i < mol.atoms.length);
 
   return {
@@ -162,6 +177,34 @@ export const useEditor = create<EditorState>((set, get) => {
     mode: null,
     modeAmplitude: 0.6,
     aliases: readAliases(),
+    keyframes: [],
+    playing: null,
+    recording: false,
+    addKeyframe: (time) => {
+      const { keyframes } = get();
+      const mol = history.present;
+      const t = time ?? (keyframes.length ? Math.max(...keyframes.map((k) => k.time)) + 1 : 0);
+      const next = [...keyframes.filter((k) => Math.abs(k.time - t) > 1e-9), { time: t, positions: mol.atoms.map((a) => [...a.position] as Vec3) }].sort((a, b) => a.time - b.time);
+      set({ keyframes: next, message: `Keyframe at ${t} s (${next.length} in total). Move atoms, then add the next one.` });
+    },
+    removeKeyframe: (i) => set({ keyframes: get().keyframes.filter((_, k) => k !== i) }),
+    setKeyframeTime: (i, time) => {
+      if (!Number.isFinite(time) || time < 0) return;
+      set({ keyframes: get().keyframes.map((k, j) => (j === i ? { ...k, time } : k)).sort((a, b) => a.time - b.time) });
+    },
+    clearKeyframes: () => set({ keyframes: [], message: 'Keyframes cleared' }),
+    goToKeyframe: (i) => {
+      const k = get().keyframes[i];
+      const mol = history.present;
+      if (!k) return;
+      if (k.positions.length !== mol.atoms.length) return get().say('This keyframe has a different number of atoms than the molecule now');
+      get().play(null);
+      sync(history.push({ ...mol, atoms: mol.atoms.map((a, j) => ({ ...a, position: [...k.positions[j]] as Vec3 })) }), { message: `Moved to keyframe at ${k.time} s` });
+    },
+    play: (anim) => {
+      if (anim) set({ mode: null, playing: anim, mol: history.present });
+      else set({ playing: null, mol: history.present });
+    },
     setAlias: (key, alias) => {
       const aliases = { ...get().aliases };
       if (alias && alias.trim()) aliases[key] = alias.trim();
@@ -189,7 +232,7 @@ export const useEditor = create<EditorState>((set, get) => {
     revert: () => set({ mol: history.present }),
     load: (mol, fileName) => {
       history = new History(mol);
-      sync(mol, { log: null, mode: null, selection: [], fileName, frameRequest: get().frameRequest + 1, message: `Opened ${fileName}: ${mol.atoms.length} atoms` });
+      sync(mol, { log: null, mode: null, keyframes: [], playing: null, selection: [], fileName, frameRequest: get().frameRequest + 1, message: `Opened ${fileName}: ${mol.atoms.length} atoms` });
     },
     loadLog: (log, fileName) => {
       const frame = log.frames.length - 1;
@@ -201,6 +244,8 @@ export const useEditor = create<EditorState>((set, get) => {
         log,
         frame,
         mode: null,
+        keyframes: [],
+        playing: null,
         selection: [],
         fileName,
         frameRequest: get().frameRequest + 1,
@@ -220,7 +265,7 @@ export const useEditor = create<EditorState>((set, get) => {
       const { log, frame } = get();
       if (mode !== null && log && frame !== log.frames.length - 1) get().setFrame(log.frames.length - 1);
       if (mode === null) set({ mol: history.present });
-      set({ mode });
+      set({ mode, playing: null });
     },
     setModeAmplitude: (modeAmplitude) => set({ modeAmplitude }),
     undo: () => {
