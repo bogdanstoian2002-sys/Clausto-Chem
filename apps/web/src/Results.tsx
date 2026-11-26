@@ -46,6 +46,7 @@ export function Results() {
   const amp = useEditor((s) => s.modeAmplitude);
   const { setFrame, setMode, setModeAmplitude } = useEditor.getState();
   if (!log) return null;
+  const tsEnergy = log.irc?.find((p) => p.coordinate === 0)?.energy;
   const f = log.frames[frame];
   const last = log.frames.map((x) => x.energy).filter((e) => e !== undefined).at(-1);
   const fo = frontierOrbitals(log);
@@ -81,8 +82,17 @@ export function Results() {
       {log.frames.length > 1 && (
         <div className="steps">
           <label htmlFor="step-slider" className="small">
-            Step {frame + 1} of {log.frames.length}
-            {f?.energy !== undefined && last !== undefined && <> · ΔE {((f.energy - last) * HARTREE_TO_KCAL).toFixed(2)} kcal/mol</>}
+            {log.irc ? (
+              <>
+                IRC point {frame + 1} of {log.frames.length} · reaction coordinate {log.irc[frame]?.coordinate.toFixed(2)}
+                {f?.energy !== undefined && tsEnergy !== undefined && <> · {((f.energy - tsEnergy) * HARTREE_TO_KCAL).toFixed(2)} kcal/mol vs TS</>}
+              </>
+            ) : (
+              <>
+                Step {frame + 1} of {log.frames.length}
+                {f?.energy !== undefined && last !== undefined && <> · ΔE {((f.energy - last) * HARTREE_TO_KCAL).toFixed(2)} kcal/mol</>}
+              </>
+            )}
             {f?.optimized && <span className="tag">optimised</span>}
           </label>
           <div className="row-inline">

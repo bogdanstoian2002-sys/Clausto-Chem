@@ -19,6 +19,15 @@ HARTREE_TO_EV = 27.211386245988
 
 
 @dataclass
+class IrcPoint:
+    """One point on an IRC reaction path."""
+
+    atoms: list[Atom]
+    coordinate: float  # sqrt(amu)*bohr: negative on the reverse path, 0 at the TS
+    energy: float | None = None  # Hartree
+
+
+@dataclass
 class Convergence:
     value: float
     threshold: float
@@ -79,6 +88,8 @@ class GaussianLog:
     thermo: Thermo = field(default_factory=Thermo)
     terminations: list[bool] = field(default_factory=list)  # one per job step
     errors: list[str] = field(default_factory=list)
+    # IRC job: the path in order (reverse end -> TS -> forward end); frames then hold these same geometries
+    irc: list[IrcPoint] | None = None
 
     # ---- convenient summaries ----
     @property
@@ -218,6 +229,11 @@ def parse_log(text: str, path: Path | None = None) -> GaussianLog:
     job = 1
     saw_standard = False
     last_orientation: str | None = None
+    irc_raw: list[dict] = []
+    irc_job = 0
+    irc_first = -1
+    chk_energy: float | None = None
+    irc_summary: list[tuple[float, float]] = []
     i = 0
     n = len(lines)
     while i < n:
@@ -237,6 +253,56 @@ def parse_log(text: str, path: Path | None = None) -> GaussianLog:
         if m:
             log.charge, log.multiplicity = int(m.group(1)), int(m.group(2))
             i += 1
+            continue
+
+        m = re.match(r"^ Point Number:\s+(\d+)\s+Path Number:\s+(\d+)", line)
+        if m:
+            if not irc_job:
+                irc_job = job
+                irc_first = next((k for k, f in enumerate(log.frames) if f.job == job), -1)
+            last = log.frames[-1] if log.frames and log.frames[-1].job == job else None
+            pt = {"path": int(m.group(2)), "point": int(m.group(1)), "coordinate": 0.0, "energy": last.energy if last else None, "atoms": last.atoms if last else None}
+            k = i + 1
+            if k < n and "CURRENT STRUCTURE" in lines[k]:
+                dashes = 0
+                while k < n and dashes < 2:
+                    if _DASHES.match(lines[k]):
+                        dashes += 1
+                    k += 1
+                atoms = []
+                while k < n and not _DASHES.match(lines[k]):
+                    p = lines[k].split()
+                    z = int(p[1])
+                    atoms.append(Atom(symbol(z) if z > 0 else "X", (_num(p[-3]), _num(p[-2]), _num(p[-1]))))
+                    k += 1
+                if atoms:
+                    pt["atoms"] = atoms
+            for q in range(k, min(n, k + 6)):
+                rc = re.search(r"NET REACTION COORDINATE UP TO THIS POINT =\s+(\S+)", lines[q])
+                if rc:
+                    pt["coordinate"] = _num(rc.group(1))
+                    break
+            irc_raw.append(pt)
+            i += 1
+            continue
+        m = re.match(r"^\s+Energy From Chk =\s+(\S+)", line)
+        if m:
+            chk_energy = _num(m.group(1))
+            i += 1
+            continue
+        if re.match(r"^\s+Summary of reaction path following", line):
+            irc_summary = []
+            k = i + 1
+            while k < n and k < i + 4 and not re.search(r"Energy\s+RxCoord", lines[k]):
+                k += 1
+            k += 1
+            while k < n:
+                p = lines[k].split()
+                if len(p) < 3 or not p[0].isdigit():
+                    break
+                irc_summary.append((_num(p[1]), _num(p[2])))
+                k += 1
+            i = k
             continue
 
         m = re.match(r"^\s+(Input|Standard|Z-Matrix) orientation:", line)
@@ -388,6 +454,9 @@ def parse_log(text: str, path: Path | None = None) -> GaussianLog:
             job += 1
         i += 1
 
+    if irc_raw:
+        _build_irc(log, irc_raw, irc_job, irc_first, chk_energy, irc_summary)
+
     # title: text between the first pair of dashed lines after the link summary ("1/18=...")
     for k, ln in enumerate(lines):
         if re.match(r"^ 1/\d", ln):
@@ -397,6 +466,35 @@ def parse_log(text: str, path: Path | None = None) -> GaussianLog:
                     break
             break
     return log
+
+
+def _build_irc(log: GaussianLog, raw: list[dict], job: int, first: int, chk_energy: float | None, summary: list[tuple[float, float]]) -> None:
+    """Put an IRC's points in path order (reverse end, TS, forward end) and make them the log's frames."""
+    ts = log.frames[first] if first >= 0 else next((f for f in log.frames if f.job == job), None)
+    points: list[IrcPoint] = []
+    if ts:
+        points.append(IrcPoint(ts.atoms, 0.0, ts.energy if ts.energy is not None else chk_energy))
+    for r in raw:
+        if r["point"] == 0 or not r["atoms"]:
+            continue
+        c = abs(r["coordinate"])
+        points.append(IrcPoint(r["atoms"], -c if r["path"] == 2 else c, r["energy"]))
+    points.sort(key=lambda p: p.coordinate)
+    if len(points) < 2:
+        return
+    ts_e = next((p.energy for p in points if p.coordinate == 0), None)
+    rows = sorted(summary, key=lambda r: r[1])
+    if len(rows) == len(points) and all(abs(r[1] - p.coordinate) < 1e-3 for r, p in zip(rows, points)):
+        for (e, _), p in zip(rows, points):
+            if p.energy is not None:
+                continue  # the SCF energy is more precise than the 5-decimal table
+            if abs(e) > 1:
+                p.energy = e
+            elif ts_e is not None:
+                p.energy = ts_e + e
+    log.irc = points
+    method = next((f.method for f in log.frames if f.job == job and f.method), None)
+    log.frames = [f for f in log.frames if f.job < job] + [Frame(p.atoms, energy=p.energy, method=method, job=job) for p in points] + [f for f in log.frames if f.job > job]
 
 
 def read_log(path: str | Path) -> GaussianLog:

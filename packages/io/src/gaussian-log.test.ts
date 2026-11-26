@@ -119,3 +119,76 @@ describe('Gaussian log parser', () => {
     expect(frontierOrbitals(both).homo).toBe(-0.3);
   });
 });
+
+/** A small hand-made IRC output in the Gaussian 16 layout: TS, two reverse and two forward points. */
+function fakeIrc(): string {
+  const orient = (x: number) => [
+    '                          Input orientation:',
+    ' ---------------------------------------------------------------------',
+    ' Center     Atomic      Atomic             Coordinates (Angstroms)',
+    ' Number     Number       Type             X           Y           Z',
+    ' ---------------------------------------------------------------------',
+    `      1          1           0        0.000000    0.000000    0.000000`,
+    `      2          1           0        ${x.toFixed(6)}    0.000000    0.000000`,
+    ' ---------------------------------------------------------------------',
+  ];
+  const scf = (e: number) => ` SCF Done:  E(RHF) =  ${e.toFixed(9)}     A.U. after    5 cycles`;
+  const point = (n: number, path: number, x: number, rc: number) => [
+    ` Point Number:   ${n}          Path Number:   ${path}`,
+    '                    CURRENT STRUCTURE',
+    '                Cartesian Coordinates (Ang):',
+    ' ---------------------------------------------------------------------',
+    ' Center     Atomic                     Coordinates (Angstroms)',
+    ' Number     Number                        X           Y           Z',
+    ' ---------------------------------------------------------------------',
+    '      1          1                    0.000000    0.000000    0.000000',
+    `      2          1                    ${x.toFixed(6)}    0.000000    0.000000`,
+    ' ---------------------------------------------------------------------',
+    `   CHANGE IN THE REACTION COORDINATE =    0.10000`,
+    `   NET REACTION COORDINATE UP TO THIS POINT =    ${rc.toFixed(5)}`,
+  ];
+  return [
+    ' ----------------------------',
+    ' #p IRC=(calcfc,maxpoints=2) hf/sto-3g',
+    ' ----------------------------',
+    ' Charge =  0 Multiplicity = 1',
+    ...orient(1.0),
+    scf(-1.0),
+    ' Point Number:   0          Path Number:   1',
+    ...orient(0.9),
+    scf(-1.01),
+    ...point(1, 1, 0.9, 0.1),
+    ...orient(0.8),
+    scf(-1.03),
+    ...point(2, 1, 0.8, 0.2),
+    ...orient(1.1),
+    scf(-1.02),
+    ...point(1, 2, 1.1, 0.1),
+    ...orient(1.2),
+    ...point(2, 2, 1.2, 0.2),
+    '    Summary of reaction path following',
+    ' --------------------------------------------------------------------------',
+    '                        Energy    RxCoord',
+    '   1                   -0.05000  -0.20000',
+    '   2                   -0.02000  -0.10000',
+    '   3                    0.00000   0.00000',
+    '   4                   -0.01000   0.10000',
+    '   5                   -0.03000   0.20000',
+    ' --------------------------------------------------------------------------',
+    ' Normal termination of Gaussian 16',
+  ].join('\n');
+}
+
+describe('IRC', () => {
+  it('orders the path reverse end → TS → forward end and makes it the frames', () => {
+    const log = parseGaussianLog(fakeIrc());
+    expect(log.irc?.map((p) => p.coordinate)).toEqual([-0.2, -0.1, 0, 0.1, 0.2]);
+    expect(log.frames.map((f) => f.atoms[1].position[0])).toEqual([1.2, 1.1, 1.0, 0.9, 0.8]);
+    // SCF energies where printed; the last reverse point has none, so it comes from the summary (TS + relative)
+    expect(log.irc?.map((p) => p.energy)).toEqual([-1.05, -1.02, -1.0, -1.01, -1.03]);
+    expect(log.frames[2].method).toBe('RHF');
+  });
+  it('leaves ordinary optimisations alone', () => {
+    expect(parseGaussianLog(text).irc).toBeUndefined();
+  });
+});
