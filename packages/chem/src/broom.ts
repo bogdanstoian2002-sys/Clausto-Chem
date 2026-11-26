@@ -1,6 +1,7 @@
 import type * as OCLNamespace from 'openchemlib';
 import { type Molecule, type Vec3, assignBondOrders, element, isDummySymbol, neighbors } from '@clausto/core';
 import { liteClean } from './liteff';
+import { uffClean } from './uff';
 
 type OCLModule = typeof OCLNamespace;
 
@@ -27,7 +28,8 @@ const ORGANIC = new Set(['H', 'B', 'C', 'N', 'O', 'F', 'Si', 'P', 'S', 'Cl', 'Br
  * The "broom": a fast MMFF94 force-field clean-up of a hand-built structure, using OpenChemLib.
  *
  * Plain organic structures use MMFF94s. With frozen atoms or metals (which OpenChemLib's MMFF cannot handle)
- * the broom switches to a small built-in clean-up force field (see liteff.ts). Dummy atoms never move.
+ * the broom switches to UFF (see uff.ts), and to a small built-in clean-up force field (liteff.ts) only for
+ * elements UFF has no type for. Dummy atoms never move.
  */
 export function broom(OCL: OCLModule, input: Molecule, opts: BroomOptions = {}): BroomResult {
   const mol = assignBondOrders(input, { keepAromatic: false }); // MMFF wants a Kekulé structure
@@ -36,17 +38,21 @@ export function broom(OCL: OCLModule, input: Molecule, opts: BroomOptions = {}):
   const held = new Set<number>([...(opts.frozen ?? []), ...input.atoms.flatMap((a, i) => (a.frozen ? [i] : []))]);
   mol.atoms.forEach((a, i) => isDummySymbol(a.element) && held.add(i));
   const frozenCount = [...held].filter((i) => !isDummySymbol(mol.atoms[i].element)).length;
-  // Frozen atoms or metals: MMFF in OpenChemLib can do neither, so use the clean-up force field instead.
+  // Frozen atoms or metals: MMFF in OpenChemLib can do neither, so use UFF instead.
   if (frozenCount > 0 || isMetal.some(Boolean)) {
-    const r = liteClean(mol, held);
     const guessedLite = assignBondOrders(input);
     const why = isMetal.some(Boolean) ? 'metal atoms' : 'frozen atoms';
+    const frozenNote = frozenCount ? `, ${frozenCount} atom(s) frozen` : '';
+    const u = uffClean({ ...input, bonds: guessedLite.bonds }, held);
+    const r = u ?? liteClean(mol, held);
     return {
       mol: { ...input, bonds: guessedLite.bonds, atoms: input.atoms.map((a, i) => ({ ...a, position: r.positions[i] })) },
       energyBefore: r.energyBefore,
       energyAfter: r.energyAfter,
       held: [...held],
-      message: `Cleaned with the quick clean-up force field (used for ${why})${frozenCount ? `, ${frozenCount} atom(s) frozen` : ''}. Strain ${r.energyBefore.toFixed(1)} → ${r.energyAfter.toFixed(1)}`,
+      message: u
+        ? `Cleaned with UFF (used for ${why})${frozenNote}: ${r.energyBefore.toFixed(1)} → ${r.energyAfter.toFixed(1)} kcal/mol`
+        : `Cleaned with the quick clean-up force field (no UFF type for some atoms)${frozenNote}. Strain ${r.energyBefore.toFixed(1)} → ${r.energyAfter.toFixed(1)}`,
     };
   }
   void neighbors;
