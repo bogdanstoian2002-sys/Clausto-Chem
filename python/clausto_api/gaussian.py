@@ -234,6 +234,7 @@ def parse_log(text: str, path: Path | None = None) -> GaussianLog:
     irc_first = -1
     chk_energy: float | None = None
     irc_summary: list[tuple[float, float]] = []
+    hp_modes: list[tuple[float, dict[int, list[float]]]] = []  # freq=HPModes: (frequency, atom -> [x, y, z])
     i = 0
     n = len(lines)
     while i < n:
@@ -408,6 +409,25 @@ def parse_log(text: str, path: Path | None = None) -> GaussianLog:
             i += 1
             continue
 
+        if re.match(r"^\s+Frequencies ---", line):
+            freqs = [_num(x) for x in line[line.index("---") + 3 :].split()]
+            block = [(f, {}) for f in freqs]
+            k = i + 1
+            while k < n and k < i + 8 and not lines[k].startswith(" Coord Atom Element:"):
+                k += 1
+            k += 1
+            while k < n:
+                p = lines[k].split()
+                if len(p) < 3 + len(block) or p[0] not in ("1", "2", "3") or not p[1].isdigit():
+                    break
+                coord, atom = int(p[0]) - 1, int(p[1]) - 1
+                for c, (_, disp) in enumerate(block):
+                    disp.setdefault(atom, [0.0, 0.0, 0.0])[coord] = _num(p[3 + c])
+                k += 1
+            hp_modes.extend(block)
+            i = k
+            continue
+
         if line.startswith(" Frequencies --"):
             freqs = [_num(x) for x in line[line.index("--") + 2 :].split()]
             syms = prev.split()
@@ -453,6 +473,11 @@ def parse_log(text: str, path: Path | None = None) -> GaussianLog:
         if re.match(r"^ Link1:\s+Proceeding to internal job step", line):
             job += 1
         i += 1
+
+    # use the high-precision displacements when every printed mode has them
+    if len(hp_modes) == len(log.modes) and all(abs(f - m.frequency) < 0.01 and len(d) == len(m.displacements) for (f, d), m in zip(hp_modes, log.modes)):
+        for (_, d), m in zip(hp_modes, log.modes):
+            m.displacements = [tuple(d[a]) for a in sorted(d)]
 
     if irc_raw:
         _build_irc(log, irc_raw, irc_job, irc_first, chk_energy, irc_summary)
