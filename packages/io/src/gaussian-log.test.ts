@@ -192,3 +192,33 @@ describe('IRC', () => {
     expect(parseGaussianLog(text).irc).toBeUndefined();
   });
 });
+
+describe('freq=HPModes', () => {
+  it('takes the 5-decimal displacements over the rounded table', () => {
+    const text = [
+      '                      1',
+      '                     SGG',
+      '       Frequencies ---  4401.2345',
+      '    Reduced masses ---     1.0078',
+      ' Coord Atom Element:',
+      '   1     1     1          0.00000',
+      '   2     1     1          0.00000',
+      '   3     1     1          0.70711',
+      '   1     2     1          0.00000',
+      '   2     2     1          0.00000',
+      '   3     2     1         -0.70711',
+      '                      1',
+      '                     SGG',
+      ' Frequencies --   4401.2345',
+      ' Red. masses --      1.0078',
+      '  Atom  AN      X      Y      Z',
+      '     1   1     0.00   0.00   0.71',
+      '     2   1     0.00   0.00  -0.71',
+      '',
+    ].join('\n');
+    const log = parseGaussianLog(text);
+    expect(log.modes).toHaveLength(1);
+    expect(log.modes[0].displacements).toEqual([[0, 0, 0.70711], [0, 0, -0.70711]]);
+    expect(log.modes[0].reducedMass).toBe(1.0078);
+  });
+});

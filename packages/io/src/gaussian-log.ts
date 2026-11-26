@@ -106,6 +106,8 @@ export function parseGaussianLog(text: string): GaussianLog {
   let ircFirstFrame = -1;
   let chkEnergy: number | undefined;
   let ircSummary: { energy: number; coordinate: number }[] = [];
+  // freq=HPModes: 5-decimal displacements printed before the usual 2-decimal table
+  const hpModes: { frequency: number; displacements: Vec3[] }[] = [];
   let lastOrientation: 'input' | 'standard' | null = null;
   const thermoKeys: [RegExp, keyof Thermochemistry][] = [
     [/^ Zero-point correction=\s+(\S+)/, 'zeroPointCorrection'],
@@ -286,6 +288,24 @@ export function parseGaussianLog(text: string): GaussianLog {
       continue;
     }
 
+    if (/^\s+Frequencies ---/.test(line)) {
+      const freqs = line.slice(line.indexOf('---') + 3).trim().split(/\s+/).map(num);
+      const block = freqs.map((frequency) => ({ frequency, displacements: [] as Vec3[] }));
+      let k = i + 1;
+      while (k < lines.length && k < i + 8 && !/^ Coord Atom Element:/.test(lines[k])) k++;
+      for (k = k + 1; k < lines.length; k++) {
+        const p = lines[k].trim().split(/\s+/);
+        if (p.length < 3 + block.length || !/^[123]$/.test(p[0]) || !/^\d+$/.test(p[1])) break;
+        const [coord, atom] = [+p[0] - 1, +p[1] - 1];
+        block.forEach((mode, c) => {
+          mode.displacements[atom] ??= [0, 0, 0];
+          mode.displacements[atom][coord] = num(p[3 + c]);
+        });
+      }
+      hpModes.push(...block);
+      i = k - 1;
+      continue;
+    }
     if (/^ Frequencies --/.test(line)) {
       const freqs = line.slice(line.indexOf('--') + 2).trim().split(/\s+/).map(num);
       const syms = (lines[i - 1] ?? '').trim().split(/\s+/);
@@ -327,6 +347,10 @@ export function parseGaussianLog(text: string): GaussianLog {
     }
     if (/^ Link1:\s+Proceeding to internal job step/.test(line)) job++;
   }
+
+  // use the high-precision displacements when every printed mode has them
+  if (hpModes.length === log.modes.length && hpModes.every((h, k) => Math.abs(h.frequency - log.modes[k].frequency) < 0.01 && h.displacements.length === log.modes[k].displacements.length))
+    hpModes.forEach((h, k) => (log.modes[k].displacements = h.displacements));
 
   if (ircRaw.length) buildIrc(log, ircRaw, ircJob, ircFirstFrame, chkEnergy, ircSummary);
 

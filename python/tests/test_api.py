@@ -216,3 +216,16 @@ def test_irc_path():
     assert [f.atoms[1].position[0] for f in log.frames] == [1.2, 1.1, 1.0, 0.9, 0.8]
     assert [round(p.energy, 6) for p in log.irc] == [-1.05, -1.02, -1.0, -1.01, -1.03]
     assert log.frames[2].method == "RHF"
+
+
+def test_hpmodes_precision():
+    text = "\n".join([
+        "                      1", "                     SGG", "       Frequencies ---  4401.2345", "    Reduced masses ---     1.0078", " Coord Atom Element:",
+        "   1     1     1          0.00000", "   2     1     1          0.00000", "   3     1     1          0.70711",
+        "   1     2     1          0.00000", "   2     2     1          0.00000", "   3     2     1         -0.70711",
+        "                      1", "                     SGG", " Frequencies --   4401.2345", " Red. masses --      1.0078",
+        "  Atom  AN      X      Y      Z", "     1   1     0.00   0.00   0.71", "     2   1     0.00   0.00  -0.71", "",
+    ])
+    log = parse_log(text)
+    assert len(log.modes) == 1
+    assert log.modes[0].displacements == [(0.0, 0.0, 0.70711), (0.0, 0.0, -0.70711)]
