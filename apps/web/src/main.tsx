@@ -14,3 +14,15 @@ import { useEditor, setChemResourcesUrl } from '@clausto/viewport';
 import oclResourcesUrl from 'ocl-resources.json?url';
 setChemResourcesUrl(oclResourcesUrl);
 (window as unknown as { clausto: typeof useEditor }).clausto = useEditor;
+
+// Installable app: offline support when served over https (or localhost) as a top-level page, not in an iframe or preview.
+const topLevel = (() => {
+  try {
+    return window.top === window;
+  } catch {
+    return false;
+  }
+})();
+if (import.meta.env.PROD && 'serviceWorker' in navigator && topLevel && (location.protocol === 'https:' || location.hostname === 'localhost') && !/[?&]embed\b/.test(location.search)) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}

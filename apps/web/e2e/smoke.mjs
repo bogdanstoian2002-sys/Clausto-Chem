@@ -357,6 +357,14 @@ for (const [key, style] of [['3', 'tube'], ['4', 'wireframe'], ['1', 'ballstick'
 }
 check('3 / 4 switch to tube and wireframe styles and back', (await page.evaluate(() => window.clausto.getState().style)) === 'ballstick');
 
+
+// Installable app: manifest and offline service worker (served on localhost here)
+const pwa = await page.evaluate(async () => {
+  const m = await (await fetch(document.querySelector('link[rel=manifest]').href)).json();
+  const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 5000))]);
+  return { name: m.name, icons: m.icons.length, handlers: m.file_handlers?.length, sw: !!reg?.active };
+});
+check('installable: manifest with icons and an active service worker', pwa.name === 'Clausto' && pwa.icons >= 3 && pwa.handlers === 1 && pwa.sw, JSON.stringify(pwa));
 // Embed mode for iframes
 const embedPage = await browser.newPage();
 await embedPage.goto(`http://localhost:${port}/?embed&sample=caffeine&style=tube&spin&bg=ffffff`);

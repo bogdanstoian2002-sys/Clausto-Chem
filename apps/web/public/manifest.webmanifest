@@ -1,0 +1,27 @@
+{
+  "name": "Clausto",
+  "short_name": "Clausto",
+  "description": "Open-source 3D molecular builder and animator for computational chemistry",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#14161b",
+  "theme_color": "#14161b",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "file_handlers": [
+    {
+      "action": "./",
+      "accept": {
+        "chemical/x-gaussian-input": [".gjf", ".com"],
+        "chemical/x-gaussian-log": [".log", ".out"],
+        "chemical/x-xyz": [".xyz"],
+        "chemical/x-mdl-molfile": [".mol", ".sdf"]
+      }
+    }
+  ]
+}

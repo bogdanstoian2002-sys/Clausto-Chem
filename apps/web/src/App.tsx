@@ -9,6 +9,7 @@ import { Animator } from './Animator';
 import { saveFile } from './save';
 import { FolderPanel, useFolder, useFolderPicker } from './Folder';
 import { fullAppUrl, parseEmbedOptions } from './embed';
+import { useInstall } from './install';
 
 const OPTIONS = parseEmbedOptions(typeof location === 'undefined' ? '' : location.search);
 import { SAMPLES } from './samples';
@@ -24,9 +25,15 @@ const startTransform = (mode: 'grab' | 'rotate' | 'scale') => window.dispatchEve
 
 function Toolbar({ onOpen, onSearch, onFolder }: { onOpen: () => void; onSearch: () => void; onFolder: () => void }) {
   const s = useEditor();
+  const { canInstall, install } = useInstall();
   return (
     <header className="toolbar">
       <div className="brand">Clausto</div>
+      {canInstall && (
+        <button onClick={install} title="Install Clausto as an app: its own window, works offline, opens .gjf/.log/.xyz/.mol files">
+          Install app
+        </button>
+      )}
       <button className="searchbox" onClick={onSearch} title="Search everything (Ctrl+F)">🔍 Search… <kbd>Ctrl+F</kbd></button>
       <div className="group">
         <button onClick={onOpen} title="Open .xyz, .gjf, .com, or Gaussian .log/.out (Ctrl+O)">Open</button>
