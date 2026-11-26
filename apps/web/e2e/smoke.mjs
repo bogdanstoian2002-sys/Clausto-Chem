@@ -154,6 +154,21 @@ check('dragging from an atom pulls out a bonded O (with a ghost preview)', after
 await page.evaluate(() => window.clausto.getState().setTool('select'));
 
 
+const ring = await page.evaluate(() => {
+  const st = window.clausto.getState();
+  st.load({ atoms: [], bonds: [], groups: [], job: st.mol.job }, 'chain.gjf');
+  st.setAddType('C:tetrahedral');
+  st.addAtomAt([0, 0, 0]);
+  let last = 0;
+  const hOf = (i) => { const m = window.clausto.getState().mol; return m.bonds.filter((b) => b.a === i || b.b === i).map((b) => (b.a === i ? b.b : b.a)).filter((j) => m.atoms[j].element === 'H'); };
+  for (let k = 0; k < 4; k++) { window.clausto.getState().addAtomNear(hOf(last)[0]); last = window.clausto.getState().selection[0]; }
+  window.clausto.getState().joinAtoms(hOf(0)[0], hOf(last)[0]);
+  const m = window.clausto.getState().mol;
+  return { n: m.atoms.length, c: m.atoms.filter((a) => a.element === 'C').length, bonds: m.bonds.length };
+});
+check('dropping an H of one chain end onto an H of the other closes the ring (C5H12 -> C5H10)', ring.n === 15 && ring.c === 5 && ring.bonds === 15, JSON.stringify(ring));
+await page.evaluate(() => window.clausto.getState().setTool('select'));
+
 // open a .gjf via the file input
 await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'test.gjf', mimeType: 'text/plain', buffer: Buffer.from('%chk=a.chk\n#p hf/sto-3g\n\nt\n\n0 1\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\nX 0 0 1\n\n') });
 await page.waitForFunction(() => window.clausto.getState().fileName === 'test.gjf', null, { timeout: 5000 }).catch(() => {});

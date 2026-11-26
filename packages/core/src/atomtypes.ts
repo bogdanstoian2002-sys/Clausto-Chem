@@ -235,3 +235,44 @@ function freeDirection(mol: Molecule, i: number): Vec3 {
 
 /** Whether the element has data (some periodic-table cells are greyed out). */
 export const hasElement = (sym: string) => !!element(sym);
+
+/**
+ * Bond two atoms by dragging one onto the other (e.g. close a ring). A terminal H (or other monovalent atom)
+ * at either end is removed and its partner bonds instead; a heavy end that is already full gives up the H
+ * pointing most toward the other end. Returns null (with a reason) when there is nothing to join.
+ */
+export function joinAtoms(mol: Molecule, from: number, to: number): { mol: Molecule; a: number; b: number } | { error: string } {
+  const remove = new Set<number>();
+  const resolve = (i: number) => {
+    const nb = neighbors(mol, i);
+    if (nb.length === 1 && maxValence(mol.atoms[i].element) === 1) {
+      remove.add(i);
+      return nb[0];
+    }
+    return i;
+  };
+  const a = resolve(from);
+  const b = resolve(to);
+  if (a === b) return { error: 'Those atoms are on the same atom: nothing to join' };
+  if (neighbors(mol, a).includes(b)) return { error: 'Those atoms are already bonded' };
+  const freeUp = (x: number, other: number) => {
+    const nb = neighbors(mol, x).filter((j) => !remove.has(j));
+    if (nb.length < maxValence(mol.atoms[x].element)) return;
+    const dir = normalize(sub(mol.atoms[other].position, mol.atoms[x].position));
+    let best = -Infinity;
+    let pick = -1;
+    for (const h of nb) {
+      if (mol.atoms[h].element !== 'H' || neighbors(mol, h).length !== 1) continue;
+      const c = dot(normalize(sub(mol.atoms[h].position, mol.atoms[x].position)), dir);
+      if (c > best) [best, pick] = [c, h];
+    }
+    if (pick >= 0) remove.add(pick);
+  };
+  freeUp(a, b);
+  freeUp(b, a);
+  let next: Molecule = { ...mol, bonds: [...mol.bonds, { a, b, order: 1 }] };
+  const gone = [...remove];
+  next = deleteAtoms(next, gone);
+  const shift = (i: number) => i - gone.filter((g) => g < i).length;
+  return { mol: next, a: shift(a), b: shift(b) };
+}

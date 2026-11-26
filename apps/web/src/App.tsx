@@ -294,8 +294,8 @@ function ViewOverlay() {
       <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3">
         <div className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-border bg-card/85 p-1 shadow-lg backdrop-blur">
           <ToggleGroup type="single" value={s.style} onValueChange={(v) => v && s.setStyle(v as typeof s.style)} aria-label="Display style">
-            <ToggleGroupItem value="ballstick" title="Ball and stick (1)">Ball<span className="max-sm:hidden">&nbsp;& stick</span></ToggleGroupItem>
-            <ToggleGroupItem value="spacefill" title="Space filling (2)"><span className="max-sm:hidden">Space&nbsp;</span>fill</ToggleGroupItem>
+            <ToggleGroupItem value="ballstick" title="Ball and stick (1)"><span className="sm:hidden">Ball</span><span className="max-sm:hidden">Ball & stick</span></ToggleGroupItem>
+            <ToggleGroupItem value="spacefill" title="Space filling (2)"><span className="sm:hidden">Fill</span><span className="max-sm:hidden">Space fill</span></ToggleGroupItem>
             <ToggleGroupItem value="tube" title="Tubes / licorice (3)">Tube</ToggleGroupItem>
             <ToggleGroupItem value="wireframe" title="Wireframe (4)">Wire</ToggleGroupItem>
           </ToggleGroup>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attachAtomType, atomTypesFor, placeAtomType, siteVectors } from './atomtypes';
+import { attachAtomType, atomTypesFor, joinAtoms, placeAtomType, siteVectors } from './atomtypes';
 import { emptyMolecule, neighbors } from './molecule';
 import { angleDeg, distance } from './vec';
 
@@ -33,5 +33,35 @@ describe('atom types', () => {
     expect(mol.atoms.length).toBe(4 + 1 + 1); // CH3 + O + its H
     expect(neighbors(mol, 0).length).toBe(4);
     expect(distance(mol.atoms[0].position, mol.atoms[r.index].position)).toBeCloseTo(2 * Math.hypot(...target), 4);
+  });
+});
+
+describe('joining atoms by dragging', () => {
+  it('drag an H of one end of pentane onto an H of the other end: cyclopentane', () => {
+    let { mol } = placeAtomType(emptyMolecule(), 'C:tetrahedral', [0, 0, 0]);
+    let last = 0;
+    for (let k = 0; k < 4; k++) {
+      const h = neighbors(mol, last).find((j) => mol.atoms[j].element === 'H')!;
+      const r = attachAtomType(mol, 'C:tetrahedral', h);
+      mol = r.mol;
+      last = r.index;
+    }
+    expect(mol.atoms.length).toBe(17); // C5H12
+    const h1 = neighbors(mol, 0).find((j) => mol.atoms[j].element === 'H')!;
+    const h5 = neighbors(mol, last).find((j) => mol.atoms[j].element === 'H')!;
+    const r = joinAtoms(mol, h1, h5);
+    if ('error' in r) throw new Error(r.error);
+    expect(r.mol.atoms.length).toBe(15); // C5H10
+    expect(neighbors(r.mol, r.a)).toContain(r.b);
+    expect(r.mol.atoms[r.a].element).toBe('C');
+    expect(neighbors(r.mol, r.a).length).toBe(4);
+    expect(neighbors(r.mol, r.b).length).toBe(4);
+  });
+  it('dropping onto a full carbon removes one of its H atoms', () => {
+    let { mol } = placeAtomType(emptyMolecule(), 'C:tetrahedral', [0, 0, 0]);
+    mol = placeAtomType(mol, 'C:tetrahedral', [3, 0, 0]).mol;
+    const r = joinAtoms(mol, 1, 5);
+    if ('error' in r) throw new Error(r.error);
+    expect(r.mol.atoms.filter((a) => a.element === 'H').length).toBe(6);
   });
 });

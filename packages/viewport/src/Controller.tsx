@@ -348,8 +348,14 @@ export function Controller() {
       if (d && dragFrom.current !== null && Math.hypot(pointer.current[0] - d.x, pointer.current[1] - d.y) > 4) {
         const st = useEditor.getState();
         const from = st.mol.atoms[dragFrom.current]?.position;
-        const to = from && hitPlane(pointer.current, from, camForward());
-        if (from && to) useEditor.setState({ ghost: { from, to, element: st.addElement } });
+        // over another atom: snap to it, releasing there bonds the two
+        const over = pickTargets.atoms ? rayAt(pointer.current).intersectObject(pickTargets.atoms, false)[0]?.instanceId : undefined;
+        if (from && over !== undefined && over !== dragFrom.current && st.mol.atoms[over]) {
+          useEditor.setState({ ghost: { from, to: st.mol.atoms[over].position, element: st.addElement, target: over } });
+        } else {
+          const to = from && hitPlane(pointer.current, from, camForward());
+          if (from && to) useEditor.setState({ ghost: { from, to, element: st.addElement } });
+        }
       }
       if (d && useEditor.getState().boxSelecting) {
         const [x, y] = pointer.current;
@@ -391,7 +397,8 @@ export function Controller() {
         if (c) c.enabled = true;
         const g = st.ghost;
         if (g && Math.hypot(p[0] - d.x, p[1] - d.y) > 4) {
-          st.dragAtom(from, g.to);
+          if (g.target !== undefined) st.joinAtoms(from, g.target);
+          else st.dragAtom(from, g.to);
           return;
         }
         useEditor.setState({ ghost: null });
@@ -459,11 +466,18 @@ export function Controller() {
   if (!guide && ghost)
     return (
       <group>
-        <Line points={[ghost.from, ghost.to]} color="#ffb454" lineWidth={3} dashed dashSize={0.12} gapSize={0.08} depthTest={false} renderOrder={3} />
-        <mesh position={ghost.to} renderOrder={3}>
-          <sphereGeometry args={[atomRadius(ghost.element, 'ballstick'), 24, 16]} />
-          <meshStandardMaterial color="#ffb454" transparent opacity={0.6} depthTest={false} />
-        </mesh>
+        <Line points={[ghost.from, ghost.to]} color={ghost.target !== undefined ? '#4ade80' : '#ffb454'} lineWidth={ghost.target !== undefined ? 4 : 3} dashed={ghost.target === undefined} dashSize={0.12} gapSize={0.08} depthTest={false} renderOrder={3} />
+        {ghost.target === undefined ? (
+          <mesh position={ghost.to} renderOrder={3}>
+            <sphereGeometry args={[atomRadius(ghost.element, 'ballstick'), 24, 16]} />
+            <meshStandardMaterial color="#ffb454" transparent opacity={0.6} depthTest={false} />
+          </mesh>
+        ) : (
+          <mesh position={ghost.to} renderOrder={3}>
+            <sphereGeometry args={[0.45, 24, 16]} />
+            <meshBasicMaterial color="#4ade80" transparent opacity={0.35} depthTest={false} />
+          </mesh>
+        )}
       </group>
     );
   if (!guide) return null;

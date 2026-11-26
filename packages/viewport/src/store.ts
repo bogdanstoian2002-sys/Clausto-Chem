@@ -8,6 +8,7 @@ import {
   deleteAtoms,
   addAtom,
   attachAtomType,
+  joinAtoms as joinAtomsCore,
   placeAtomType,
   atomType,
   atomTypesFor,
@@ -55,7 +56,9 @@ export interface EditorState {
   /** GaussView-style atom type for the Add tool, e.g. 'C:tetrahedral'. */
   addType: string;
   /** Live preview while dragging a new bonded atom out of an existing one. */
-  ghost: { from: Vec3; to: Vec3; element: string } | null;
+  ghost: { from: Vec3; to: Vec3; element: string; target?: number } | null;
+  /** Drag-and-drop one atom onto another: bond them (an H at either end is replaced). */
+  joinAtoms: (from: number, to: number) => void;
   setAddType: (id: string) => void;
   dragAtom: (from: number, to: Vec3) => void;
   /** Fragment mode of the Add tool: replace end atom `target` with the fragment (or insert a whole molecule). */
@@ -334,6 +337,13 @@ export const useEditor = create<EditorState>((set, get) => {
       }
       const r = placeAtomType(mol, addType, position);
       sync(history.push(r.mol), { selection: [r.index] });
+    },
+    joinAtoms: (from, to) => {
+      const { mol } = get();
+      const r = joinAtomsCore(mol, from, to);
+      if ('error' in r) return set({ ghost: null, message: r.error });
+      const label = (i: number) => `${r.mol.atoms[i].element}${i + 1}`;
+      sync(history.push(r.mol), { ghost: null, selection: [r.a, r.b], message: `Bonded ${label(r.a)}–${label(r.b)}. Press the broom to tidy the new ring or chain` });
     },
     fragmentAt: (name, target) => {
       const frag = FRAGMENTS.find((f) => f.name === name);
