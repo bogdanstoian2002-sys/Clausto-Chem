@@ -11,9 +11,11 @@ const outDir = process.argv[2];
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 const server = createServer(async (req, res) => {
   try {
-    const p = join(dist, req.url === '/' ? 'index.html' : decodeURIComponent(req.url.split('?')[0]));
+    const path = decodeURIComponent(req.url.split('?')[0]);
+    const p = join(dist, path === '/' ? 'index.html' : path);
+    const body = await readFile(p);
     res.writeHead(200, { 'Content-Type': types[extname(p)] ?? 'application/octet-stream' });
-    res.end(await readFile(p));
+    res.end(body);
   } catch {
     res.writeHead(404).end();
   }
@@ -354,6 +356,14 @@ for (const [key, style] of [['3', 'tube'], ['4', 'wireframe'], ['1', 'ballstick'
   await page.keyboard.press(key);
 }
 check('3 / 4 switch to tube and wireframe styles and back', (await page.evaluate(() => window.clausto.getState().style)) === 'ballstick');
+
+// Embed mode for iframes
+const embedPage = await browser.newPage();
+await embedPage.goto(`http://localhost:${port}/?embed&sample=caffeine&style=tube&spin&bg=ffffff`);
+await embedPage.waitForFunction(() => window.clausto?.getState().mol.atoms.length > 0);
+const emb = await embedPage.evaluate(() => ({ n: window.clausto.getState().mol.atoms.length, style: window.clausto.getState().style, side: !!document.querySelector('.side'), open: document.querySelector('.embed-open')?.getAttribute('href') }));
+check('?embed shows a compact viewer with the chosen sample and style', emb.n === 24 && emb.style === 'tube' && !emb.side && /\?sample=caffeine&style=tube$/.test(emb.open), JSON.stringify(emb));
+await embedPage.close();
 check('no page errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 server.close();

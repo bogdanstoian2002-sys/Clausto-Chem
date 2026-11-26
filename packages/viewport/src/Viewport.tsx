@@ -5,7 +5,7 @@ import { Controller } from './Controller';
 import { ModeAnimator, AnimationPlayer } from './ModeAnimator';
 import { useEditor } from './store';
 
-export function Viewport({ background = '#14161b' }: { background?: string }) {
+export function Viewport({ background = '#14161b', autoRotate = false, gizmo = true }: { background?: string; autoRotate?: boolean; gizmo?: boolean }) {
   const recording = useEditor((s) => s.recording);
   return (
     <Canvas
@@ -22,8 +22,8 @@ export function Viewport({ background = '#14161b' }: { background?: string }) {
       <Controller />
       <ModeAnimator />
       <AnimationPlayer />
-      <OrbitControls makeDefault enableDamping={false} />
-      {!recording && (
+      <OrbitControls makeDefault enableDamping={false} autoRotate={autoRotate && !recording} autoRotateSpeed={1.2} />
+      {gizmo && !recording && (
         <GizmoHelper alignment="bottom-left" margin={[64, 64]}>
           <GizmoViewport axisColors={['#ff3352', '#8bdc00', '#2890ff']} labelColor="#111" />
         </GizmoHelper>
