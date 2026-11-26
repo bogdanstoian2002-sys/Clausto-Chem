@@ -1,6 +1,7 @@
 import { useEditor } from '@clausto/viewport';
 import { animationDuration, poseAt, type AtomAnimation } from '@clausto/core';
 import { encodeGif, type GifFrame } from './gif';
+import { muxMp4, type Mp4Sample } from './mp4';
 
 /** Seconds the preview player holds at the end of each loop (kept in step with AnimationPlayer). */
 const LOOP_HOLD = 0.4;
@@ -171,4 +172,97 @@ export async function renderGif(anim: AtomAnimation, opts: { width?: number; fps
     useEditor.getState().play(null);
   }
   return encodeGif(frames, w, h, Math.round(100 / fps));
+}
+
+// ---- MP4 (H.264) ----
+// PowerPoint, Keynote and Google Slides all play H.264 MP4. WebCodecs encodes it in Chrome, Edge (also inside the
+// Windows desktop app) and Safari; frames are rendered one by one, so the result is smooth whatever the machine.
+
+const H264 = ['avc1.420028', 'avc1.42001f']; // Baseline (no B-frames), level 4.0 then 3.1
+
+async function h264Config(width: number, height: number, fps: number): Promise<VideoEncoderConfig | null> {
+  if (typeof VideoEncoder === 'undefined') return null;
+  for (const codec of H264) {
+    const config: VideoEncoderConfig = { codec, width, height, framerate: fps, bitrate: Math.round(width * height * fps * 0.25), avc: { format: 'avc' } };
+    try {
+      if ((await VideoEncoder.isConfigSupported(config)).supported) return config;
+    } catch {
+      /* try the next one */
+    }
+  }
+  return null;
+}
+
+/** Whether this browser can write MP4 (checked once). */
+let mp4Support: Promise<boolean> | null = null;
+export function canSaveMp4(): Promise<boolean> {
+  mp4Support ??= h264Config(1280, 720, 30).then((c) => c !== null);
+  return mp4Support;
+}
+
+/**
+ * Render the animation frame by frame into an H.264 .mp4. Vibrations repeat `loops` times (they loop
+ * seamlessly); other animations play once and hold the last frame for half a second.
+ */
+export async function renderMp4(anim: AtomAnimation, opts: { width?: number; fps?: number; loops?: number; onProgress?: (f: number) => void } = {}): Promise<Uint8Array> {
+  const canvas = document.querySelector<HTMLCanvasElement>('.stage canvas');
+  if (!canvas) throw new Error('No viewport to record');
+  const fps = opts.fps ?? 30;
+  const scale = Math.min(1, (opts.width ?? 1280) / canvas.width);
+  const even = (v: number) => Math.max(16, 2 * Math.round((v * scale) / 2));
+  const w = even(canvas.width);
+  const h = even(canvas.height);
+  const config = await h264Config(w, h, fps);
+  if (!config) throw new Error('This browser cannot write MP4 video; use the GIF or .webm instead');
+  const off = document.createElement('canvas');
+  off.width = w;
+  off.height = h;
+  const ctx = off.getContext('2d')!;
+
+  const samples: Mp4Sample[] = [];
+  let avcC: Uint8Array | null = null;
+  let failure: Error | null = null;
+  const encoder = new VideoEncoder({
+    output: (chunk, meta) => {
+      const data = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      samples.push({ data, key: chunk.type === 'key' });
+      const d = meta?.decoderConfig?.description;
+      if (d && !avcC) avcC = new Uint8Array(d instanceof ArrayBuffer ? d : (d as ArrayBufferView).buffer.slice((d as ArrayBufferView).byteOffset, (d as ArrayBufferView).byteOffset + (d as ArrayBufferView).byteLength));
+    },
+    error: (e) => (failure = e as Error),
+  });
+  encoder.configure(config);
+
+  const loops = anim.name.startsWith('Vibration') ? Math.max(1, opts.loops ?? 4) : 1;
+  const span = animationDuration(anim);
+  const n = loops > 1 ? Math.max(2, Math.round(span * fps)) * loops : Math.max(2, Math.round(span * fps) + 1) + Math.round(fps / 2);
+  const st = useEditor.getState();
+  st.play(null);
+  const base = useEditor.getState().mol;
+  useEditor.setState({ recording: true });
+  try {
+    for (let k = 0; k < n; k++) {
+      if (failure) throw failure;
+      const t = loops > 1 ? (k / fps) % span : Math.min(span, k / fps);
+      useEditor.setState({ mol: poseAt(base, anim, anim.times[0] + t) });
+      await nextFrame();
+      await nextFrame();
+      ctx.drawImage(canvas, 0, 0, w, h);
+      const frame = new VideoFrame(off, { timestamp: Math.round((k * 1e6) / fps), duration: Math.round(1e6 / fps) });
+      encoder.encode(frame, { keyFrame: k % (fps * 2) === 0 });
+      frame.close();
+      // don't let the encoder queue run away on slow machines
+      while (encoder.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 5));
+      opts.onProgress?.((k + 1) / n);
+    }
+    await encoder.flush();
+    if (failure) throw failure;
+  } finally {
+    if (encoder.state !== 'closed') encoder.close();
+    useEditor.setState({ recording: false });
+    useEditor.getState().play(null);
+  }
+  if (!avcC) throw new Error('The video encoder gave no H.264 settings');
+  return muxMp4({ width: w, height: h, fps, avcC, samples });
 }
