@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Command } from 'cmdk';
+import { SearchIcon } from 'lucide-react';
 import { useEditor } from '@clausto/viewport';
 import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, components, formula, search, type Molecule } from '@clausto/core';
 import { parseXyz } from '@clausto/io';
@@ -103,11 +105,9 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   return items;
 }
 
-/** Ctrl+F search over everything, with "did you mean" suggestions for typos. */
+/** Ctrl+F search over everything (cmdk), with "did you mean" suggestions for typos. */
 export function SearchPalette({ open, onClose, hooks }: { open: boolean; onClose: () => void; hooks: Hooks }) {
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
   const mol = useEditor((s) => s.mol);
   const log = useEditor((s) => s.log);
   const aliases = useEditor((s) => s.aliases);
@@ -117,15 +117,9 @@ export function SearchPalette({ open, onClose, hooks }: { open: boolean; onClose
   const list = (query.trim() ? matches : matches.slice(0, 12)).map((r) => r.item);
 
   useEffect(() => {
-    if (open) {
-      setQuery('');
-      setActive(0);
-      setTimeout(() => input.current?.focus(), 0);
-    }
+    if (open) setQuery('');
   }, [open]);
-  useEffect(() => setActive(0), [query]);
 
-  if (!open) return null;
   const run = (item: PaletteItem) => {
     onClose();
     item.run();
@@ -134,38 +128,43 @@ export function SearchPalette({ open, onClose, hooks }: { open: boolean; onClose
   const shown = list.length ? list : suggestions.map((r) => r.item);
 
   return (
-    <div className="palette-backdrop" onMouseDown={onClose}>
-      <div className="palette" role="dialog" aria-label="Search" onMouseDown={(e) => e.stopPropagation()}>
-        <input
+    <Command.Dialog
+      open={open}
+      onOpenChange={(o) => !o && onClose()}
+      label="Search"
+      shouldFilter={false}
+      loop
+      overlayClassName="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]"
+      contentClassName="palette fixed left-1/2 top-[12vh] z-50 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl"
+    >
+      <div className="flex items-center gap-2 border-b border-border px-3.5">
+        <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
+        <Command.Input
           id="palette-input"
-          ref={input}
-          placeholder="Search commands, tools, fragments, elements, atoms, groups…"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') onClose();
-            else if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              setActive((a) => Math.min(a + 1, shown.length - 1));
-            } else if (e.key === 'ArrowUp') {
-              e.preventDefault();
-              setActive((a) => Math.max(a - 1, 0));
-            } else if (e.key === 'Enter' && shown[active]) run(shown[active]);
-          }}
+          onValueChange={setQuery}
+          placeholder="Search commands, tools, fragments, elements, atoms, groups…"
+          className="h-12 w-full bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
         />
-        {!list.length && query.trim() && (
-          <div className="note">{suggestions.length ? `Nothing matches “${query}”. Did you mean:` : `Nothing matches “${query}”.`}</div>
-        )}
-        <ul>
-          {shown.map((item, i) => (
-            <li key={item.label + i} className={i === active ? 'on' : ''} onMouseEnter={() => setActive(i)} onClick={() => run(item)}>
-              <span>{item.label}</span>
-              <span className="hint">{item.hint}</span>
-            </li>
-          ))}
-        </ul>
-        {!query.trim() && <div className="note">Type to search. ↑↓ to move, Enter to run, Esc to close.</div>}
+        <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">Esc</kbd>
       </div>
-    </div>
+      {!list.length && query.trim() && (
+        <div className="note px-4 pt-3 text-xs text-muted-foreground">{suggestions.length ? `Nothing matches “${query}”. Did you mean:` : `Nothing matches “${query}”.`}</div>
+      )}
+      <Command.List className="max-h-[50vh] overflow-y-auto p-1.5">
+        {shown.map((item, i) => (
+          <Command.Item
+            key={item.label + i}
+            value={item.label + i}
+            onSelect={() => run(item)}
+            className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-2 text-[13px] data-[selected=true]:bg-accent"
+          >
+            <span className="truncate">{item.label}</span>
+            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground">{item.hint}</span>
+          </Command.Item>
+        ))}
+      </Command.List>
+      {!query.trim() && <div className="note border-t border-border px-4 py-2 text-xs text-muted-foreground">Type to search. ↑↓ to move, Enter to run, Esc to close.</div>}
+    </Command.Dialog>
   );
 }

@@ -7,6 +7,10 @@ import {
   emptyMolecule,
   deleteAtoms,
   addAtom,
+  attachAtomType,
+  placeAtomType,
+  atomType,
+  atomTypesFor,
   suggestBondedPosition,
   type Vec3,
   type Keyframe,
@@ -48,6 +52,14 @@ export interface EditorState {
   tool: Tool;
   editMode: EditMode;
   addElement: string;
+  /** GaussView-style atom type for the Add tool, e.g. 'C:tetrahedral'. */
+  addType: string;
+  /** Live preview while dragging a new bonded atom out of an existing one. */
+  ghost: { from: Vec3; to: Vec3; element: string } | null;
+  setAddType: (id: string) => void;
+  dragAtom: (from: number, to: Vec3) => void;
+  /** Fragment mode of the Add tool: replace end atom `target` with the fragment (or insert a whole molecule). */
+  fragmentAt: (name: string, target: number) => void;
   boxSelecting: boolean;
   transform: TransformStatus | null;
   canUndo: boolean;
@@ -220,6 +232,8 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     editMode: 'object',
     addElement: 'C',
+    addType: 'C:tetrahedral',
+    ghost: null,
     boxSelecting: false,
     transform: null,
     canUndo: false,
@@ -299,16 +313,41 @@ export const useEditor = create<EditorState>((set, get) => {
       sync(history.push(deleteAtoms(mol, selection)), { selection: [], message: `Deleted ${selection.length} atom(s)` });
     },
     addAtomNear: (bondTo) => {
-      const { mol, addElement } = get();
-      const position = suggestBondedPosition(mol, bondTo, addElement);
-      const next = addAtom(mol, { element: addElement, position }, bondTo);
-      sync(history.push(next), { selection: [next.atoms.length - 1] });
+      const { mol, addType } = get();
+      if (addType.startsWith('frag:')) return get().fragmentAt(addType.slice(5), bondTo);
+      const r = attachAtomType(mol, addType, bondTo);
+      sync(history.push(r.mol), { selection: [r.index] });
+    },
+    dragAtom: (from, to) => {
+      const { mol, addType } = get();
+      if (addType.startsWith('frag:')) return set({ ghost: null }), get().fragmentAt(addType.slice(5), from);
+      const r = attachAtomType(mol, addType, from, to);
+      sync(history.push(r.mol), { selection: [r.index], ghost: null });
     },
     addAtomAt: (position) => {
-      const { mol, addElement } = get();
-      const next = addAtom(mol, { element: addElement, position });
-      sync(history.push(next), { selection: [next.atoms.length - 1] });
+      const { mol, addType } = get();
+      if (addType.startsWith('frag:')) {
+        const frag = FRAGMENTS.find((f) => f.name === addType.slice(5));
+        if (!frag) return;
+        const r = placeFragment(mol, frag, position);
+        return sync(history.push(r.mol), { selection: r.indices, message: `Placed ${frag.name}${frag.capDir ? '. Click one of its H atoms or any H in the molecule to grow from there' : ''}` });
+      }
+      const r = placeAtomType(mol, addType, position);
+      sync(history.push(r.mol), { selection: [r.index] });
     },
+    fragmentAt: (name, target) => {
+      const frag = FRAGMENTS.find((f) => f.name === name);
+      if (!frag) return;
+      const { mol } = get();
+      if (frag.capDir && neighbors(mol, target).length === 1) {
+        const r = attachFragment(mol, frag, target);
+        return sync(history.push(r.mol), { selection: r.indices, message: `Replaced ${mol.atoms[target].element}${target + 1} with ${frag.name}` });
+      }
+      if (frag.capDir) return set({ message: `${frag.name} replaces an end atom: click an H (or other atom with one bond)` });
+      const r = placeFragment(mol, frag, freeSpot(mol));
+      sync(history.push(r.mol), { selection: r.indices, message: `Inserted ${frag.name} as a group` });
+    },
+    setAddType: (id) => set({ addType: id, addElement: id.startsWith('frag:') ? get().addElement : atomType(id).element, tool: 'add' }),
     setJob: (job) => {
       const { mol } = get();
       sync(history.push({ ...mol, job: { ...mol.job, ...job } }));
@@ -408,7 +447,7 @@ export const useEditor = create<EditorState>((set, get) => {
       const base = additive ? get().selection : [];
       set({ selection: [...base, ...atoms.filter((i) => !base.includes(i))] });
     },
-    setAddElement: (addElement) => set({ addElement, tool: 'add' }),
+    setAddElement: (addElement) => set({ addElement, addType: atomTypesFor(addElement)[0].id, tool: 'add' }),
     setBoxSelecting: (boxSelecting) => set({ boxSelecting }),
     setTransform: (transform) => set({ transform }),
     requestFrame: () => set({ frameRequest: get().frameRequest + 1 }),

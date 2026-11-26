@@ -51,6 +51,9 @@ export function Controller() {
   const pointer = useRef<[number, number]>([0, 0]);
   const active = useRef<ActiveTransform | null>(null);
   const down = useRef<{ x: number; y: number; button: number } | null>(null);
+  /** Add tool: pressed on an atom, dragging out a new bonded atom. */
+  const dragFrom = useRef<number | null>(null);
+  const ghost = useEditor((s) => s.ghost);
   const [guide, setGuide] = useState<{ center: Vec3; axes: Axis[]; frame: Record<Axis, Vec3> } | null>(null);
   const frameRequest = useEditor((s) => s.frameRequest);
   const boxSelecting = useEditor((s) => s.boxSelecting);
@@ -342,6 +345,12 @@ export function Controller() {
       pointer.current = relPx(e);
       if (active.current) update();
       const d = down.current;
+      if (d && dragFrom.current !== null && Math.hypot(pointer.current[0] - d.x, pointer.current[1] - d.y) > 4) {
+        const st = useEditor.getState();
+        const from = st.mol.atoms[dragFrom.current]?.position;
+        const to = from && hitPlane(pointer.current, from, camForward());
+        if (from && to) useEditor.setState({ ghost: { from, to, element: st.addElement } });
+      }
       if (d && useEditor.getState().boxSelecting) {
         const [x, y] = pointer.current;
         useEditor.setState({ box: { x0: d.x, y0: d.y, x1: x, y1: y } });
@@ -357,6 +366,17 @@ export function Controller() {
         return;
       }
       down.current = { x: p[0], y: p[1], button: e.button };
+      dragFrom.current = null;
+      const st = useEditor.getState();
+      if (e.button === 0 && st.tool === 'add' && !st.boxSelecting && pickTargets.atoms) {
+        const hit = rayAt(p).intersectObject(pickTargets.atoms, false)[0];
+        if (hit?.instanceId !== undefined) {
+          // press on an atom with the Add tool: drag out a bonded atom instead of orbiting
+          dragFrom.current = hit.instanceId;
+          const c = controls as unknown as { enabled: boolean } | null;
+          if (c) c.enabled = false;
+        }
+      }
     };
     const onUp = (e: PointerEvent) => {
       const d = down.current;
@@ -364,6 +384,18 @@ export function Controller() {
       if (!d) return;
       const st = useEditor.getState();
       const p = relPx(e);
+      const from = dragFrom.current;
+      dragFrom.current = null;
+      if (from !== null) {
+        const c = controls as unknown as { enabled: boolean } | null;
+        if (c) c.enabled = true;
+        const g = st.ghost;
+        if (g && Math.hypot(p[0] - d.x, p[1] - d.y) > 4) {
+          st.dragAtom(from, g.to);
+          return;
+        }
+        useEditor.setState({ ghost: null });
+      }
       if (st.boxSelecting) {
         const [x0, x1] = [Math.min(d.x, p[0]), Math.max(d.x, p[0])];
         const [y0, y1] = [Math.min(d.y, p[1]), Math.max(d.y, p[1])];
@@ -423,6 +455,17 @@ export function Controller() {
     return () => window.removeEventListener('clausto:transform', onStart);
   });
 
+  if (!guide && !ghost) return null;
+  if (!guide && ghost)
+    return (
+      <group>
+        <Line points={[ghost.from, ghost.to]} color="#ffb454" lineWidth={3} dashed dashSize={0.12} gapSize={0.08} depthTest={false} renderOrder={3} />
+        <mesh position={ghost.to} renderOrder={3}>
+          <sphereGeometry args={[atomRadius(ghost.element, 'ballstick'), 24, 16]} />
+          <meshStandardMaterial color="#ffb454" transparent opacity={0.6} depthTest={false} />
+        </mesh>
+      </group>
+    );
   if (!guide) return null;
   return (
     <group>

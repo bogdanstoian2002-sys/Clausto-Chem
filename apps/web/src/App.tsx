@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Viewport, useEditor } from '@clausto/viewport';
 import { ELEMENTS, FRAGMENTS, angleDeg, dihedralDeg, distance, findBond, bondOrderName, type BondOrder } from '@clausto/core';
 import { parseByName, parseXyz, writeByFormat, parseGaussianLog, type WriteFormat } from '@clausto/io';
@@ -10,6 +10,57 @@ import { saveFile } from './save';
 import { FolderPanel, useFolder, useFolderPicker } from './Folder';
 import { fullAppUrl, parseEmbedOptions } from './embed';
 import { useInstall } from './install';
+import { Drawer } from 'vaul';
+import { Toaster, toast } from 'sonner';
+import NumberFlow from '@number-flow/react';
+import {
+  ActivityIcon,
+  BoxesIcon,
+  ChevronDownIcon,
+  ClapperboardIcon,
+  DownloadIcon,
+  FileUpIcon,
+  FlaskConicalIcon,
+  FocusIcon,
+  FolderOpenIcon,
+  HexagonIcon,
+  KeyboardIcon,
+  Link2Icon,
+  MonitorDownIcon,
+  MousePointer2Icon,
+  MoveIcon,
+  PanelRightOpenIcon,
+  Redo2Icon,
+  Rotate3dIcon,
+  RulerIcon,
+  SaveIcon,
+  Scale3dIcon,
+  SearchIcon,
+  SquareDashedMousePointerIcon,
+  Trash2Icon,
+  Undo2Icon,
+  WandSparklesIcon,
+} from 'lucide-react';
+import { Button } from './components/ui/button';
+import { Tip, TooltipProvider } from './components/ui/tooltip';
+import { Popover, PopoverContent, PopoverTrigger } from './components/ui/popover';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs';
+import { ToggleGroup, ToggleGroupItem } from './components/ui/toggle-group';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from './components/ui/dropdown-menu';
+import { BuilderPanel, currentFragmentLabel } from './Builder';
+import { cn } from './lib/utils';
 
 const OPTIONS = parseEmbedOptions(typeof location === 'undefined' ? '' : location.search);
 import { SAMPLES } from './samples';
@@ -23,99 +74,248 @@ function download(name: string, text: string) {
 const baseName = (f: string) => f.replace(/\.[^.]+$/, '') || 'molecule';
 const startTransform = (mode: 'grab' | 'rotate' | 'scale') => window.dispatchEvent(new CustomEvent('clausto:transform', { detail: mode }));
 
-function Toolbar({ onOpen, onSearch, onFolder }: { onOpen: () => void; onSearch: () => void; onFolder: () => void }) {
+function Logo() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
+      <path d="M12 2.5 20.2 7.25v9.5L12 21.5l-8.2-4.75v-9.5Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      <circle cx="12" cy="12" r="3.2" fill="currentColor" />
+    </svg>
+  );
+}
+
+function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () => void; onSearch: () => void; onFolder: () => void; onHelp: () => void; onPanel: () => void }) {
   const s = useEditor();
   const { canInstall, install } = useInstall();
+  const hasAtoms = !!s.mol.atoms.length;
+  const save = (fmt: WriteFormat) => download(`${baseName(s.fileName)}.${fmt}`, writeByFormat(s.mol, fmt));
   return (
-    <header className="toolbar">
-      <div className="brand">Clausto</div>
-      {canInstall && (
-        <button onClick={install} title="Install Clausto as an app: its own window, works offline, opens .gjf/.log/.xyz/.mol files">
-          Install app
-        </button>
-      )}
-      <button className="searchbox" onClick={onSearch} title="Search everything (Ctrl+F)">🔍 Search… <kbd>Ctrl+F</kbd></button>
-      <div className="group">
-        <button onClick={onOpen} title="Open .xyz, .gjf, .com, or Gaussian .log/.out (Ctrl+O)">Open</button>
-        <button onClick={onFolder} title="Open a folder of Gaussian outputs and inputs: see every job's status and relative energies">Open folder</button>
-        <select
-          aria-label="Load a sample molecule"
-          value=""
-          onChange={(e) => {
-            const sm = SAMPLES.find((x) => x.name === e.target.value);
-            if (sm) s.load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`);
-          }}
-        >
-          <option value="">Samples…</option>
-          {SAMPLES.map((x) => (
-            <option key={x.name}>{x.name}</option>
+    <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-card/80 px-2.5 backdrop-blur [grid-area:tb]">
+      <div className="mr-1 flex items-center gap-2 pl-1 font-semibold tracking-tight text-primary">
+        <Logo />
+        <span className="text-foreground">Clausto</span>
+      </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm" className="text-[13px]">
+            File <ChevronDownIcon className="size-3.5! opacity-60" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="w-60">
+          <DropdownMenuItem onSelect={onOpen}>
+            <FileUpIcon /> Open file… <DropdownMenuShortcut>Ctrl O</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onFolder}>
+            <FolderOpenIcon /> Open folder…
+          </DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <FlaskConicalIcon className="size-4 text-muted-foreground" /> Samples
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              {SAMPLES.map((x) => (
+                <DropdownMenuItem key={x.name} onSelect={() => s.load(parseXyz(x.xyz), `${x.name.toLowerCase()}.gjf`)}>
+                  {x.name}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem disabled={!hasAtoms} onSelect={() => save('gjf')}>
+            <SaveIcon /> Save Gaussian input (.gjf) <DropdownMenuShortcut>Ctrl S</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuLabel>Save as</DropdownMenuLabel>
+          {(
+            [
+              ['xyz', '.xyz'],
+              ['mol', '.mol (MDL)'],
+              ['sdf', '.sdf'],
+            ] as const
+          ).map(([fmt, label]) => (
+            <DropdownMenuItem key={fmt} disabled={!hasAtoms} onSelect={() => save(fmt)}>
+              <DownloadIcon /> {label}
+            </DropdownMenuItem>
           ))}
-        </select>
-        <button onClick={() => download(`${baseName(s.fileName)}.gjf`, writeByFormat(s.mol, 'gjf'))} disabled={!s.mol.atoms.length} title="Save Gaussian input (Ctrl+S)">
-          Save .gjf
-        </button>
-        <select
-          aria-label="Save in another format"
-          value=""
-          disabled={!s.mol.atoms.length}
-          onChange={(e) => {
-            const fmt = e.target.value as WriteFormat;
-            if (fmt) download(`${baseName(s.fileName)}.${fmt}`, writeByFormat(s.mol, fmt));
-          }}
-        >
-          <option value="">Save as…</option>
-          <option value="xyz">.xyz</option>
-          <option value="mol">.mol (MDL)</option>
-          <option value="sdf">.sdf</option>
-        </select>
-      </div>
-      <div className="group">
-        <button onClick={s.undo} disabled={!s.canUndo} title="Undo (Ctrl+Z)">↶</button>
-        <button onClick={s.redo} disabled={!s.canRedo} title="Redo (Ctrl+Shift+Z)">↷</button>
-      </div>
-      <div className="group">
-        <button className={s.tool === 'select' ? 'on' : ''} onClick={() => s.setTool('select')} title="Select atoms (Esc)">Select</button>
-        <button className={s.boxSelecting ? 'on' : ''} onClick={() => s.setBoxSelecting(!s.boxSelecting)} title="Box select (B)">Box</button>
-        <button className={s.tool === 'add' ? 'on' : ''} onClick={() => s.setTool('add')} title="Add atoms: click an atom to bond a new one, or empty space to place one">Add atom</button>
-        <button className={s.tool === 'bond' ? 'on' : ''} onClick={() => s.setTool('bond')} title="Bond tool: click two atoms to bond them; F cycles single/double/triple/aromatic/dative/none">Bond</button>
-        <span className="elements">
-          {QUICK_ELEMENTS.map((el) => (
-            <button key={el} className={`el ${s.tool === 'add' && s.addElement === el ? 'on' : ''}`} onClick={() => s.setAddElement(el)} title={el === 'X' ? 'Dummy atom (X)' : el}>
-              {el}
-            </button>
-          ))}
-          <select aria-label="Other element" value="" onChange={(e) => e.target.value && s.setAddElement(e.target.value)}>
-            <option value="">More…</option>
-            {ELEMENTS.filter((e) => !QUICK_ELEMENTS.includes(e.symbol)).map((e) => (
-              <option key={e.symbol} value={e.symbol}>
-                {e.z} {e.symbol}
-              </option>
-            ))}
-          </select>
-        </span>
-      </div>
-      <div className="group">
-        <button className="mode" onClick={s.toggleEditMode} title="Tab: Object mode picks whole groups, Edit mode picks single atoms">
-          {s.editMode === 'object' ? 'Object mode' : 'Edit mode'}
-        </button>
-        <button onClick={() => startTransform('grab')} title="Move (G), then X/Y/Z to lock an axis">Move G</button>
-        <button onClick={() => startTransform('rotate')} title="Rotate (R)">Rotate R</button>
-        <button onClick={() => startTransform('scale')} title="Scale (S)">Scale S</button>
-        <button onClick={s.deleteSelected} disabled={!s.selection.length} title="Delete selected (X or Delete)">Delete</button>
-        <button className="broom" onClick={() => s.runBroom()} disabled={s.busy || s.mol.atoms.length < 2} title="Broom: clean up the geometry with a force field (MMFF94s). Frozen atoms stay put.">
-          {s.busy ? 'Cleaning…' : 'Clean (broom)'}
-        </button>
-      </div>
-      <div className="group">
-        <button className={s.style === 'ballstick' ? 'on' : ''} onClick={() => s.setStyle('ballstick')} title="Ball and stick (1)">Ball & stick</button>
-        <button className={s.style === 'spacefill' ? 'on' : ''} onClick={() => s.setStyle('spacefill')} title="Space filling (2)">Space fill</button>
-        <button className={s.style === 'tube' ? 'on' : ''} onClick={() => s.setStyle('tube')} title="Tubes / licorice (3)">Tube</button>
-        <button className={s.style === 'wireframe' ? 'on' : ''} onClick={() => s.setStyle('wireframe')} title="Wireframe (4)">Wire</button>
-        <button onClick={s.requestFrame} title="Frame the molecule (Home or .)">Frame</button>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Tip label="Open a structure or Gaussian output" shortcut="Ctrl O" side="bottom">
+        <Button variant="ghost" size="sm" className="hidden text-[13px] sm:inline-flex" onClick={onOpen}>
+          Open
+        </Button>
+      </Tip>
+      <Tip label="Open a folder of Gaussian jobs: status and relative energies" side="bottom">
+        <Button variant="ghost" size="sm" className="hidden text-[13px] sm:inline-flex" onClick={onFolder}>
+          Open folder
+        </Button>
+      </Tip>
+      <div className="mx-1 h-5 w-px bg-border" />
+      <Tip label="Undo" shortcut="Ctrl Z" side="bottom">
+        <Button variant="ghost" size="icon-sm" onClick={s.undo} disabled={!s.canUndo} aria-label="Undo">
+          <Undo2Icon />
+        </Button>
+      </Tip>
+      <Tip label="Redo" shortcut="Ctrl Shift Z" side="bottom">
+        <Button variant="ghost" size="icon-sm" onClick={s.redo} disabled={!s.canRedo} aria-label="Redo">
+          <Redo2Icon />
+        </Button>
+      </Tip>
+
+      <button
+        onClick={onSearch}
+        className="searchbox mx-auto hidden h-8 w-full max-w-sm cursor-pointer items-center gap-2 rounded-lg border border-border bg-background/60 px-3 text-left text-[13px] text-muted-foreground transition-colors hover:border-ring/50 md:flex"
+        title="Search everything (Ctrl+F)"
+      >
+        <SearchIcon className="size-4" />
+        <span className="flex-1">Search commands, atoms, fragments…</span>
+        <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">Ctrl F</kbd>
+      </button>
+
+      <div className="ml-auto flex items-center gap-1 md:ml-0">
+        <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onSearch} aria-label="Search">
+          <SearchIcon />
+        </Button>
+        {canInstall && (
+          <Tip label="Install Clausto as an app: own window, works offline, opens .gjf/.log/.xyz/.mol" side="bottom">
+            <Button variant="outline" size="sm" onClick={install}>
+              <MonitorDownIcon /> Install app
+            </Button>
+          </Tip>
+        )}
+        <Tip label="Keyboard shortcuts" shortcut="?" side="bottom">
+          <Button variant="ghost" size="icon-sm" onClick={onHelp} aria-label="Keyboard shortcuts">
+            <KeyboardIcon />
+          </Button>
+        </Tip>
+        <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onPanel} aria-label="Panels">
+          <PanelRightOpenIcon />
+        </Button>
       </div>
     </header>
   );
 }
+
+function RailButton({ label, shortcut, on, onClick, disabled, children, id }: { label: string; shortcut?: string; on?: boolean; onClick: () => void; disabled?: boolean; children: React.ReactNode; id?: string }) {
+  return (
+    <Tip label={label} shortcut={shortcut}>
+      <Button id={id} variant={on ? 'active' : 'ghost'} size="icon" onClick={onClick} disabled={disabled} aria-label={label} aria-pressed={on}>
+        {children}
+      </Button>
+    </Tip>
+  );
+}
+
+/** Blender-style vertical tool rail; the element button opens the GaussView-style builder. */
+function ToolRail() {
+  const s = useEditor();
+  const [builder, setBuilder] = useState(false);
+  const cur = currentFragmentLabel(s.addType);
+  useEffect(() => {
+    const open = () => setBuilder(true);
+    window.addEventListener('clausto:builder', open);
+    return () => window.removeEventListener('clausto:builder', open);
+  }, []);
+  return (
+    <nav className="flex flex-col items-center gap-1 border-r border-border bg-card/60 px-1.5 py-2 [grid-area:rail] max-md:flex-row max-md:overflow-x-auto max-md:border-r-0 max-md:border-b" aria-label="Tools">
+      <RailButton label="Select" shortcut="Esc" on={s.tool === 'select' && !s.boxSelecting} onClick={() => s.setTool('select')}>
+        <MousePointer2Icon />
+      </RailButton>
+      <RailButton label="Box select" shortcut="B" on={s.boxSelecting} onClick={() => s.setBoxSelecting(!s.boxSelecting)}>
+        <SquareDashedMousePointerIcon />
+      </RailButton>
+      <Popover open={builder} onOpenChange={setBuilder}>
+        <Tip label={`Add: ${cur.name} ${cur.detail.toLowerCase()} (click to change)`}>
+          <PopoverTrigger asChild>
+            <button
+              aria-label="Element and fragment builder"
+              onClick={() => s.setTool('add')}
+              className={cn(
+                'relative flex size-10 cursor-pointer flex-col items-center justify-center rounded-lg border text-[15px] font-bold leading-none transition-colors',
+                s.tool === 'add' ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-secondary hover:border-primary/60',
+              )}
+            >
+              {cur.symbol === '⬡' ? <HexagonIcon className="size-5" /> : cur.symbol}
+              <span className="absolute -bottom-1 -right-1 rounded bg-background px-[3px] text-[8px] font-medium text-muted-foreground ring-1 ring-border">
+                {s.addType.startsWith('frag:') ? 'frag' : (atomTypeShort[s.addType.split(':')[1]] ?? '')}
+              </span>
+            </button>
+          </PopoverTrigger>
+        </Tip>
+        <PopoverContent side="right" align="start" className="p-3">
+          <BuilderPanel />
+        </PopoverContent>
+      </Popover>
+      <RailButton label="Bond: click two atoms; F cycles single, double, triple, aromatic, dative, none" on={s.tool === 'bond'} onClick={() => s.setTool('bond')}>
+        <Link2Icon />
+      </RailButton>
+      <div className="my-1 h-px w-6 bg-border max-md:h-6 max-md:w-px" />
+      <RailButton label="Move (then X/Y/Z to lock an axis)" shortcut="G" onClick={() => startTransform('grab')}>
+        <MoveIcon />
+      </RailButton>
+      <RailButton label="Rotate" shortcut="R" onClick={() => startTransform('rotate')}>
+        <Rotate3dIcon />
+      </RailButton>
+      <RailButton label="Scale" shortcut="S" onClick={() => startTransform('scale')}>
+        <Scale3dIcon />
+      </RailButton>
+      <RailButton label="Delete selected" shortcut="X" onClick={s.deleteSelected} disabled={!s.selection.length}>
+        <Trash2Icon />
+      </RailButton>
+      <div className="my-1 h-px w-6 bg-border max-md:h-6 max-md:w-px" />
+      <Tip label="Broom: clean up the geometry with a force field (MMFF94s / UFF). Frozen atoms stay put.">
+        <Button size="icon" aria-label="Clean (broom)" className={cn('bg-primary/15 text-primary hover:bg-primary/25', s.busy && 'animate-pulse')} onClick={() => s.runBroom()} disabled={s.busy || s.mol.atoms.length < 2}>
+          <WandSparklesIcon />
+        </Button>
+      </Tip>
+    </nav>
+  );
+}
+
+const atomTypeShort: Record<string, string> = { tetrahedral: 'sp³', pyramidal: 'sp³', bent: 'bent', trigonal: 'sp²', linear: 'sp', single: '1', square: 'sq', tbp: 'tbp', octahedral: 'oct', atom: '' };
+
+/** Floating controls over the 3D view: current fragment (like GaussView), display style, object/edit mode. */
+function ViewOverlay() {
+  const s = useEditor();
+  const cur = currentFragmentLabel(s.addType);
+  return (
+    <>
+      {s.tool === 'add' && (
+        <button
+          onClick={() => window.dispatchEvent(new Event('clausto:builder'))}
+          className="absolute left-3 top-3 flex cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-card/85 py-1.5 pl-1.5 pr-3 text-left shadow-lg backdrop-blur transition-colors hover:border-primary/60"
+        >
+          <span className="grid size-8 place-items-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">{cur.symbol === '⬡' ? <HexagonIcon className="size-4" /> : cur.symbol}</span>
+          <span className="leading-tight">
+            <span className="block text-[10px] uppercase tracking-wide text-muted-foreground">Current fragment</span>
+            <span className="text-[13px] font-medium">
+              {cur.name} <span className="text-muted-foreground">· {cur.detail}</span>
+            </span>
+          </span>
+        </button>
+      )}
+      <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3">
+        <div className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-border bg-card/85 p-1 shadow-lg backdrop-blur">
+          <ToggleGroup type="single" value={s.style} onValueChange={(v) => v && s.setStyle(v as typeof s.style)} aria-label="Display style">
+            <ToggleGroupItem value="ballstick" title="Ball and stick (1)">Ball<span className="max-sm:hidden">&nbsp;& stick</span></ToggleGroupItem>
+            <ToggleGroupItem value="spacefill" title="Space filling (2)"><span className="max-sm:hidden">Space&nbsp;</span>fill</ToggleGroupItem>
+            <ToggleGroupItem value="tube" title="Tubes / licorice (3)">Tube</ToggleGroupItem>
+            <ToggleGroupItem value="wireframe" title="Wireframe (4)">Wire</ToggleGroupItem>
+          </ToggleGroup>
+          <div className="h-5 w-px bg-border" />
+          <Tip label="Tab: Object mode picks whole groups, Edit mode picks single atoms" side="top">
+            <Button variant="ghost" size="sm" onClick={s.toggleEditMode} className="sm:min-w-24">
+              <BoxesIcon /> {s.editMode === 'object' ? 'Object' : 'Edit'}<span className="max-sm:hidden"> mode</span>
+            </Button>
+          </Tip>
+          <Tip label="Frame the molecule" shortcut="Home" side="top">
+            <Button variant="ghost" size="icon-sm" onClick={s.requestFrame} aria-label="Frame">
+              <FocusIcon />
+            </Button>
+          </Tip>
+        </div>
+      </div>
+    </>
+  );
+}
+
 
 function Measurements() {
   const mol = useEditor((s) => s.mol);
@@ -132,13 +332,23 @@ function Measurements() {
   const shown = kind ? value.toFixed(kind === 'Distance' ? 4 : 2) : '';
   return (
     <section>
-      <h3>Selection</h3>
-      <p className="muted">
-        {sel.length ? `${sel.length} of ${mol.atoms.length} atoms` : `${mol.atoms.length} atoms, none selected`}
-      </p>
+      <h3>
+        Selection
+        <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-[11px] font-normal text-muted-foreground">
+          {sel.length ? `${sel.length} of ${mol.atoms.length} atoms` : `${mol.atoms.length} atoms`}
+        </span>
+      </h3>
       {kind ? (
-        <label className="measure-edit">
-          {kind} {sel.map(label).join('–')}
+        <label className="measure-edit rounded-lg border border-border bg-background/50 p-3">
+          <span className="flex items-baseline justify-between gap-2">
+            <span className="text-xs text-muted-foreground">
+              {kind} <span className="font-mono">{sel.map(label).join('–')}</span>
+            </span>
+            <span className="font-mono text-2xl font-semibold tracking-tight text-foreground">
+              <NumberFlow value={value} format={{ minimumFractionDigits: kind === 'Distance' ? 3 : 1, maximumFractionDigits: kind === 'Distance' ? 3 : 1 }} />
+              <span className="ml-0.5 text-base text-muted-foreground">{unit}</span>
+            </span>
+          </span>
           <span className="row-inline">
             <input
               id="internal-coordinate"
@@ -151,39 +361,12 @@ function Measurements() {
             />
             <span>{unit}</span>
           </span>
-          <span className="muted small">Type a value and press Enter; the side of the last picked atom moves.</span>
+          <span className="muted small">Type a new value and press Enter; the side of the last picked atom moves.</span>
         </label>
       ) : (
         <p className="muted small">Pick 2, 3 or 4 atoms (Shift+click) to measure and set a distance, angle or dihedral.</p>
       )}
       <SelectionActions />
-    </section>
-  );
-}
-
-function FragmentLibrary() {
-  const insert = useEditor((s) => s.insertFragment);
-  const [choice, setChoice] = useState('Methyl');
-  const cats = [...new Set(FRAGMENTS.map((f) => f.category))];
-  const frag = FRAGMENTS.find((f) => f.name === choice);
-  return (
-    <section>
-      <h3>Fragment library</h3>
-      <div className="row-inline">
-        <select id="fragment-choice" aria-label="Fragment" value={choice} onChange={(e) => setChoice(e.target.value)}>
-          {cats.map((c) => (
-            <optgroup key={c} label={c}>
-              {FRAGMENTS.filter((f) => f.category === c).map((f) => (
-                <option key={f.name}>{f.name}</option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-        <button onClick={() => insert(choice)}>Insert</button>
-      </div>
-      <p className="muted small">
-        {frag?.capDir ? 'Substituent: select one H first, and it is replaced by this group.' : 'Placed next to the molecule as a new group you can move with G and R.'}
-      </p>
     </section>
   );
 }
@@ -332,15 +515,89 @@ function EmbedShell() {
   return <EmbedApp />;
 }
 
+function useIsNarrow() {
+  const q = '(max-width: 767px)';
+  const [narrow, setNarrow] = useState(() => typeof matchMedia !== 'undefined' && matchMedia(q).matches);
+  useEffect(() => {
+    const m = matchMedia(q);
+    const on = () => setNarrow(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return narrow;
+}
+
+/** The side panel: Build / Results / Animate tabs instead of one long scroll. */
+function SidePanel({ tab, setTab }: { tab: string; setTab: (t: string) => void }) {
+  const log = useEditor((s) => s.log);
+  const folder = useFolder((f) => f.name);
+  return (
+    <Tabs value={tab} onValueChange={setTab} className="h-full min-h-0 gap-0">
+      <div className="border-b border-border p-2">
+        <TabsList className="w-full">
+          <TabsTrigger value="build">
+            <RulerIcon /> Build
+          </TabsTrigger>
+          <TabsTrigger value="results">
+            <ActivityIcon /> Results
+            {(log || folder) && <span className="size-1.5 rounded-full bg-primary" />}
+          </TabsTrigger>
+          <TabsTrigger value="animate">
+            <ClapperboardIcon /> Animate
+          </TabsTrigger>
+        </TabsList>
+      </div>
+      <div className="panel min-h-0 flex-1 overflow-y-auto">
+        <TabsContent value="build" forceMount className="data-[state=inactive]:hidden">
+          <Measurements />
+          <Outliner />
+          <JobPanel />
+        </TabsContent>
+        <TabsContent value="results" forceMount className="data-[state=inactive]:hidden">
+          <FolderPanel />
+          <Results />
+          {!log && !folder && (
+            <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
+              <div className="grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground">
+                <ActivityIcon className="size-6" />
+              </div>
+              <div className="font-medium">No Gaussian output open</div>
+              <p className="text-xs text-muted-foreground">Open a .log or .out file to see energies, optimisation steps and vibrations, or open a whole folder to compare jobs.</p>
+            </div>
+          )}
+        </TabsContent>
+        <TabsContent value="animate" forceMount className="data-[state=inactive]:hidden">
+          <Animator />
+        </TabsContent>
+      </div>
+    </Tabs>
+  );
+}
+
+const IMPORTANT = /saved|exported|export failed|failed|cleaned|could not|error|inserted|replaced|opened/i;
+
 function FullApp() {
   const fileInput = useRef<HTMLInputElement>(null);
   const message = useEditor((s) => s.message);
   const transform = useEditor((s) => s.transform);
   const box = useEditor((s) => s.box);
+  const log = useEditor((s) => s.log);
+  const folderName = useFolder((f) => f.name);
   const [help, setHelp] = useState(false);
   const [palette, setPalette] = useState(false);
+  const [tab, setTab] = useState('build');
+  const [drawer, setDrawer] = useState(false);
+  const narrow = useIsNarrow();
   const folderPicker = useFolderPicker();
   const [dragOver, setDragOver] = useState(false);
+
+  // jump to the Results tab when an output or folder opens
+  useEffect(() => void (log && setTab((t) => (t === 'build' ? 'results' : t))), [log]);
+  useEffect(() => void (folderName && setTab('results')), [folderName]);
+  // short, important messages also show as a toast
+  useEffect(() => {
+    if (message && IMPORTANT.test(message) && !/^Opened|Rendering/.test(message)) toast(message, { id: 'status' });
+  }, [message]);
 
   const openFile = async (file: File) => {
     const st = useEditor.getState();
@@ -363,8 +620,8 @@ function FullApp() {
     }
     if (OPTIONS.style) st.setStyle(OPTIONS.style);
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement)?.closest?.('input,textarea,select');
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      const typing = (e.target as HTMLElement)?.closest?.('input,textarea,select,[cmdk-input]');
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'f' || e.key.toLowerCase() === 'k')) {
         e.preventDefault();
         setPalette(true);
       }
@@ -385,85 +642,101 @@ function FullApp() {
   }, []);
 
   return (
-    <div
-      className={`app ${dragOver ? 'drag' : ''}`}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setDragOver(true);
-      }}
-      onDragLeave={() => setDragOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setDragOver(false);
-        const files = Array.from(e.dataTransfer.files);
-        // several files dropped at once: treat them as a folder
-        if (files.length > 1) void useFolder.getState().setFolder(`${files.length} dropped files`, files);
-        else if (files[0]) openFile(files[0]);
-      }}
-    >
-      <Toolbar onOpen={() => fileInput.current?.click()} onSearch={() => setPalette(true)} onFolder={folderPicker.pick} />
-      {folderPicker.input}
-      <SearchPalette
-        open={palette}
-        onClose={() => setPalette(false)}
-        hooks={{
-          onOpen: () => fileInput.current?.click(),
-          onSave: (fmt) => {
-            const s = useEditor.getState();
-            download(`${baseName(s.fileName)}.${fmt}`, writeByFormat(s.mol, fmt));
-          },
-          onHelp: () => setHelp(true),
-          onFolder: folderPicker.pick,
+    <TooltipProvider>
+      <div
+        className={`app grid h-full [grid-template-areas:'tb_tb_tb'_'rail_stage_side'_'status_status_status'] grid-cols-[auto_1fr_340px] grid-rows-[auto_1fr_auto] max-lg:grid-cols-[auto_1fr_300px] max-md:grid-cols-1 max-md:grid-rows-[auto_auto_1fr_auto] max-md:[grid-template-areas:'tb'_'rail'_'stage'_'status'] ${dragOver ? 'drag' : ''}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragOver(true);
         }}
-      />
-      <input
-        ref={fileInput}
-        type="file"
-        accept=".xyz,.gjf,.com,.mol,.sdf,.log,.out"
-        hidden
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) openFile(f);
-          e.target.value = '';
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragOver(false);
+          const files = Array.from(e.dataTransfer.files);
+          // several files dropped at once: treat them as a folder
+          if (files.length > 1) void useFolder.getState().setFolder(`${files.length} dropped files`, files);
+          else if (files[0]) openFile(files[0]);
         }}
-      />
-      <main className="stage">
-        <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} />
-        {box && <div className="box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
-        {transform && <div className="hud">{transform.text}<span className="muted"> · type a number · Enter/click confirm · Esc cancel</span></div>}
-        {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com, .mol/.sdf or Gaussian .log file (or several to compare them)</div>}
-      </main>
-      <aside className="side">
-        <FolderPanel />
-        <Results />
-        <Measurements />
-        <FragmentLibrary />
-        <Outliner />
-        <Animator />
-        <JobPanel />
-      </aside>
-      <footer className="status">
-        <span>{message}</span>
-        <button className="link" onClick={() => setHelp(true)}>Shortcuts (?)</button>
-      </footer>
-      {help && (
-        <div className="modal" onClick={() => setHelp(false)}>
-          <div className="card" onClick={(e) => e.stopPropagation()}>
-            <h2>Keyboard shortcuts</h2>
-            <table>
-              <tbody>
-                {SHORTCUTS.map(([k, v]) => (
-                  <tr key={k}>
-                    <td><kbd>{k}</kbd></td>
-                    <td>{v}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <button onClick={() => setHelp(false)}>Close</button>
-          </div>
-        </div>
-      )}
-    </div>
+      >
+        <TopBar onOpen={() => fileInput.current?.click()} onSearch={() => setPalette(true)} onFolder={folderPicker.pick} onHelp={() => setHelp(true)} onPanel={() => setDrawer(true)} />
+        {folderPicker.input}
+        <SearchPalette
+          open={palette}
+          onClose={() => setPalette(false)}
+          hooks={{
+            onOpen: () => fileInput.current?.click(),
+            onSave: (fmt) => {
+              const s = useEditor.getState();
+              download(`${baseName(s.fileName)}.${fmt}`, writeByFormat(s.mol, fmt));
+            },
+            onHelp: () => setHelp(true),
+            onFolder: folderPicker.pick,
+          }}
+        />
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".xyz,.gjf,.com,.mol,.sdf,.log,.out"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) openFile(f);
+            e.target.value = '';
+          }}
+        />
+        <ToolRail />
+        <main className="stage relative min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
+          <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} />
+          <ViewOverlay />
+          {box && <div className="box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
+          {transform && (
+            <div className="hud">
+              {transform.text}
+              <span className="muted"> · type a number · Enter/click confirm · Esc cancel</span>
+            </div>
+          )}
+          {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com, .mol/.sdf or Gaussian .log file (or several to compare them)</div>}
+        </main>
+        {narrow ? (
+          <Drawer.Root open={drawer} onOpenChange={setDrawer}>
+            <Drawer.Portal>
+              <Drawer.Overlay className="fixed inset-0 z-40 bg-black/50" />
+              <Drawer.Content className="side fixed inset-x-0 bottom-0 z-50 flex h-[82vh] flex-col rounded-t-2xl border-t border-border bg-card outline-none">
+                <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/40" />
+                <Drawer.Title className="sr-only">Panels</Drawer.Title>
+                <SidePanel tab={tab} setTab={setTab} />
+              </Drawer.Content>
+            </Drawer.Portal>
+          </Drawer.Root>
+        ) : (
+          <aside className="side flex min-h-0 flex-col border-l border-border bg-card [grid-area:side]">
+            <SidePanel tab={tab} setTab={setTab} />
+          </aside>
+        )}
+        <footer className="status flex h-7 items-center justify-between gap-3 border-t border-border bg-card px-3 text-xs text-muted-foreground [grid-area:status]">
+          <span className="truncate">{message}</span>
+          <button className="shrink-0 cursor-pointer text-primary hover:underline" onClick={() => setHelp(true)}>
+            Shortcuts (?)
+          </button>
+        </footer>
+        <Dialog open={help} onOpenChange={setHelp}>
+          <DialogContent>
+            <DialogTitle>Keyboard shortcuts</DialogTitle>
+            <DialogDescription className="sr-only">Every keyboard shortcut in Clausto</DialogDescription>
+            <div className="divide-y divide-border text-sm">
+              {SHORTCUTS.map(([k, v]) => (
+                <div key={k} className="grid grid-cols-[minmax(0,13rem)_1fr] gap-3 py-1.5">
+                  <kbd className="text-[12px] text-primary">{k}</kbd>
+                  <span className="text-muted-foreground">{v}</span>
+                </div>
+              ))}
+            </div>
+          </DialogContent>
+        </Dialog>
+        <Toaster position="bottom-right" theme="system" offset={{ bottom: 40, right: 16 }} toastOptions={{ classNames: { toast: '!bg-popover !border-border !text-popover-foreground', description: '!text-muted-foreground' } }} />
+      </div>
+    </TooltipProvider>
   );
 }
+

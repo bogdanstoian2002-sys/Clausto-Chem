@@ -23,6 +23,11 @@ const server = createServer(async (req, res) => {
 const port = server.address().port;
 
 let failures = 0;
+const tab = (pg, name) => pg.getByRole('tab', { name }).click();
+const saveAs = async (pg, fmt) => {
+  await pg.getByRole('button', { name: 'File', exact: true }).click();
+  await pg.getByRole('menuitem', { name: { xyz: '.xyz', mol: '.mol (MDL)', sdf: '.sdf' }[fmt], exact: true }).click();
+};
 const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
   if (!ok) failures++;
@@ -108,10 +113,46 @@ await page.evaluate(() => window.clausto.getState().setSelection([20]));
 await page.keyboard.press('x');
 s = await state();
 check('X deletes the selected atom', s.n === 20);
+const clBefore = await page.evaluate(() => window.clausto.getState().mol.atoms.filter((a) => a.element === 'Cl').length);
 await page.evaluate(() => window.clausto.getState().setAddElement('Cl'));
 await page.evaluate(() => window.clausto.getState().addAtomNear(0));
-s = await state();
-check('adds a bonded Cl', s.n === 21);
+const clAdded = await page.evaluate(() => { const m = window.clausto.getState().mol; const i = m.atoms.length - 1; return { el: m.atoms[i].element, bonded: m.bonds.some((b) => (b.a === i && b.b === 0) || (b.b === i && b.a === 0)), cl: m.atoms.filter((a) => a.element === 'Cl').length }; });
+check('adds a bonded Cl (replacing an H if the atom was full)', clAdded.cl === clBefore + 1 && clAdded.el === 'Cl' && clAdded.bonded, JSON.stringify(clAdded));
+
+// GaussView-style builder: periodic table + geometry, then grow from an H
+await page.click('button[aria-label="Element and fragment builder"]');
+await page.getByRole('grid', { name: 'Periodic table' }).getByRole('button', { name: 'Nitrogen', exact: true }).click();
+await page.getByRole('option', { name: /Trigonal planar/ }).click();
+const pickedType = await page.evaluate(() => window.clausto.getState().addType);
+check('periodic table + geometry picks an atom type', pickedType === 'N:trigonal', pickedType);
+await page.keyboard.press('Escape');
+const built = await page.evaluate(() => {
+  const st = window.clausto.getState();
+  st.load({ atoms: [], bonds: [], groups: [], job: st.mol.job }, 'new.gjf');
+  st.setAddType('C:tetrahedral');
+  st.addAtomAt([0, 0, 0]);
+  const methane = window.clausto.getState().mol.atoms.length;
+  const h = window.clausto.getState().mol.atoms.findIndex((a) => a.element === 'H');
+  window.clausto.getState().addAtomNear(h);
+  const m = window.clausto.getState().mol;
+  return { methane, c: m.atoms.filter((a) => a.element === 'C').length, h: m.atoms.filter((a) => a.element === 'H').length };
+});
+check('Carbon Tetrahedral places CH4, clicking an H grows ethane', built.methane === 5 && built.c === 2 && built.h === 6, JSON.stringify(built));
+// drag out a bonded atom with the mouse (Add tool): press on an atom, drag, release
+await page.evaluate(() => { const st = window.clausto.getState(); st.load({ atoms: [], bonds: [], groups: [], job: st.mol.job }, 'drag.gjf'); st.setAddType('C:atom'); st.addAtomAt([0, 0, 0]); st.setAddType('O:bent'); st.requestFrame(); });
+await page.waitForTimeout(400);
+const scr = await page.evaluate(() => { const c = document.querySelector('canvas').getBoundingClientRect(); return { x: c.x + c.width / 2, y: c.y + c.height / 2 }; });
+const beforeDrag = await page.evaluate(() => window.clausto.getState().mol.atoms.length);
+await page.mouse.move(scr.x, scr.y);
+await page.mouse.down();
+await page.mouse.move(scr.x + 60, scr.y - 40, { steps: 6 });
+const ghost = await page.evaluate(() => !!window.clausto.getState().ghost);
+await page.mouse.move(scr.x + 120, scr.y - 80, { steps: 6 });
+await page.mouse.up();
+const afterDrag = await page.evaluate(() => { const m = window.clausto.getState().mol; return { n: m.atoms.length, o: m.atoms.filter((a) => a.element === 'O').length }; });
+check('dragging from an atom pulls out a bonded O (with a ghost preview)', afterDrag.o === 1 && afterDrag.n === beforeDrag + 2 && ghost, JSON.stringify({ beforeDrag, ...afterDrag, ghost }));
+await page.evaluate(() => window.clausto.getState().setTool('select'));
+
 
 // open a .gjf via the file input
 await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'test.gjf', mimeType: 'text/plain', buffer: Buffer.from('%chk=a.chk\n#p hf/sto-3g\n\nt\n\n0 1\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\nX 0 0 1\n\n') });
@@ -165,6 +206,7 @@ check('Dummy at centroid adds an X atom', dummy.element === 'X');
 await page.keyboard.press('Control+z');
 s = await state();
 check('undo removes the dummy', s.n === 4);
+await tab(page, 'Build');
 // ---- Phase 2b: internal coordinates and fragments ----
 await page.evaluate(() => { const s = window.clausto.getState(); s.load(s.mol, 'water.gjf'); if (s.editMode !== 'edit') s.toggleEditMode(); });
 await page.evaluate(() => window.clausto.getState().setSelection([0, 1]));
@@ -179,13 +221,20 @@ const ang = await page.evaluate(() => document.querySelector('#internal-coordina
 check('typing an angle sets it', Math.abs(parseFloat(ang) - 120) < 0.01, ang);
 // the earlier F test bonded H1-H2; remove that so H1 is a terminal atom again
 await page.evaluate(() => { const s = window.clausto.getState(); s.setSelection([1, 2]); s.bondSelected(null); s.setSelection([1]); });
-await page.selectOption('#fragment-choice', 'Methyl');
-await page.getByRole('button', { name: 'Insert' }).click();
+await page.click('button[aria-label="Element and fragment builder"]');
+await page.getByRole('tab', { name: 'Fragments' }).click();
+await page.getByRole('button', { name: 'Methyl', exact: true }).click();
+await page.keyboard.press('Escape');
+await page.evaluate(() => window.clausto.getState().addAtomNear(1));
 s = await state();
 check('Methyl replaces the selected H (O-H becomes O-CH3)', s.n === 4 - 1 + 4, `${s.n} atoms`);
 await page.evaluate(() => window.clausto.getState().clearSelection());
-await page.selectOption('#fragment-choice', 'Na+');
-await page.getByRole('button', { name: 'Insert' }).click();
+await page.click('button[aria-label="Element and fragment builder"]');
+await page.getByRole('button', { name: 'Ions' }).click();
+await page.getByRole('button', { name: 'Na+', exact: true }).click();
+await page.keyboard.press('Escape');
+await page.evaluate(() => window.clausto.getState().addAtomAt([6, 0, 0]));
+await page.evaluate(() => window.clausto.getState().setTool('select'));
 const job = await page.evaluate(() => window.clausto.getState().mol.job.charge);
 check('inserting Na+ adds +1 to the job charge', job === 1);
 // ---- Phase 3: broom ----
@@ -225,6 +274,7 @@ await page.waitForFunction(() => window.clausto.getState().fileName === 'water.l
 let L = await page.evaluate(() => { const s = window.clausto.getState(); return { frames: s.log?.frames.length, frame: s.frame, modes: s.log?.modes.length, n: s.mol.atoms.length }; });
 check('opens a Gaussian .log with its steps and modes', L.frames === 4 && L.frame === 3 && L.modes === 3 && L.n === 3, JSON.stringify(L));
 check('shows normal termination', await page.getByText('Normal termination (2 jobs)').isVisible());
+await tab(page, 'Results');
 await page.locator('#step-slider').fill('0');
 const z0 = await page.evaluate(() => window.clausto.getState().mol.atoms[0].position[2]);
 check('step slider shows the first geometry', Math.abs(z0 - 0.124444) < 1e-6, String(z0));
@@ -251,6 +301,7 @@ const mp2 = String(logText).split('\n').slice(0, 1).join('\n') + [
 ].join('\n');
 await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water-mp2.log', mimeType: 'text/plain', buffer: Buffer.from(mp2) });
 await page.waitForFunction(() => window.clausto.getState().fileName === 'water-mp2.log');
+await tab(page, 'Results');
 const kv = (await page.locator('.results .kv').innerText()).replace(/\s+/g, ' ');
 check('an MP2 output shows the MP2 energy and its HOMO / LUMO', /SCF energy \(HF\) -74\.96\d+ Ha/.test(kv) && /MP2 energy -75\.00228\d* Ha/.test(kv) && /HOMO \/ LUMO -10\.56 \/ 15\.53 eV/.test(kv), kv);
 await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water.log', mimeType: 'text/plain', buffer: logText });
@@ -259,20 +310,20 @@ await page.waitForFunction(() => window.clausto.getState().fileName === 'water.l
 // Ctrl+F search palette
 await page.evaluate(() => { document.activeElement?.blur(); window.clausto.getState().setTool('select'); });
 await page.keyboard.press('Control+f');
-await page.waitForSelector('#palette-input');
-check('Ctrl+F opens the search bar', await page.locator('#palette-input').isVisible());
-await page.fill('#palette-input', 'vibration 3');
+await page.waitForSelector('[cmdk-input]');
+check('Ctrl+F opens the search bar', await page.locator('[cmdk-input]').isVisible());
+await page.fill('[cmdk-input]', 'vibration 3');
 await page.keyboard.press('Enter');
 await page.waitForTimeout(100);
 check('searching "vibration 3" and pressing Enter animates mode 3', (await page.evaluate(() => window.clausto.getState().mode)) === 2);
 await page.evaluate(() => window.clausto.getState().setMode(null));
 await page.keyboard.press('Control+f');
-await page.fill('#palette-input', 'chlorene');
+await page.fill('[cmdk-input]', 'chlorene');
 await page.waitForFunction(() => /Did you mean/.test(document.querySelector('.palette .note')?.textContent ?? ''), null, { timeout: 3000 }).catch(() => {});
 const noteText = await page.locator('.palette .note').first().innerText();
-const firstSug = await page.locator('.palette li').first().innerText();
+const firstSug = await page.locator('.palette [cmdk-item]').first().innerText();
 check('a typo gives "did you mean" suggestions', /Did you mean/.test(noteText) && /Chlorine/.test(firstSug), firstSug);
-await page.locator('.palette li').first().click();
+await page.locator('.palette [cmdk-item]').first().click();
 check('clicking a suggestion runs it', (await page.evaluate(() => window.clausto.getState().addElement)) === 'Cl');
 await page.evaluate(() => window.clausto.getState().setTool('select'));
 
@@ -282,6 +333,7 @@ await page.evaluate(() => {
   const m = st.mol;
   st.commit({ ...m, atoms: [...m.atoms, { element: 'Na', position: [6, 0, 0] }] });
 });
+await tab(page, 'Build');
 await page.waitForSelector('#outliner-filter');
 const rows = await page.locator('.outliner li').count();
 check('outliner lists separate molecules', rows === 2, `${rows} rows: ` + (await page.locator('.outliner').innerText()).replace(/\n/g, ' | '));
@@ -302,6 +354,7 @@ await page.fill('#outliner-filter', '');
 const readGlb = (buf) => { const len = buf.readUInt32LE(12); return JSON.parse(buf.subarray(20, 20 + len).toString('utf8')); };
 await page.evaluate(() => { const st = window.clausto.getState(); st.setMode(null); st.load(st.mol, 'pose.gjf'); });
 const nAtoms = await page.evaluate(() => window.clausto.getState().mol.atoms.length);
+await tab(page, 'Animate');
 await page.click('#add-keyframe');
 await page.evaluate(() => { const st = window.clausto.getState(); const m = st.mol; st.commit({ ...m, atoms: m.atoms.map((a, i) => ({ ...a, position: i === 0 ? [a.position[0] + 1, a.position[1], a.position[2]] : a.position })) }); });
 await page.click('#add-keyframe');
@@ -351,6 +404,7 @@ check('optimisation saves as an animated GIF', dl.suggestedFilename() === 'water
 const ircText = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'irc-h2-synthetic.log'));
 await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'irc-h2.log', mimeType: 'text/plain', buffer: ircText });
 await page.waitForFunction(() => window.clausto.getState().fileName === 'irc-h2.log');
+await tab(page, 'Animate');
 await page.selectOption('#anim-source', 'optimisation');
 const ircUi = await page.evaluate(() => ({ opt: document.querySelector('#anim-source option[value="optimisation"]')?.textContent, label: document.querySelector('label[for="step-slider"]')?.textContent }));
 [dl] = await Promise.all([page.waitForEvent('download'), page.click('#export-glb')]);
@@ -415,6 +469,7 @@ await page.selectOption('#anim-source', 'still');
 const objText = readFileSync(await dl.path(), 'utf8');
 check('still model saves as .obj (one object per element)', dl.suggestedFilename() === 'sn2.obj' && (objText.match(/^o /gm) ?? []).length === 4, `${dl.suggestedFilename()} ${(objText.match(/^o /gm) ?? []).length}`);
 
+await tab(page, 'Results');
 // Folder workspace: several outputs at once, status and relative energies, click to open
 const variant = (dE) => Buffer.from(logText.toString().replace(/-76\.4089533889/g, (-76.4089533889 + dE).toFixed(10)));
 await page.evaluate(() => { document.activeElement?.blur(); window.clausto.getState().play(null); });
@@ -439,7 +494,7 @@ const csvText = readFileSync(await dl.path(), 'utf8').trim().split('\n');
 check('folder table saves as CSV', csvText.length === 4 && csvText[0].startsWith('file,formula,status') && csvText[2].includes('series/b.log') && dl.suggestedFilename() === 'series-energies.csv', csvText[2]);
 // Inside a claude.ai preview, saves go through the viewer's downloads capability; .glb/.gjf get zipped
 await page.evaluate(() => { window.claude = { use: async () => ({ save: async (r) => { window.__saved = { filename: r.filename, bytes: Array.from(new Uint8Array(await r.data.arrayBuffer())) }; return { status: 'saved' }; } }) }; });
-await page.selectOption('select[aria-label="Save in another format"]', 'xyz');
+await saveAs(page, 'xyz');
 await page.waitForFunction(() => window.__saved);
 const saved = await page.evaluate(() => window.__saved);
 const { writeFileSync } = await import('node:fs');
@@ -452,7 +507,7 @@ check('in the preview, a .xyz save is offered as a valid .zip', saved.filename =
 
 // .mol round trip through the UI and the new render styles
 await page.evaluate(() => window.__saved = null);
-await page.selectOption('select[aria-label="Save in another format"]', 'mol');
+await saveAs(page, 'mol');
 await page.waitForFunction(() => window.__saved);
 const molSaved = await page.evaluate(() => window.__saved);
 const molZip = Buffer.from(molSaved.bytes);
@@ -525,7 +580,7 @@ await desk.addInitScript(() => {
 await desk.goto(`http://localhost:${port}/`);
 await desk.waitForFunction(() => window.clausto?.getState().fileName === 'opened.xyz');
 check('desktop: opens the file the app was started with', (await desk.evaluate(() => window.clausto.getState().mol.atoms.length)) === 3);
-await desk.selectOption('select[aria-label="Save in another format"]', 'xyz');
+await saveAs(desk, 'xyz');
 await desk.waitForFunction(() => window.__deskCalls.some((c) => c.cmd === 'save_file'));
 const deskSave = await desk.evaluate(() => ({ call: window.__deskCalls.find((c) => c.cmd === 'save_file'), msg: document.querySelector('.status')?.textContent ?? '', sw: navigator.serviceWorker?.controller ? 'yes' : 'no', install: !!document.querySelector('button[title*="Install"]') }));
 check('desktop: saves straight to Downloads, no service worker or install button', deskSave.call.name === 'opened.xyz' && deskSave.call.size > 20 && deskSave.msg.includes('Saved to /home/me/Downloads/opened.xyz') && !deskSave.install, JSON.stringify(deskSave));
