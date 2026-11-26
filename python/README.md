@@ -2,7 +2,7 @@
 
 Small Python helpers for batch scripts over a folder of Gaussian files. A script turns a folder of `.log`
 files into an Excel (`.xlsx`) or `.csv` table: energies, ΔE/ΔG, imaginary frequencies, HOMO/LUMO, bond
-lengths across a series, job status. The Clausto desktop app will run these scripts from its sidebar.
+lengths across a series, job status. The Clausto desktop app runs these scripts too: open a folder there and use *Run a Python script on this folder* (it brings its own copy of this package and uses your Python 3).
 Until then, run them from a terminal.
 
 No dependencies; install `openpyxl` for `.xlsx` output (otherwise reports are saved as `.csv`).

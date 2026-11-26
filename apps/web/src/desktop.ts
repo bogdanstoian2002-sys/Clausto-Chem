@@ -32,3 +32,29 @@ export async function receiveOpenedFiles(open: (name: string, text: string) => v
   await t.event.listen('files-opened', () => void take());
   await take();
 }
+
+export interface NativeFolder {
+  dir: string;
+  name: string;
+  files: { path: string; text: string }[];
+}
+
+/** Ask for a folder with the system dialog and read its chemistry files (null if cancelled). */
+export const openNativeFolder = () => tauri()!.core.invoke<NativeFolder | null>('open_folder');
+/** Read a folder again, e.g. after a script wrote a report into it. */
+export const rereadFolder = (dir: string) => tauri()!.core.invoke<NativeFolder | null>('reread_folder', { dir });
+/** Ask for a .py script (null if cancelled). */
+export const pickScript = () => tauri()!.core.invoke<string | null>('pick_script');
+/** The Python 3 the app will use (null version if none) and the built-in ClaustoAPI templates. */
+export const pythonInfo = () => tauri()!.core.invoke<{ version: string | null; templates: string[] }>('python_info');
+/** Run a ClaustoAPI script (a template name or a .py path) over a folder. */
+export const runScript = (script: string, folder: string) => tauri()!.core.invoke<{ ok: boolean; stdout: string; stderr: string }>('run_script', { script, folder });
+
+/** Turn a folder read by the desktop app into File objects shaped like a browser folder pick. */
+export function folderFiles(f: NativeFolder): File[] {
+  return f.files.map((x) => {
+    const file = new File([x.text], x.path.split('/').pop() ?? x.path, { type: 'text/plain' });
+    Object.defineProperty(file, 'webkitRelativePath', { value: `${f.name}/${x.path}` });
+    return file;
+  });
+}

@@ -19,7 +19,7 @@ pnpm e2e          # browser smoke test against the build (first time: npx playwr
 | `packages/io` | `.xyz` and Gaussian `.gjf`/`.com` readers and writers. |
 | `packages/viewport` | React Three Fiber scene, editor store, mouse and keyboard controller (Blender-style transforms). |
 | `apps/web` | The web app: toolbar, side panel, file open/save. |
-| `apps/desktop/src-tauri` | The desktop app (Tauri): native window, file associations, saving to Downloads. |
+| `apps/desktop/src-tauri` | The desktop app (Tauri): native window, file associations, saving to Downloads, running ClaustoAPI scripts. |
 | `python` | ClaustoAPI: batch scripts over folders of Gaussian outputs. |
 
 In the browser console, `clausto.getState()` gives the editor state (molecule, selection, actions), which is handy for debugging and quick scripting.
@@ -59,6 +59,12 @@ The service worker only registers in production builds on a top-level page, neve
 small: it hands the page any file the app was opened with (double-clicking a `.gjf`, `.log`, `.xyz`, `.mol` or `.sdf`
 once Clausto is the handler) and saves exports straight into the Downloads folder without overwriting anything. The
 page talks to it through `window.__TAURI__` (see `apps/web/src/desktop.ts`); in a browser that code does nothing.
+
+**Python scripts:** in the desktop app, *Open folder* uses the system dialog, so the folder panel knows the real
+path and offers *Run a Python script on this folder*: a built-in template or any `.py` file. The installer ships the
+`python/clausto_api` package (as a bundle resource) and runs `python -m clausto_api run <script> <folder>` with the
+user's own Python 3 (`$CLAUSTO_PYTHON`, else `py -3` on Windows, `python3`, `python`), with the bundled package on
+`PYTHONPATH`. Reports land in the folder and the table re-reads it.
 
 **Installers without a local Rust setup:** on GitHub, open **Actions → Desktop app → Run workflow**. When it finishes,
 the run page has `clausto-windows` (.msi and .exe), `clausto-macos` (.dmg, Apple silicon and Intel) and
