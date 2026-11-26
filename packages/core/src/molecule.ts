@@ -157,3 +157,40 @@ export function suggestBondedPosition(mol: Molecule, i: number, newElement: stri
 export function moleculeFromAtoms(atoms: Atom[], job: Partial<GaussianJob> = {}): Molecule {
   return assignBondOrders({ atoms, bonds: perceiveBonds(atoms), groups: [], job: { ...defaultJob(), ...job } });
 }
+
+/** Connected pieces of the molecule (separate molecules, ions, solvent), each as a list of atom indices. */
+export function components(mol: Molecule): number[][] {
+  const seen = new Set<number>();
+  const out: number[][] = [];
+  for (let s = 0; s < mol.atoms.length; s++) {
+    if (seen.has(s)) continue;
+    const comp: number[] = [];
+    const stack = [s];
+    seen.add(s);
+    while (stack.length) {
+      const i = stack.pop()!;
+      comp.push(i);
+      for (const j of neighbors(mol, i)) if (!seen.has(j)) (seen.add(j), stack.push(j));
+    }
+    out.push(comp.sort((a, b) => a - b));
+  }
+  return out;
+}
+
+/** Hill formula (C first, then H, then alphabetical) of a set of atoms; dummies are skipped. */
+export function formula(mol: Molecule, indices: number[]): string {
+  const count = new Map<string, number>();
+  for (const i of indices) {
+    const e = mol.atoms[i].element;
+    if (isDummySymbol(e)) continue;
+    count.set(e, (count.get(e) ?? 0) + 1);
+  }
+  const keys = [...count.keys()].sort((a, b) => {
+    if (count.has('C')) {
+      const rank = (x: string) => (x === 'C' ? 0 : x === 'H' ? 1 : 2);
+      if (rank(a) !== rank(b)) return rank(a) - rank(b);
+    }
+    return a.localeCompare(b);
+  });
+  return keys.map((k) => k + (count.get(k)! > 1 ? count.get(k) : '')).join('');
+}

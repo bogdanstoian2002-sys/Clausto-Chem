@@ -364,6 +364,7 @@ export function Controller() {
         st.say(`Selected ${inside.length} atom(s)`);
         return;
       }
+      if (e.target !== el) return; // released over a panel or popup, not a click in the scene
       if (d.button !== 0 || Math.hypot(p[0] - d.x, p[1] - d.y) > 4) return; // a drag, not a click
       const hit = pickTargets.atoms ? rayAt(p).intersectObject(pickTargets.atoms, false)[0] : undefined;
       const idx = hit?.instanceId;

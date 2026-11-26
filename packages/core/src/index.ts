@@ -8,3 +8,4 @@ export * from './internal';
 export * from './fragments';
 export { FRAGMENTS } from './fragments-data';
 export * from './bondorders';
+export * from './search';
