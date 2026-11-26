@@ -69,5 +69,23 @@ describe('broom', () => {
     expect(r.mol.bonds.find((b) => b.a === 0 && b.b === 1)?.order).toBe(2);
     expect(distance(r.mol.atoms[0].position, r.mol.atoms[1].position)).toBeCloseTo(1.22, 1);
   });
+  it('cleans cisplatin with UFF and keeps it square planar', () => {
+    const atoms: Atom[] = [
+      { element: 'Pt', position: [0, 0, 0] },
+      { element: 'Cl', position: [2.1, 0.3, 0.1] },
+      { element: 'Cl', position: [0.2, 2.5, -0.2] },
+      { element: 'N', position: [-1.9, 0.1, 0.2] },
+      { element: 'N', position: [0.1, -2.2, 0] },
+      ...([[-2.4, 0.9, 0.5], [-2.3, -0.4, -0.6], [-2.2, -0.5, 0.9], [0.9, -2.6, 0.4], [-0.6, -2.7, 0.5], [0.0, -2.5, -0.9]] as Vec3[]).map((position) => ({ element: 'H', position })),
+    ];
+    const r = broom(OCL, moleculeFromAtoms(atoms));
+    expect(r.message).toMatch(/UFF/);
+    const p = r.mol.atoms.map((a) => a.position);
+    expect(distance(p[0], p[1])).toBeCloseTo(2.36, 1);
+    expect(distance(p[0], p[3])).toBeCloseTo(2.05, 1);
+    expect(angleDeg(p[1], p[0], p[2])).toBeCloseTo(90, -1);
+    expect(angleDeg(p[1], p[0], p[3])).toBeGreaterThan(170);
+    expect(angleDeg(p[2], p[0], p[4])).toBeGreaterThan(170);
+    for (const h of [5, 6, 7]) expect(distance(p[3], p[h])).toBeCloseTo(1.04, 1);
+  });
 });
-

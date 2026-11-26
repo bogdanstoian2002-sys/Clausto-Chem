@@ -193,6 +193,16 @@ const co = await atomDist(1, 2);
 check('frozen atoms stay put while the rest is cleaned', Math.abs(cc - Math.hypot(1.7, 0.2)) < 1e-9 && Math.abs(co - 1.43) < 0.08, `C-C ${cc.toFixed(3)}, C-O ${co.toFixed(3)} · ${msg}`);
 const gjf = await page.evaluate(() => window.clausto.getState().mol.atoms.filter((a) => a.frozen).length);
 check('two atoms marked frozen', gjf === 2);
+const cisplatin = '#p hf\n\ncisplatin\n\n0 1\nPt 0 0 0\nCl 2.1 0.3 0.1\nCl 0.2 2.5 -0.2\nN -1.9 0.1 0.2\nN 0.1 -2.2 0\nH -2.4 0.9 0.5\nH -2.3 -0.4 -0.6\nH -2.2 -0.5 0.9\nH 0.9 -2.6 0.4\nH -0.6 -2.7 0.5\nH 0.0 -2.5 -0.9\n\n';
+await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'cisplatin.gjf', mimeType: 'text/plain', buffer: Buffer.from(cisplatin) });
+await page.waitForFunction(() => window.clausto.getState().fileName === 'cisplatin.gjf');
+await page.evaluate(() => window.clausto.getState().say(''));
+await page.getByRole('button', { name: 'Clean (broom)' }).click();
+await page.waitForFunction(() => /Cleaned|failed/.test(window.clausto.getState().message), null, { timeout: 20000 });
+msg = await page.evaluate(() => window.clausto.getState().message);
+const ptcl = await atomDist(0, 1);
+const trans = await page.evaluate(() => { const p = window.clausto.getState().mol.atoms.map((a) => a.position); const u = p[1].map((v, k) => v - p[0][k]); const w = p[3].map((v, k) => v - p[0][k]); return (Math.acos(u.reduce((s, x, k) => s + x * w[k], 0) / Math.hypot(...u) / Math.hypot(...w)) * 180) / Math.PI; });
+check('broom cleans a Pt complex with UFF and keeps it square planar', /UFF/.test(msg) && Math.abs(ptcl - 2.36) < 0.08 && trans > 170, `Pt-Cl ${ptcl.toFixed(3)}, trans ${trans.toFixed(1)}° · ${msg}`);
 // ---- Phase 3b: Gaussian output ----
 const logText = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'water-opt-freq.log'));
 await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water.log', mimeType: 'text/plain', buffer: logText });
