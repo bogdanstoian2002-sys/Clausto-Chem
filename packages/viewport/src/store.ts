@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { type GaussianLog, moleculeFromLog } from '@clausto/io';
 import {
   type Molecule,
   type GaussianJob,
@@ -92,6 +93,17 @@ export interface EditorState {
   /** Run the broom (force-field clean-up). Loads the chemistry engine on first use. */
   runBroom: () => Promise<void>;
   busy: boolean;
+  /** Parsed Gaussian output, when a .log/.out file is open. */
+  log: GaussianLog | null;
+  /** Geometry step of the log that is shown. */
+  frame: number;
+  /** Vibrational mode being animated (index into log.modes), or null. */
+  mode: number | null;
+  modeAmplitude: number;
+  loadLog: (log: GaussianLog, fileName: string) => void;
+  setFrame: (i: number) => void;
+  setMode: (i: number | null) => void;
+  setModeAmplitude: (a: number) => void;
   ungroup: (groupIndex: number) => void;
   renameGroupAt: (groupIndex: number, name: string) => void;
   selectGroup: (groupIndex: number, additive?: boolean) => void;
@@ -133,6 +145,10 @@ export const useEditor = create<EditorState>((set, get) => {
     style: 'ballstick',
     tool: 'select',
     busy: false,
+    log: null,
+    frame: 0,
+    mode: null,
+    modeAmplitude: 0.6,
     editMode: 'object',
     addElement: 'C',
     boxSelecting: false,
@@ -149,8 +165,40 @@ export const useEditor = create<EditorState>((set, get) => {
     revert: () => set({ mol: history.present }),
     load: (mol, fileName) => {
       history = new History(mol);
-      sync(mol, { selection: [], fileName, frameRequest: get().frameRequest + 1, message: `Opened ${fileName}: ${mol.atoms.length} atoms` });
+      sync(mol, { log: null, mode: null, selection: [], fileName, frameRequest: get().frameRequest + 1, message: `Opened ${fileName}: ${mol.atoms.length} atoms` });
     },
+    loadLog: (log, fileName) => {
+      const frame = log.frames.length - 1;
+      const mol = moleculeFromLog(log, frame);
+      history = new History(mol);
+      const jobs = log.terminations.length;
+      const ok = jobs > 0 && log.terminations.every(Boolean);
+      sync(mol, {
+        log,
+        frame,
+        mode: null,
+        selection: [],
+        fileName,
+        frameRequest: get().frameRequest + 1,
+        message: `Opened ${fileName}: ${log.frames.length} geometries, ${log.modes.length} vibrational modes, ${ok ? 'normal termination' : jobs ? 'ERROR termination' : 'no termination line (still running?)'}`,
+      });
+    },
+    setFrame: (i) => {
+      const { log, mol } = get();
+      if (!log || !log.frames[i]) return;
+      const fresh = moleculeFromLog(log, i);
+      // keep the user's job settings and groups when stepping through the geometries
+      const next = { ...fresh, job: mol.job, groups: mol.atoms.length === fresh.atoms.length ? mol.groups : [] };
+      history.replace(next);
+      sync(next, { frame: i, mode: null });
+    },
+    setMode: (mode) => {
+      const { log, frame } = get();
+      if (mode !== null && log && frame !== log.frames.length - 1) get().setFrame(log.frames.length - 1);
+      if (mode === null) set({ mol: history.present });
+      set({ mode });
+    },
+    setModeAmplitude: (modeAmplitude) => set({ modeAmplitude }),
     undo: () => {
       const mol = history.undo();
       sync(mol, { selection: validSelection(get().selection, mol) });
