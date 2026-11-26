@@ -268,7 +268,7 @@ const SHORTCUTS: [string, string][] = [
   ['A, Alt+A', 'Select all (toggle), deselect all'],
   ['B then drag', 'Box select'],
   ['G / R / S', 'Move / rotate / scale the selection'],
-  ['…then X, Y or Z', 'Lock to that axis (press again to unlock)'],
+  ['…then X, Y or Z', 'Lock to that axis (a third press unlocks)'],
   ['…then Shift+X/Y/Z', 'Lock to the plane perpendicular to that axis'],
   ['…press X/Y/Z again', 'Use the selection’s own (local) axis: along the bond for one atom, the ring normal is local Z'],
   ['…then type a number', 'Exact Å, degrees or factor (e.g. G Z 1.5 Enter)'],
