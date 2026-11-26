@@ -88,3 +88,28 @@ describe('components and formula', () => {
     expect(formula(m, [0, 1, 2, 3])).toBe('H2NaO');
   });
 });
+
+describe('localAxes', () => {
+  it('one atom: X along its bond; flat ring: Z is the ring normal', async () => {
+    const { localAxes, moleculeFromAtoms } = await import('./index');
+    const water = moleculeFromAtoms([
+      { element: 'O', position: [0, 0, 0] },
+      { element: 'H', position: [0.96, 0, 0] },
+      { element: 'H', position: [-0.24, 0.93, 0] },
+    ]);
+    const f = localAxes(water, [2]);
+    const r = Math.hypot(-0.24, 0.93);
+    expect(f.x[0]).toBeCloseTo(-0.24 / r, 9);
+    expect(f.x[1]).toBeCloseTo(0.93 / r, 9);
+    const ring = moleculeFromAtoms(
+      Array.from({ length: 6 }, (_, k) => ({ element: 'C', position: [1.4 * Math.cos((k * Math.PI) / 3), 1.4 * Math.sin((k * Math.PI) / 3) * Math.SQRT1_2, 1.4 * Math.sin((k * Math.PI) / 3) * Math.SQRT1_2] as [number, number, number] })),
+    );
+    const g = localAxes(ring, [0, 1, 2, 3, 4, 5]);
+    // the ring lies in the plane spanned by (1,0,0) and (0,1,1)/√2, so its normal is ±(0,-1,1)/√2
+    expect(Math.abs(g.z[1] * -Math.SQRT1_2 + g.z[2] * Math.SQRT1_2)).toBeCloseTo(1, 9);
+    // right-handed and orthonormal
+    const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    expect(dot(g.x, g.y)).toBeCloseTo(0, 9);
+    expect(dot(g.x, g.x)).toBeCloseTo(1, 9);
+  });
+});

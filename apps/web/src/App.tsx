@@ -270,6 +270,7 @@ const SHORTCUTS: [string, string][] = [
   ['G / R / S', 'Move / rotate / scale the selection'],
   ['…then X, Y or Z', 'Lock to that axis (press again to unlock)'],
   ['…then Shift+X/Y/Z', 'Lock to the plane perpendicular to that axis'],
+  ['…press X/Y/Z again', 'Use the selection’s own (local) axis: along the bond for one atom, the ring normal is local Z'],
   ['…then type a number', 'Exact Å, degrees or factor (e.g. G Z 1.5 Enter)'],
   ['Enter or click / Esc or right-click', 'Confirm / cancel'],
   ['X or Delete', 'Delete selected atoms'],

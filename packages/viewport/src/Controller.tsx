@@ -8,6 +8,7 @@ import {
   type Vec3,
   AXIS_VECTORS,
   centroid,
+  localAxes,
   translateAtoms,
   rotateAtoms,
   scaleAtoms,
@@ -27,6 +28,9 @@ interface ActiveTransform {
   axis: Axis | null;
   /** true: Shift+axis, move in the plane perpendicular to `axis`. */
   plane: boolean;
+  /** true: the axis key was pressed twice, so `axis` means the selection's own (local) axis. */
+  local: boolean;
+  frame: Record<Axis, Vec3>;
   numeric: string;
   /** accumulated rotation angle (radians) for smooth unwrapping */
   angle: number;
@@ -47,7 +51,7 @@ export function Controller() {
   const pointer = useRef<[number, number]>([0, 0]);
   const active = useRef<ActiveTransform | null>(null);
   const down = useRef<{ x: number; y: number; button: number } | null>(null);
-  const [guide, setGuide] = useState<{ center: Vec3; axes: Axis[] } | null>(null);
+  const [guide, setGuide] = useState<{ center: Vec3; axes: Axis[]; frame: Record<Axis, Vec3> } | null>(null);
   const frameRequest = useEditor((s) => s.frameRequest);
   const boxSelecting = useEditor((s) => s.boxSelecting);
   const transformStatus = useEditor((s) => s.transform);
@@ -110,7 +114,8 @@ export function Controller() {
 
   // ---------- modal transforms ----------
   const statusText = (t: ActiveTransform, value: string) => {
-    const axisText = t.axis ? (t.plane ? ` plane ⟂${t.axis.toUpperCase()}` : ` along ${t.axis.toUpperCase()}`) : '';
+    const name = t.axis ? `${t.local ? 'local ' : ''}${t.axis.toUpperCase()}` : '';
+    const axisText = t.axis ? (t.plane ? ` plane ⟂${name}` : ` along ${name}`) : '';
     return `${MODE_LABEL[t.mode]}${axisText}: ${value}`;
   };
 
@@ -120,7 +125,7 @@ export function Controller() {
     const st = useEditor.getState();
     const px = pointer.current;
     const num = t.numeric === '' || t.numeric === '-' || t.numeric === '.' ? null : Number.parseFloat(t.numeric);
-    const axisVec = t.axis ? AXIS_VECTORS[t.axis] : null;
+    const axisVec = t.axis ? (t.local ? t.frame[t.axis] : AXIS_VECTORS[t.axis]) : null;
     let mol = t.startMol;
     let value = '';
 
@@ -197,7 +202,7 @@ export function Controller() {
     if (mode !== 'grab' && Math.hypot(startPx[0] - c[0], startPx[1] - c[1]) < 20) startPx = [c[0] + 80, c[1]];
     pointer.current = startPx;
     const a0 = Math.atan2(startPx[1] - c[1], startPx[0] - c[0]);
-    active.current = { mode, startMol: st.mol, indices: [...st.selection], center, startPx, axis: null, plane: false, numeric: '', angle: 0, lastAngle: a0 };
+    active.current = { mode, startMol: st.mol, indices: [...st.selection], center, startPx, axis: null, plane: false, local: false, frame: localAxes(st.mol, st.selection), numeric: '', angle: 0, lastAngle: a0 };
     setGuide(null);
     update();
   };
@@ -216,15 +221,19 @@ export function Controller() {
   const setAxis = (axis: Axis, plane: boolean) => {
     const t = active.current;
     if (!t) return;
-    if (t.axis === axis && t.plane === plane) {
+    // Blender cycle: first press global axis, second press local axis, third press off
+    if (t.axis === axis && t.plane === plane && !t.local) t.local = true;
+    else if (t.axis === axis && t.plane === plane) {
       t.axis = null;
       t.plane = false;
+      t.local = false;
     } else {
       t.axis = axis;
       t.plane = plane;
+      t.local = false;
     }
     const axes: Axis[] = !t.axis ? [] : t.plane ? (['x', 'y', 'z'] as Axis[]).filter((a) => a !== t.axis) : [t.axis];
-    setGuide(axes.length ? { center: t.center, axes } : null);
+    setGuide(axes.length ? { center: t.center, axes, frame: t.local ? t.frame : AXIS_VECTORS } : null);
     update();
   };
 
@@ -418,7 +427,7 @@ export function Controller() {
   return (
     <group>
       {guide.axes.map((a) => {
-        const v = AXIS_VECTORS[a];
+        const v = guide.frame[a];
         const c = guide.center;
         const L = 200;
         return (
