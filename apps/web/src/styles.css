@@ -142,6 +142,11 @@
   .panel p { margin: 0 0 8px; }
 }
 
+/* width of the side panel: notices sit over the 3D view, clear of the panel's buttons */
+:root { --side-w: 340px; }
+@media (max-width: 1023px) { :root { --side-w: 300px; } }
+@media (max-width: 767px) { :root { --side-w: 0px; } }
+
 .muted { color: var(--muted-foreground); }
 .small { font-size: 12px; }
 .hud { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: color-mix(in oklab, black 72%, transparent); backdrop-filter: blur(6px); color: #fff; padding: 6px 12px; border-radius: 8px; font-family: var(--font-mono); font-size: 12.5px; pointer-events: none; max-width: calc(100% - 32px); }
@@ -154,11 +159,30 @@
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .chips button { padding: 4px 8px; font-size: 13px; }
 button.mode { border-style: dashed; }
-.outliner { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
-.outliner li { cursor: pointer; display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: center; padding: 3px 4px; border-radius: 6px; border: 1px solid transparent; }
-.outliner li.active { border-color: var(--primary); }
-.outliner input { width: 100%; min-width: 0; margin: 0; background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; font-size: 13px; }
-.outliner button.pick, .outliner button.x { padding: 2px 7px; }
+.ol-tree { max-height: 19rem; min-height: 3.5rem; overflow-y: auto; resize: vertical; border: 1px solid var(--border); border-radius: var(--radius-md); background: color-mix(in oklab, var(--background) 65%, transparent); padding: 2px 0; }
+.ol-row { display: flex; align-items: center; gap: 4px; height: 22px; padding-right: 2px; font-size: 12.5px; cursor: default; user-select: none; outline: none; }
+.ol-row:nth-child(even) { background: color-mix(in oklab, var(--foreground) 2.5%, transparent); }
+.ol-row:hover { background: color-mix(in oklab, var(--foreground) 7%, transparent); }
+.ol-row:focus-visible { box-shadow: inset 0 0 0 1px var(--ring); }
+.ol-row.sel { background: color-mix(in oklab, var(--primary) 17%, transparent); }
+.ol-row.active { background: color-mix(in oklab, var(--primary) 30%, transparent); }
+.ol-row.sel .ol-name { color: var(--foreground); }
+.ol-row.dim .ol-name, .ol-row.dim .ol-dot { opacity: .4; }
+.ol-row.drop { box-shadow: inset 0 0 0 1.5px var(--primary); background: color-mix(in oklab, var(--primary) 12%, transparent); }
+.ol-indent { width: 14px; align-self: stretch; flex: none; position: relative; }
+.ol-indent::before { content: ''; position: absolute; left: 7px; top: 0; bottom: 0; width: 1px; background: color-mix(in oklab, var(--foreground) 13%, transparent); }
+.ol-twisty { width: 16px; height: 16px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--muted-foreground); cursor: pointer; border-radius: 4px; }
+.ol-twisty svg { transition: transform .12s ease; }
+.ol-twisty.open svg { transform: rotate(90deg); }
+.ol-twisty:hover { color: var(--foreground); }
+.ol-dot { width: 10px; height: 10px; flex: none; margin: 0 2px; border-radius: 999px; box-shadow: inset 0 -1.5px 2px rgba(0,0,0,.35), 0 0 0 1px rgba(0,0,0,.35); }
+.ol-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: color-mix(in oklab, var(--foreground) 88%, transparent); }
+.ol-meta { flex: none; font-family: var(--font-mono); font-size: 10.5px; color: var(--muted-foreground); min-width: 1.5rem; text-align: right; }
+.ol-eye, .ol-tool { flex: none; width: 22px; height: 20px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--muted-foreground); cursor: pointer; border-radius: 4px; }
+.ol-eye:hover, .ol-tool:hover { color: var(--foreground); background: color-mix(in oklab, var(--foreground) 9%, transparent); }
+.ol-eye.off { color: color-mix(in oklab, var(--muted-foreground) 70%, transparent); }
+.ol-more { border: 0; background: none; padding: 0 4px; color: var(--primary); font-size: 12px; cursor: pointer; }
+.panel .ol-rename { height: 19px !important; margin: 0 !important; padding: 0 4px !important; font-size: 12.5px !important; font-family: var(--font-sans) !important; flex: 1; min-width: 0; }
 
 .row-inline { display: flex; gap: 6px; align-items: center; }
 .row-inline input, .row-inline select { flex: 1; min-width: 0; margin: 0; }
@@ -200,10 +224,6 @@ button.broom { font-weight: 600; }
 .mode-table tr.imag td:nth-child(2) { color: var(--bad); font-weight: 600; }
 
 .filter { display: block; width: 100%; margin: 0 0 6px; }
-.outliner .kind { font-size: 10px; font-weight: 700; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--line); color: var(--muted-foreground); }
-.outliner .kind.group { color: var(--primary); border-color: var(--primary); }
-.outliner .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.outliner li:hover { background: var(--panel-2); }
 .context-menu { position: fixed; z-index: 20; display: grid; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); min-width: 190px; }
 .context-menu button { border: none; background: none; text-align: left; padding: 6px 10px; }
 .context-menu button:hover { background: var(--panel-2); }

@@ -22,10 +22,14 @@ export interface DisplaySettings {
   labels: LabelMode;
   /** Draw the distance / angle / dihedral of the selected atoms in the view. */
   measure: boolean;
+  /** Draw bonds (GaussView's View > Bonds). */
+  bonds: boolean;
+  /** Draw the X, Y and Z axes through the origin (GaussView's View > Cartesian Axes). */
+  axes: boolean;
 }
 
 export type LabelMode = 'none' | 'element' | 'number' | 'both';
-export const LABEL_LABEL: Record<LabelMode, string> = { none: 'None', element: 'Element', number: 'Number', both: 'Both' };
+export const LABEL_LABEL: Record<LabelMode, string> = { none: 'None', element: 'Symbol', number: 'Number', both: 'Both' };
 
 export const DEFAULT_DISPLAY: DisplaySettings = {
   background: '#14161b',
@@ -39,7 +43,14 @@ export const DEFAULT_DISPLAY: DisplaySettings = {
   hidden: [],
   labels: 'none',
   measure: true,
+  bonds: true,
+  axes: false,
 };
+
+/** Whether element symbols / atom numbers are on (GaussView's separate Symbols and Labels switches). */
+export const showsSymbols = (m: LabelMode) => m === 'element' || m === 'both';
+export const showsNumbers = (m: LabelMode) => m === 'number' || m === 'both';
+export const labelMode = (symbols: boolean, numbers: boolean): LabelMode => (symbols && numbers ? 'both' : symbols ? 'element' : numbers ? 'number' : 'none');
 
 export const BACKGROUNDS = ['#14161b', '#000000', '#1e293b', '#2b2d42', '#ffffff', '#f1f5f9', '#e8e2d6', '#0b3d2e'];
 
@@ -89,8 +100,8 @@ interface DisplayState extends DisplaySettings {
 
 const save = (s: DisplaySettings) => {
   try {
-    const { background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure } = s;
-    localStorage.setItem(KEY, JSON.stringify({ background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure }));
+    const { background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure, bonds, axes } = s;
+    localStorage.setItem(KEY, JSON.stringify({ background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure, bonds, axes }));
   } catch {
     /* ignore */
   }

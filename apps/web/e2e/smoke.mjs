@@ -374,7 +374,7 @@ await page.locator('.palette [cmdk-item]').first().click();
 check('clicking a suggestion runs it', (await page.evaluate(() => window.clausto.getState().addElement)) === 'Cl');
 await page.evaluate(() => window.clausto.getState().setTool('select'));
 
-// Outliner: separate molecules, filter and display-only rename
+// Outliner (Blender-style): separate molecules, atoms numbered per element, filter, display-only rename
 await page.evaluate(() => {
   const st = window.clausto.getState();
   const m = st.mol;
@@ -382,12 +382,15 @@ await page.evaluate(() => {
 });
 await tab(page, 'Build');
 await page.waitForSelector('#outliner-filter');
-const rows = await page.locator('.outliner li').count();
-check('outliner lists separate molecules', rows === 2, `${rows} rows: ` + (await page.locator('.outliner').innerText()).replace(/\n/g, ' | '));
+const molRows = await page.locator('.ol-row[data-kind=molecule]').count();
+check('outliner lists separate molecules', molRows === 2, `${molRows} molecule rows: ` + (await page.locator('.ol-tree').innerText()).replace(/\n/g, ' | ').slice(0, 200));
+check('outliner numbers atoms per element (O1, H1, H2, Na1)', (await page.locator('.ol-row[data-kind=atom]', { hasText: /^H2/ }).count()) === 1 && (await page.locator('.ol-row[data-kind=atom]', { hasText: /^H3/ }).count()) === 0 && (await page.locator('.ol-row[data-kind=atom]', { hasText: /^Na1/ }).count()) === 1);
 await page.fill('#outliner-filter', 'na');
-check('typing in the outliner filters it', (await page.locator('.outliner li').count()) === 1);
-await page.locator('.outliner li').first().click({ button: 'right' });
-await page.getByText('Rename (only for me)').click();
+const filtered = await page.locator('.ol-row').allInnerTexts();
+check('typing in the outliner filters it', filtered.length >= 1 && filtered.every((t) => /Na/.test(t)), filtered.join(' | '));
+await page.locator('.ol-row[data-kind=molecule]').first().click({ button: 'right' });
+await page.getByRole('menuitem', { name: 'Rename (only for me)' }).click();
+await page.waitForSelector('.ol-rename');
 await page.keyboard.press('Control+a');
 await page.keyboard.type('Sodium ion');
 await page.keyboard.press('Enter');
@@ -396,6 +399,109 @@ const al = await page.evaluate(() => Object.values(window.clausto.getState().ali
 const naName = await page.evaluate(() => window.clausto.getState().mol.groups.length);
 check('right-click rename sets a display-only name', al.includes('Sodium ion') && naName === 0, JSON.stringify(al));
 await page.fill('#outliner-filter', '');
+// the eye hides an atom without counting as an unsaved edit; Alt+H shows it again
+await page.evaluate(() => window.clausto.getState().markSaved());
+await page.locator('.ol-row[data-kind=atom]', { hasText: /^O1/ }).locator('.ol-eye').click();
+let vis = await page.evaluate(() => { const s = window.clausto.getState(); return { hidden: s.mol.atoms.filter((a) => a.hidden).length, unsaved: s.unsaved }; });
+check('the outliner eye hides an atom (not an unsaved edit)', vis.hidden === 1 && !vis.unsaved, JSON.stringify(vis));
+await page.mouse.move(500, 400);
+await page.keyboard.press('Alt+h');
+vis = await page.evaluate(() => window.clausto.getState().mol.atoms.filter((a) => a.hidden).length);
+check('Alt+H shows hidden atoms again', vis === 0);
+// a new collection from the selection, then drag an atom into it
+await page.locator('.ol-row[data-kind=atom]', { hasText: /^O1/ }).click();
+await page.locator('.ol-row[data-kind=atom]', { hasText: /^H1/ }).click({ modifiers: ['Control'] });
+await page.getByRole('button', { name: 'New collection from the selection' }).click();
+await page.locator('.ol-row[data-kind=atom]', { hasText: /^H2/ }).dragTo(page.locator('.ol-row[data-kind=group]').first());
+const grp = await page.evaluate(() => window.clausto.getState().mol.groups.map((g) => g.atoms.length));
+check('new collection from the selection, and dragging an atom into it', grp.length === 1 && grp[0] === 3, JSON.stringify(grp));
+await page.evaluate(() => { const st = window.clausto.getState(); st.undo(); st.undo(); });
+
+// Bonds and moves: click a bond, G then B, typed lengths with what each end does, what moves (M)
+await page.evaluate(() => {
+  const st = window.clausto.getState();
+  window.__keep = { mol: st.mol, name: st.fileName };
+  st.markSaved();
+  st.setStyle('ballstick');
+  st.setTool('select');
+  st.load({ ...st.mol, atoms: [{ element: 'C', position: [-1.5, 0, 0] }, { element: 'C', position: [1.5, 0, 0] }, { element: 'H', position: [-2.5, 0, 0] }], bonds: [{ a: 0, b: 1, order: 1 }, { a: 0, b: 2, order: 1 }], groups: [] }, 'bonds.gjf');
+});
+await page.waitForTimeout(300);
+{
+  const box = await page.locator('.stage canvas').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+const gap = (p, i, j) => Math.hypot(...p[i].map((v, k) => v - p[j][k]));
+s = await state();
+check('clicking a bond selects its two atoms', JSON.stringify([...s.sel].sort()) === '[0,1]', JSON.stringify(s.sel));
+await page.keyboard.press('g');
+await page.keyboard.press('b');
+s = await state();
+check('G then B on a bond stretches it', /^Stretch bond C1–C2/.test(s.t?.text ?? ''), s.t?.text);
+await page.keyboard.type('2');
+await page.keyboard.press('Enter');
+s = await state();
+check('typing a length stretches the bond from both ends, taking attached atoms along', Math.abs(gap(s.pos, 0, 1) - 2) < 1e-6 && Math.abs(gap(s.pos, 0, 2) - 1) < 1e-6 && Math.abs(s.pos[0][0] + s.pos[1][0]) < 1e-6, s.pos.map((p) => p[0].toFixed(2)).join());
+await page.evaluate(() => window.clausto.setState({ selection: [0, 2] }));
+await page.selectOption('#end-0', 'fixed');
+await page.selectOption('#end-1', 'atom');
+const c0 = (await state()).pos[0];
+await page.fill('#internal-coordinate', '1.1');
+await page.keyboard.press('Enter');
+s = await state();
+check('typed distance: one end stays put, the other moves alone', Math.abs(gap(s.pos, 0, 2) - 1.1) < 1e-6 && s.pos[0].every((v, k) => v === c0[k]), gap(s.pos, 0, 2).toFixed(3));
+await page.selectOption('#end-0', 'attached');
+await page.selectOption('#end-1', 'attached');
+await page.evaluate(() => window.clausto.setState({ selection: [2] }));
+await page.mouse.move(500, 300);
+await page.keyboard.press('g');
+await page.keyboard.press('b');
+await page.keyboard.type('1.5');
+await page.keyboard.press('Enter');
+s = await state();
+check('G then B slides one atom along its bond to the typed length', Math.abs(gap(s.pos, 0, 2) - 1.5) < 1e-6, gap(s.pos, 0, 2).toFixed(3));
+await page.evaluate(() => window.clausto.setState({ selection: [1] }));
+const beforeM = (await state()).pos;
+await page.keyboard.press('g');
+await page.keyboard.press('m');
+await page.keyboard.press('m');
+s = await state();
+check('M during a move switches to taking everything attached along', /everything attached/.test(s.t?.hint ?? ''), s.t?.hint);
+await page.keyboard.press('x');
+await page.keyboard.type('1');
+await page.keyboard.press('Enter');
+s = await state();
+check('…so the whole molecule moves', s.pos.every((p, i) => Math.abs(p[0] - beforeM[i][0] - 1) < 1e-6), s.pos.map((p) => p[0].toFixed(2)).join());
+await page.keyboard.press('m'); // back to "only the atoms" for the rest of the run
+check('M outside a move cycles back to only the atoms', /only the atoms/.test(await page.evaluate(() => window.clausto.getState().message)));
+// H hides the selection
+await page.evaluate(() => window.clausto.setState({ selection: [2] }));
+await page.keyboard.press('h');
+vis = await page.evaluate(() => { const s = window.clausto.getState(); return [s.mol.atoms[2].hidden, s.selection.length]; });
+check('H hides the selected atoms', vis[0] === true && vis[1] === 0);
+await page.keyboard.press('Alt+h');
+// GaussView-style View menu: numbers and symbols
+await page.getByRole('button', { name: 'View', exact: true }).click();
+await page.getByRole('menuitemcheckbox', { name: /Numbers/ }).click();
+await page.getByRole('menuitemcheckbox', { name: /Symbols/ }).click();
+await page.keyboard.press('Escape');
+check('View menu: Symbols + Numbers label atoms like C11', (await page.evaluate(() => JSON.parse(localStorage.getItem('clausto.display.v1')).labels)) === 'both');
+if (outDir) await page.screenshot({ path: join(outDir, 'clausto-labels.png') });
+await page.getByRole('button', { name: 'View', exact: true }).click();
+await page.getByRole('menuitemcheckbox', { name: /Numbers/ }).click();
+await page.getByRole('menuitemcheckbox', { name: /Symbols/ }).click();
+await page.keyboard.press('Escape');
+// the periodic table closes once a bonding geometry is picked
+await page.getByRole('button', { name: 'Element and fragment builder' }).click();
+await page.getByRole('option').nth(1).click();
+await page.waitForTimeout(250);
+check('picking a geometry closes the periodic table', (await page.getByRole('grid', { name: 'Periodic table' }).count()) === 0);
+await page.evaluate(() => {
+  const st = window.clausto.getState();
+  st.setTool('select');
+  st.markSaved();
+  st.load(window.__keep.mol, window.__keep.name);
+});
 
 // Animator + animated .glb export
 const readGlb = (buf) => { const len = buf.readUInt32LE(12); return JSON.parse(buf.subarray(20, 20 + len).toString('utf8')); };

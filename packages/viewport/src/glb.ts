@@ -57,8 +57,9 @@ export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opt
   const style = opts.style ?? 'ballstick';
   const detail = DETAIL[opts.detail ?? (mol.atoms.length > 150 ? 'low' : mol.atoms.length > 40 ? 'medium' : 'high')];
   const skip = new Set(opts.exclude ?? []);
-  const real = mol.atoms.map((a, i) => (isDummySymbol(a.element) || skip.has(a.element) ? -1 : i)).filter((i) => i >= 0);
-  if (!real.length) throw new Error(skip.size ? 'Nothing to export: every element is unticked' : 'Nothing to export: the molecule has no real atoms');
+  // hidden atoms (the outliner's eye) stay out of the file, like hidden elements
+  const real = mol.atoms.map((a, i) => (isDummySymbol(a.element) || skip.has(a.element) || a.hidden ? -1 : i)).filter((i) => i >= 0);
+  if (!real.length) throw new Error(skip.size || mol.atoms.some((a) => a.hidden) ? 'Nothing to export: every atom is hidden or unticked' : 'Nothing to export: the molecule has no real atoms');
   if (anim && anim.frames.some((f) => f.length !== mol.atoms.length)) throw new Error('The animation and the molecule have different atom counts');
 
   const first: Vec3[] = anim ? anim.frames[0] : mol.atoms.map((a) => a.position);

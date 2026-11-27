@@ -5,7 +5,7 @@ import { atomColor, atomRadius, bondSegments, showsBonds } from './appearance';
 
 export { atomColor, atomRadius, bondSegments };
 import { pickTargets } from './pick';
-import { AtomLabels, MeasureOverlay } from './Labels';
+import { AtomLabels, CartesianAxes, MeasureOverlay } from './Labels';
 import { MATERIAL_PBR, QUALITY_DETAIL, useDisplay } from './display';
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
@@ -57,7 +57,7 @@ function Atoms() {
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     mol.atoms.forEach((a, i) => {
-      const r = hidden.includes(a.element) ? 0 : atomRadius(a.element, style);
+      const r = a.hidden || hidden.includes(a.element) ? 0 : atomRadius(a.element, style);
       m.makeScale(r, r, r).setPosition(a.position[0], a.position[1], a.position[2]);
       mesh.setMatrixAt(i, m);
       mesh.setColorAt(i, c.set(atomColor(a.element)));
@@ -80,7 +80,7 @@ function Bonds() {
   const style = useEditor((s) => s.style);
   const { hidden, colors, bondScale, quality } = useDisplay();
   const segs = useMemo(
-    () => bondSegments(mol, style).filter((s) => !s.ends.flat().some((j) => hidden.includes(mol.atoms[j]?.element))),
+    () => bondSegments(mol, style).filter((s) => !s.ends.flat().some((j) => mol.atoms[j]?.hidden || hidden.includes(mol.atoms[j]?.element))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [mol, style, hidden, colors, bondScale],
   );
@@ -107,9 +107,20 @@ function Bonds() {
     mesh.count = segs.length;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }, [segs]);
+    mesh.computeBoundingSphere();
+    // clicking a bond selects its two atoms
+    pickTargets.bonds = mesh;
+    pickTargets.bondOf = segs.map((s) => s.bond);
+  }, [segs, quality, cap]);
+  useLayoutEffect(
+    () => () => {
+      pickTargets.bonds = null;
+      pickTargets.bondOf = [];
+    },
+    [],
+  );
   return (
-    <instancedMesh key={`${quality}-${cap}`} ref={ref} args={[cylinderFor(quality), undefined, cap]} frustumCulled={false} raycast={() => null}>
+    <instancedMesh key={`${quality}-${cap}`} ref={ref} args={[cylinderFor(quality), undefined, cap]} frustumCulled={false}>
       <LookMaterial bond />
     </instancedMesh>
   );
@@ -127,7 +138,7 @@ function SelectionHalo() {
     let k = 0;
     for (const i of selection) {
       const a = mol.atoms[i];
-      if (!a) continue;
+      if (!a || a.hidden) continue;
       const r = atomRadius(a.element, style) * 1.18 + 0.12;
       m.makeScale(r, r, r).setPosition(a.position[0], a.position[1], a.position[2]);
       mesh.setMatrixAt(k++, m);
@@ -145,7 +156,7 @@ function SelectionHalo() {
 function FrozenMarkers() {
   const mol = useEditor((s) => s.mol);
   const style = useEditor((s) => s.style);
-  const frozen = useMemo(() => mol.atoms.flatMap((a, i) => (a.frozen ? [i] : [])), [mol]);
+  const frozen = useMemo(() => mol.atoms.flatMap((a, i) => (a.frozen && !a.hidden ? [i] : [])), [mol]);
   const ref = useRef<THREE.InstancedMesh>(null!);
   const cap = Math.max(16, 2 ** Math.ceil(Math.log2(frozen.length + 1)));
   useLayoutEffect(() => {
@@ -170,10 +181,13 @@ function FrozenMarkers() {
 export function MoleculeView() {
   const style = useEditor((s) => s.style);
   const recording = useEditor((s) => s.recording);
+  const bonds = useDisplay((s) => s.bonds);
+  const axes = useDisplay((s) => s.axes);
   return (
     <group>
       <Atoms />
-      {showsBonds(style) && <Bonds />}
+      {showsBonds(style) && bonds && <Bonds />}
+      {axes && <CartesianAxes />}
       {!recording && <FrozenMarkers />}
       {!recording && <SelectionHalo />}
       <AtomLabels />

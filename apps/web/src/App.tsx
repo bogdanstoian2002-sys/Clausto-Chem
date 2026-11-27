@@ -1,6 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Viewport, useDisplay, useEditor } from '@clausto/viewport';
-import { ELEMENTS, FRAGMENTS, angleDeg, dihedralDeg, distance, findBond, bondOrderName, formula, massAndElectrons, spinMismatch, spinName, type BondOrder } from '@clausto/core';
+import { Viewport, useDisplay, useEditor, useMoveOptions } from '@clausto/viewport';
+import {
+  ELEMENTS,
+  END_MODES,
+  END_MODE_LABEL,
+  FRAGMENTS,
+  MOVE_SCOPES,
+  MOVE_SCOPE_LABEL,
+  angleDeg,
+  dihedralDeg,
+  distance,
+  endAtoms,
+  findBond,
+  bondOrderName,
+  formula,
+  groupOf,
+  massAndElectrons,
+  spinMismatch,
+  spinName,
+  type BondOrder,
+  type EndMode,
+  type MoveScope,
+} from '@clausto/core';
 import { parseByName, parseXyz, parseGaussianLog, writeByFormat, type WriteFormat } from '@clausto/io';
 import { Results } from './Results';
 import { Outliner } from './Outliner';
@@ -73,6 +94,7 @@ import {
 } from './components/ui/dropdown-menu';
 import { BuilderPanel, currentFragmentLabel } from './Builder';
 import { DisplayPanel, Swatches } from './DisplayPanel';
+import { ViewToggles } from './ViewToggles';
 import { cn, keys } from './lib/utils';
 
 const OPTIONS = parseEmbedOptions(typeof location === 'undefined' ? '' : location.search);
@@ -170,6 +192,23 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
           </DropdownMenuItem>
           <DropdownMenuItem disabled={!hasAtoms} onSelect={() => void savePicture(true)}>
             <ImageIcon /> Save picture, transparent <DropdownMenuShortcut>Ctrl Shift P</DropdownMenuShortcut>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm" className="text-[13px]">
+            View <ChevronDownIcon className="size-3.5! opacity-60" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="w-60" aria-label="View menu">
+          <ViewToggles />
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => s.requestFrame()}>
+            <FocusIcon /> Frame the molecule <DropdownMenuShortcut>Home</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => window.dispatchEvent(new Event('clausto:display'))}>
+            <PaletteIcon /> Display settings…
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -302,7 +341,8 @@ function ToolRail() {
           </PopoverTrigger>
         </Tip>
         <PopoverContent side="right" align="start" className="p-3" aria-label="Builder: elements, geometries and fragments">
-          <BuilderPanel />
+          {/* picking a geometry or fragment closes the table: the next click places it */}
+          <BuilderPanel onPicked={() => setBuilder(false)} />
         </PopoverContent>
       </Popover>
       <RailButton label="Bond: click two atoms; F cycles single, double, triple, aromatic, dative, none" on={s.tool === 'bond'} onClick={() => s.setTool('bond')}>
@@ -376,6 +416,9 @@ function StageMenu() {
         <span aria-hidden className="pointer-events-none absolute size-0" style={{ left: at?.x ?? 0, top: at?.y ?? 0 }} />
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-60" aria-label="View menu">
+        <DropdownMenuLabel>Show</DropdownMenuLabel>
+        <ViewToggles />
+        <DropdownMenuSeparator />
         <DropdownMenuLabel>Background</DropdownMenuLabel>
         <div className="px-2 pb-2">
           <Swatches value={d.background} onPick={(c) => d.set({ background: c })} />
@@ -384,7 +427,7 @@ function StageMenu() {
         <DropdownMenuItem onSelect={() => window.dispatchEvent(new Event('clausto:display'))}>
           <PaletteIcon /> Display settings…
         </DropdownMenuItem>
-        {d.hidden.length > 0 && (
+        {d.hidden.some((h) => h !== 'H' && h !== 'X' && h !== 'Bq') && (
           <DropdownMenuItem onSelect={() => d.showOnly([], [])}>
             <EyeIcon /> Show all elements
           </DropdownMenuItem>
@@ -572,6 +615,9 @@ function Measurements() {
   if (sel.length === 4 && p.length === 4) [kind, value] = ['Dihedral', dihedralDeg(p[0], p[1], p[2], p[3])];
   const unit = kind === 'Distance' ? 'Å' : '°';
   const shown = kind ? value.toFixed(kind === 'Distance' ? 4 : 2) : '';
+  const ends = useMoveOptions((o) => o.ends);
+  const setEnd = useMoveOptions((o) => o.setEnd);
+  const moving = kind ? endAtoms(mol, sel, ends) : null;
   return (
     <section>
       <h2>
@@ -582,7 +628,7 @@ function Measurements() {
       </h2>
       <MoleculeInfo />
       {kind ? (
-        <label className="measure-edit rounded-lg border border-border bg-background/50 p-3">
+        <div className="measure-edit rounded-lg border border-border bg-background/50 p-3">
           <span className="flex items-baseline justify-between gap-2">
             <span className="text-xs text-muted-foreground">
               {kind} <span className="font-mono">{sel.map(label).join('–')}</span>
@@ -595,6 +641,7 @@ function Measurements() {
           <span className="row-inline">
             <input
               id="internal-coordinate"
+              aria-label={`New ${kind.toLowerCase()}`}
               type="number"
               step={kind === 'Distance' ? 0.01 : 1}
               defaultValue={shown}
@@ -604,8 +651,42 @@ function Measurements() {
             />
             <span>{unit}</span>
           </span>
-          <span className="muted small">Type a new value and press Enter; the side of the last picked atom moves.</span>
-        </label>
+          <span className="muted small">Type a new value and press Enter. Choose what each end does:</span>
+          {[0, 1].map((w) => {
+            const atom = sel[w === 0 ? 0 : sel.length - 1];
+            const count = moving?.[w].length ?? 0;
+            return (
+              <span key={w} className="grid grid-cols-[3.2rem_1fr] items-center gap-2">
+                <span className="font-mono text-xs text-foreground">{label(atom)}</span>
+                <select
+                  id={`end-${w}`}
+                  aria-label={`What ${label(atom)} does`}
+                  value={ends[w]}
+                  onChange={(e) => setEnd(w as 0 | 1, e.target.value as EndMode)}
+                  className="m-0! h-7!"
+                  title={count > 1 ? `${count} atoms move on this side` : undefined}
+                >
+                  {END_MODES.map((m) => (
+                    <option key={m} value={m}>
+                      {END_MODE_LABEL[m]}
+                      {m === 'group' && groupOf(mol, atom) < 0 ? ' (not in a group)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            );
+          })}
+          <span className="muted small">
+            {moving && !moving[0].length && !moving[1].length
+              ? 'Both ends stay put: set one of them to move.'
+              : moving && moving[0].length && moving[1].length
+                ? `Both ends move, half each (${moving[0].length + moving[1].length} atoms).`
+                : moving
+                  ? `${label(moving[0].length ? sel[0] : sel[sel.length - 1])}'s side moves (${moving[0].length || moving[1].length} atom${(moving[0].length || moving[1].length) === 1 ? '' : 's'}).`
+                  : ''}
+            {kind === 'Distance' && ' Or press G then B to drag it.'}
+          </span>
+        </div>
       ) : (
         <p className="muted small">Pick 2, 3 or 4 atoms (Shift+click) to measure and set a distance, angle or dihedral.</p>
       )}
@@ -643,6 +724,7 @@ function SelectionActions() {
           </div>
         </div>
       )}
+      <MoveScopePicker />
       <div className="chips">
         <button onClick={() => s.groupSelected()} title="Ctrl+G">Group</button>
         <button onClick={() => s.addDummy('centroid')} title="Add a dummy atom X at the geometric centre of the selection">Dummy at centroid</button>
@@ -650,6 +732,24 @@ function SelectionActions() {
         {sel.some((i) => !s.mol.atoms[i]?.frozen) && <button onClick={() => s.freezeSelected(true)} title="The broom will not move frozen atoms; saved as freeze code -1 in .gjf">Freeze</button>}
         {sel.some((i) => s.mol.atoms[i]?.frozen) && <button onClick={() => s.freezeSelected(false)}>Unfreeze</button>}
       </div>
+    </div>
+  );
+}
+
+/** What G, R and S take along with the selected atoms (GaussView's translate atom / group). M cycles it. */
+function MoveScopePicker() {
+  const scope = useMoveOptions((o) => o.scope);
+  const setScope = useMoveOptions((o) => o.setScope);
+  return (
+    <div>
+      <div className="muted small">Moving (G, R, S) takes along · M cycles</div>
+      <ToggleGroup type="single" value={scope} onValueChange={(v) => v && setScope(v as MoveScope)} className="mt-1 w-full" aria-label="What moves with the selection">
+        {MOVE_SCOPES.map((m) => (
+          <ToggleGroupItem key={m} value={m} className="flex-1 px-1.5 text-xs" title={MOVE_SCOPE_LABEL[m]}>
+            {m === 'atoms' ? 'Only atoms' : m === 'group' ? 'Their group' : 'All attached'}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
     </div>
   );
 }
@@ -705,22 +805,36 @@ function JobPanel() {
   );
 }
 
+/** Short task-by-task tutorial at the top of the help. */
+const HOW_TO: [string, string][] = [
+  ['Change a bond length', 'Click the bond (both atoms get selected), type the length under Selection and pick which side moves. Or press G then B and drag.'],
+  ['Make bonds longer or shorter', 'Select 2 or more atoms and press S, then move the mouse or type a factor (S 0.9 Enter = 10% shorter).'],
+  ['Slide one atom along its bond', 'Select it, press G then B. Press B again to use its next bond; type a number for the exact length.'],
+  ['Move a whole piece', 'While moving, press M to take along only the atoms, their group, or everything attached to them.'],
+  ['Work on one part', 'Group atoms with Ctrl+G, then hide groups or atoms with the eye in the Outliner (or H, Alt+H shows all).'],
+  ['Label atoms like GaussView', 'Right-click the view: Symbols (C), Numbers (11), or both (C11).'],
+];
+
 const SHORTCUTS: [string, string][] = [
   ['Left drag / right drag / wheel', 'Orbit / pan / zoom'],
   ['Right-click (no drag)', 'View menu: background, display, frame, save a picture'],
-  ['Click, Shift+click', 'Select, add to selection'],
+  ['Click, Shift+click', 'Select, add to selection (click a bond to select its two atoms)'],
   ['Ctrl+F', 'Search everything: commands, fragments, elements, atoms, groups'],
   ['Ctrl+O / Ctrl+S', 'Open a file / save the Gaussian input (.gjf)'],
   ['I', 'Insert an animation keyframe of the current pose'],
   ['A, Alt+A', 'Select all (toggle), deselect all'],
   ['B then drag', 'Box select'],
   ['G / R / S', 'Move / rotate / scale the selection'],
+  ['…then B', 'Move along a bond (one atom: along its bonds, B again picks the next; two bonded atoms: stretch the bond). Type the bond length'],
+  ['…then M', 'What moves along: only the selected atoms, their group, or everything attached'],
   ['…then X, Y or Z', 'Lock to that axis (a third press unlocks)'],
   ['…then Shift+X/Y/Z', 'Lock to the plane perpendicular to that axis'],
   ['…press X/Y/Z again', 'Use the selection’s own (local) axis: along the bond for one atom, the ring normal is local Z'],
   ['…then type a number', 'Exact Å, degrees or factor (e.g. G Z 1.5 Enter)'],
   ['Enter or click / Esc or right-click', 'Confirm / cancel'],
+  ['S with 2 or more atoms', 'Spread or squeeze them: the bonds between them get longer or shorter (S 1.1 Enter = 10% longer)'],
   ['X or Delete', 'Delete selected atoms'],
+  ['H / Shift+H / Alt+H', 'Hide the selection / hide everything else / show all again'],
   ['Tab (mouse over the view)', 'Object mode (pick whole groups) / Edit mode (pick single atoms)'],
   ['Ctrl+G', 'Group the selection'],
   ['F', 'With 2 atoms selected: create a bond, then cycle single, double, triple, aromatic, dative, none'],
@@ -815,8 +929,8 @@ function SidePanel({ tab, setTab }: { tab: string; setTab: (t: string) => void }
       </div>
       <div className="panel min-h-0 flex-1 overflow-y-auto">
         <TabsContent value="build" forceMount className="data-[state=inactive]:hidden">
-          <Measurements />
           <Outliner />
+          <Measurements />
           <JobPanel />
         </TabsContent>
         <TabsContent value="results" forceMount className="data-[state=inactive]:hidden">
@@ -984,7 +1098,7 @@ function FullApp() {
           {transform && (
             <div className="hud">
               {transform.text}
-              <span className="muted"> · type a number · Enter/click confirm · Esc cancel</span>
+              <span className="muted"> · {transform.hint ?? 'type a number · Enter/click confirm · Esc cancel'}</span>
             </div>
           )}
           {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com, .mol/.sdf or Gaussian .log file (or several to compare them)</div>}
@@ -1019,8 +1133,16 @@ function FullApp() {
               (document.querySelector('[role=dialog]') as HTMLElement | null)?.focus();
             }}
           >
-            <DialogTitle>Keyboard shortcuts</DialogTitle>
-            <DialogDescription className="sr-only">Every keyboard shortcut in Clausto</DialogDescription>
+            <DialogTitle>How to, and keyboard shortcuts</DialogTitle>
+            <DialogDescription className="sr-only">Common building tasks, then every keyboard shortcut in Clausto</DialogDescription>
+            <div className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm" aria-label="How to">
+              {HOW_TO.map(([task, how]) => (
+                <div key={task}>
+                  <div className="font-medium">{task}</div>
+                  <div className="text-xs text-muted-foreground">{how}</div>
+                </div>
+              ))}
+            </div>
             <div className="divide-y divide-border text-sm">
               {SHORTCUTS.map(([k, v]) => (
                 <div key={k} className="grid grid-cols-[minmax(0,13rem)_1fr] gap-3 py-1.5">
@@ -1031,7 +1153,7 @@ function FullApp() {
             </div>
           </DialogContent>
         </Dialog>
-        <Toaster position="bottom-right" theme="system" offset={{ bottom: 40, right: 16 }} mobileOffset={{ bottom: 88, left: 12, right: 12 }} toastOptions={{ classNames: { toast: '!bg-popover !border-border !text-popover-foreground', description: '!text-muted-foreground', actionButton: '!bg-primary !text-primary-foreground !font-medium' } }} />
+        <Toaster position="bottom-right" theme="system" offset={{ bottom: 72, right: 'calc(var(--side-w) + 16px)' }} mobileOffset={{ bottom: 88, left: 12, right: 12 }} toastOptions={{ classNames: { toast: '!bg-popover !border-border !text-popover-foreground', description: '!text-muted-foreground', actionButton: '!bg-primary !text-primary-foreground !font-medium' } }} />
       </div>
     </TooltipProvider>
   );

@@ -7,8 +7,17 @@ import {
   type Molecule,
   type Vec3,
   AXIS_VECTORS,
+  MOVE_SCOPE_LABEL,
   centroid,
+  distance,
+  endAtoms,
   localAxes,
+  normalize,
+  scopeAtoms,
+  selectedBond,
+  slideAtoms,
+  slideBonds,
+  sub,
   translateAtoms,
   rotateAtoms,
   scaleAtoms,
@@ -16,13 +25,26 @@ import {
 import { useEditor } from './store';
 import { pickTargets } from './pick';
 import { atomRadius } from './MoleculeView';
+import { useDisplay } from './display';
+import { useMoveOptions } from './moveOptions';
+
+/** G then B: slide the selection along one of its bonds, or stretch the bond between two selected atoms. */
+type Slide = { kind: 'bond'; fixed: number; moving: number } | { kind: 'stretch'; a: number; b: number };
 
 type Mode = 'grab' | 'rotate' | 'scale';
 
 interface ActiveTransform {
   mode: Mode;
   startMol: Molecule;
+  /** The selected atoms when the move started. */
+  selection: number[];
+  /** The atoms that move (the selection plus whatever the "what moves" option takes along). */
   indices: number[];
+  /** Bonds B can slide along, and which one is in use (-1: none). */
+  slides: Slide[];
+  slide: number;
+  /** For a stretch: the atoms each end takes along. */
+  ends: [number[], number[]];
   center: Vec3;
   startPx: [number, number];
   axis: Axis | null;
@@ -39,6 +61,15 @@ interface ActiveTransform {
 
 const AXIS_COLORS: Record<Axis, string> = { x: '#ff3352', y: '#8bdc00', z: '#2890ff' };
 const MODE_LABEL: Record<Mode, string> = { grab: 'Move', rotate: 'Rotate', scale: 'Scale' };
+
+const atomName = (mol: Molecule, i: number) => `${mol.atoms[i]?.element}${i + 1}`;
+
+/** Atoms that can be picked: not hidden one by one, and their element not hidden. */
+function pickable(mol: Molecule, i: number | undefined): i is number {
+  if (i === undefined) return false;
+  const a = mol.atoms[i];
+  return !!a && !a.hidden && !useDisplay.getState().hidden.includes(a.element);
+}
 
 function isTyping(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null;
@@ -59,7 +90,7 @@ export function Controller() {
   /** Add tool: pressed on an atom, dragging out a new bonded atom. */
   const dragFrom = useRef<number | null>(null);
   const ghost = useEditor((s) => s.ghost);
-  const [guide, setGuide] = useState<{ center: Vec3; axes: Axis[]; frame: Record<Axis, Vec3> } | null>(null);
+  const [guide, setGuide] = useState<{ center: Vec3; axes: Axis[]; frame: Record<Axis, Vec3>; color?: string } | null>(null);
   const frameRequest = useEditor((s) => s.frameRequest);
   const boxSelecting = useEditor((s) => s.boxSelecting);
   const transformStatus = useEditor((s) => s.transform);
@@ -94,6 +125,15 @@ export function Controller() {
     const r = gl.domElement.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
+  /** The nearest visible atom or bond under a pixel. */
+  const pickAt = (px: [number, number]): { atom?: number; bond?: number } => {
+    const { mol } = useEditor.getState();
+    const rc = rayAt(px);
+    const atom = pickTargets.atoms ? rc.intersectObject(pickTargets.atoms, false).find((h) => pickable(mol, h.instanceId)) : undefined;
+    const bondHit = pickTargets.bonds ? rc.intersectObject(pickTargets.bonds, false).find((h) => h.instanceId !== undefined && h.instanceId < pickTargets.bondOf.length) : undefined;
+    if (bondHit && (!atom || bondHit.distance < atom.distance - 1e-6)) return { bond: pickTargets.bondOf[bondHit.instanceId!] };
+    return atom ? { atom: atom.instanceId } : {};
+  };
 
   // ---------- framing ----------
   useEffect(() => {
@@ -124,9 +164,33 @@ export function Controller() {
 
   // ---------- modal transforms ----------
   const statusText = (t: ActiveTransform, value: string) => {
+    const s = t.slide >= 0 ? t.slides[t.slide] : null;
+    if (s) {
+      const m = t.startMol;
+      const count = t.slides.length > 1 ? ` (${t.slide + 1} of ${t.slides.length})` : '';
+      if (s.kind === 'stretch') return `Stretch bond ${atomName(m, s.a)}–${atomName(m, s.b)}${count}: ${value}`;
+      return `Move along bond ${atomName(m, s.fixed)}–${atomName(m, s.moving)}${count}: ${value}`;
+    }
     const name = t.axis ? `${t.local ? 'local ' : ''}${t.axis.toUpperCase()}` : '';
     const axisText = t.axis ? (t.plane ? ` plane ⟂${name}` : ` along ${name}`) : '';
     return `${MODE_LABEL[t.mode]}${axisText}: ${value}`;
+  };
+  const hintText = (t: ActiveTransform) => {
+    const s = t.slide >= 0 ? t.slides[t.slide] : null;
+    const bond = t.mode !== 'grab' ? '' : s ? (t.slides.length > 1 ? 'B next bond · ' : 'B off the bond · ') : t.slides.length ? 'B along a bond · ' : '';
+    // a stretch moves each end as set under Selection, so M does not apply there
+    const scope = s?.kind === 'stretch' ? '' : `M takes along: ${MOVE_SCOPE_LABEL[useMoveOptions.getState().scope].toLowerCase()} · `;
+    return `${bond}${scope}${s ? 'type the length' : 'type a number'} · Enter confirm · Esc cancel`;
+  };
+  /** Work out which atoms move, after the start or a change of bond or "what moves". */
+  const recompute = (t: ActiveTransform) => {
+    const s = t.slide >= 0 ? t.slides[t.slide] : null;
+    const scope = useMoveOptions.getState().scope;
+    if (s?.kind === 'stretch') {
+      t.ends = endAtoms(t.startMol, [s.a, s.b], useMoveOptions.getState().ends);
+      t.indices = [...t.ends[0], ...t.ends[1]];
+    } else if (s) t.indices = slideAtoms(t.startMol, t.selection, s, scope);
+    else t.indices = scopeAtoms(t.startMol, t.selection, scope);
   };
 
   const update = () => {
@@ -139,7 +203,35 @@ export function Controller() {
     let mol = t.startMol;
     let value = '';
 
-    if (t.mode === 'grab') {
+    const slide = t.slide >= 0 ? t.slides[t.slide] : null;
+    if (t.mode === 'grab' && slide) {
+      const P = (i: number) => t.startMol.atoms[i].position;
+      const [from, to] = slide.kind === 'stretch' ? [slide.a, slide.b] : [slide.fixed, slide.moving];
+      const u = normalize(sub(P(to), P(from)));
+      const cur = distance(P(from), P(to));
+      const anchor = slide.kind === 'stretch' ? centroid(t.startMol.atoms, [from, to]) : P(to);
+      let k: number;
+      if (num !== null && Number.isFinite(num)) k = num - cur;
+      else {
+        // mouse travel along the bond on screen, as for an axis lock
+        const s0 = toScreen(anchor);
+        const s1 = toScreen([anchor[0] + u[0], anchor[1] + u[1], anchor[2] + u[2]]);
+        const sd = [s1[0] - s0[0], s1[1] - s0[1]];
+        const len = Math.hypot(sd[0], sd[1]);
+        k = len < 1e-6 ? 0 : ((px[0] - t.startPx[0]) * sd[0] + (px[1] - t.startPx[1]) * sd[1]) / (len * Math.max(len, 25));
+      }
+      // never through or onto the other atom
+      k = Math.max(k, 0.3 - cur);
+      if (slide.kind === 'stretch') {
+        const [A, B] = t.ends;
+        const sa = A.length ? (B.length ? 0.5 : 1) : 0;
+        const sb = B.length ? (A.length ? 0.5 : 1) : 0;
+        mol = translateAtoms(t.startMol, A, [-u[0] * k * sa, -u[1] * k * sa, -u[2] * k * sa]);
+        mol = translateAtoms(mol, B, [u[0] * k * sb, u[1] * k * sb, u[2] * k * sb]);
+        if (!sa && !sb) k = 0;
+      } else mol = translateAtoms(t.startMol, t.indices, [u[0] * k, u[1] * k, u[2] * k]);
+      value = `${(cur + k).toFixed(3)} Å${num !== null && Number.isFinite(num) ? ' (typed)' : ''}`;
+    } else if (t.mode === 'grab') {
       let delta: Vec3 = [0, 0, 0];
       if (num !== null && Number.isFinite(num)) {
         const a = axisVec && !t.plane ? axisVec : AXIS_VECTORS.x;
@@ -192,7 +284,7 @@ export function Controller() {
       mol = scaleAtoms(t.startMol, t.indices, t.center, f, axisVec && !t.plane ? axisVec : undefined);
     }
     st.preview(mol);
-    st.setTransform({ mode: t.mode, text: statusText(t, value) });
+    st.setTransform({ mode: t.mode, text: statusText(t, value), hint: hintText(t) });
   };
 
   const start = (mode: Mode) => {
@@ -201,10 +293,14 @@ export function Controller() {
       st.say('Select atoms first (click, Shift+click, A for all, or B for box select)');
       return;
     }
-    if (mode !== 'grab' && st.selection.length === 1) {
-      st.say(`${MODE_LABEL[mode]} needs at least 2 atoms selected`);
+    const moving = scopeAtoms(st.mol, st.selection, useMoveOptions.getState().scope);
+    if (mode !== 'grab' && moving.length === 1) {
+      st.say(`${MODE_LABEL[mode]} needs at least 2 atoms selected (or set what moves to take attached atoms along: M)`);
       return;
     }
+    const pair = selectedBond(st.mol, st.selection);
+    // two bonded atoms: B stretches their bond; otherwise B walks through the bonds to the rest of the molecule
+    const slides: Slide[] = pair ? [{ kind: 'stretch', a: pair[0], b: pair[1] }] : slideBonds(st.mol, st.selection).map((b) => ({ kind: 'bond' as const, ...b }));
     const center = centroid(st.mol.atoms, st.selection);
     const c = toScreen(center);
     let startPx = pointer.current;
@@ -212,9 +308,64 @@ export function Controller() {
     if (mode !== 'grab' && Math.hypot(startPx[0] - c[0], startPx[1] - c[1]) < 20) startPx = [c[0] + 80, c[1]];
     pointer.current = startPx;
     const a0 = Math.atan2(startPx[1] - c[1], startPx[0] - c[0]);
-    active.current = { mode, startMol: st.mol, indices: [...st.selection], center, startPx, axis: null, plane: false, local: false, frame: localAxes(st.mol, st.selection), numeric: '', angle: 0, lastAngle: a0 };
+    active.current = {
+      mode,
+      startMol: st.mol,
+      selection: [...st.selection],
+      indices: moving,
+      slides,
+      slide: -1,
+      ends: [[], []],
+      center,
+      startPx,
+      axis: null,
+      plane: false,
+      local: false,
+      frame: localAxes(st.mol, st.selection),
+      numeric: '',
+      angle: 0,
+      lastAngle: a0,
+    };
     setGuide(null);
     update();
+  };
+
+  /** B during a move: slide along the next bond; after the last one, back to a free move. */
+  const nextSlide = () => {
+    const t = active.current;
+    if (!t) return;
+    if (t.mode !== 'grab') return useEditor.getState().say('B slides along a bond while moving (G)');
+    if (!t.slides.length) return useEditor.getState().say('No bond to move along: the selection is not bonded to anything else');
+    t.slide = t.slide + 1 < t.slides.length ? t.slide + 1 : -1;
+    t.axis = null;
+    t.plane = false;
+    t.local = false;
+    t.numeric = '';
+    t.startPx = pointer.current;
+    recompute(t);
+    const s = t.slide >= 0 ? t.slides[t.slide] : null;
+    if (s) {
+      const P = (i: number) => t.startMol.atoms[i].position;
+      const [from, to] = s.kind === 'stretch' ? [s.a, s.b] : [s.fixed, s.moving];
+      const u = normalize(sub(P(to), P(from)));
+      setGuide({ center: P(from), axes: ['x'], frame: { x: u, y: AXIS_VECTORS.y, z: AXIS_VECTORS.z }, color: '#ffb454' });
+    } else setGuide(null);
+    update();
+  };
+
+  /** M: change what moves along with the selection, during a move or before one. */
+  const cycleScope = () => {
+    const scope = useMoveOptions.getState().cycleScope();
+    const t = active.current;
+    if (t) {
+      recompute(t);
+      if (t.mode !== 'grab' && t.indices.length < 2) {
+        // rotating or scaling a single atom does nothing: skip that choice
+        return cycleScope();
+      }
+      return update();
+    }
+    useEditor.getState().say(`Moving takes along: ${MOVE_SCOPE_LABEL[scope].toLowerCase()} (M changes it)`);
   };
 
   const finish = (confirm: boolean) => {
@@ -231,6 +382,11 @@ export function Controller() {
   const setAxis = (axis: Axis, plane: boolean) => {
     const t = active.current;
     if (!t) return;
+    if (t.slide >= 0) {
+      // an axis key leaves the bond
+      t.slide = -1;
+      recompute(t);
+    }
     // Blender cycle: first press global axis, second press local axis, third press off
     if (t.axis === axis && t.plane === plane && !t.local) t.local = true;
     else if (t.axis === axis && t.plane === plane) {
@@ -259,6 +415,8 @@ export function Controller() {
         if (k === 'escape') return finish(false);
         if (k === 'enter' || k === ' ') return finish(true);
         if (k === 'x' || k === 'y' || k === 'z') return setAxis(k, e.shiftKey);
+        if (k === 'b') return nextSlide();
+        if (k === 'm') return cycleScope();
         if (k === 'backspace') {
           t.numeric = t.numeric.slice(0, -1);
           return update();
@@ -300,9 +458,13 @@ export function Controller() {
         }
         return;
       }
-      if (e.altKey && k === 'a') {
+      if (e.altKey && (k === 'a' || e.code === 'KeyA')) {
         e.preventDefault();
         return st.clearSelection();
+      }
+      if (e.altKey && (k === 'h' || e.code === 'KeyH')) {
+        e.preventDefault();
+        return st.revealAll();
       }
       if (k === 'tab') {
         // Blender-style mode switch only while the mouse is over the view and no control has focus;
@@ -320,7 +482,11 @@ export function Controller() {
         case 's':
           return start('scale');
         case 'a':
-          return st.selection.length === st.mol.atoms.length ? st.clearSelection() : st.selectAll();
+          return st.selection.length && st.selection.length >= st.mol.atoms.filter((a) => !a.hidden).length ? st.clearSelection() : st.selectAll();
+        case 'h':
+          return st.hideSelected(e.shiftKey);
+        case 'm':
+          return cycleScope();
         case 'b':
           st.setBoxSelecting(true);
           return st.say('Box select: drag a rectangle (Shift adds to the selection)');
@@ -361,7 +527,7 @@ export function Controller() {
         const st = useEditor.getState();
         const from = st.mol.atoms[dragFrom.current]?.position;
         // over another atom: snap to it, releasing there bonds the two
-        const over = pickTargets.atoms ? rayAt(pointer.current).intersectObject(pickTargets.atoms, false)[0]?.instanceId : undefined;
+        const over = pickTargets.atoms ? rayAt(pointer.current).intersectObject(pickTargets.atoms, false).find((h) => pickable(st.mol, h.instanceId))?.instanceId : undefined;
         if (from && over !== undefined && over !== dragFrom.current && st.mol.atoms[over]) {
           useEditor.setState({ ghost: { from, to: st.mol.atoms[over].position, element: st.addElement, target: over } });
         } else {
@@ -387,7 +553,7 @@ export function Controller() {
       dragFrom.current = null;
       const st = useEditor.getState();
       if (e.button === 0 && st.tool === 'add' && !st.boxSelecting && pickTargets.atoms) {
-        const hit = rayAt(p).intersectObject(pickTargets.atoms, false)[0];
+        const hit = rayAt(p).intersectObject(pickTargets.atoms, false).find((h) => pickable(st.mol, h.instanceId));
         if (hit?.instanceId !== undefined) {
           // press on an atom with the Add tool: drag out a bonded atom instead of orbiting
           dragFrom.current = hit.instanceId;
@@ -419,7 +585,8 @@ export function Controller() {
         const [x0, x1] = [Math.min(d.x, p[0]), Math.max(d.x, p[0])];
         const [y0, y1] = [Math.min(d.y, p[1]), Math.max(d.y, p[1])];
         const inside = st.mol.atoms
-          .map((a, i) => ({ i, s: toScreen(a.position) }))
+          .map((a, i) => ({ i, s: toScreen(a.position), ok: pickable(st.mol, i) }))
+          .filter(({ ok }) => ok)
           .filter(({ s }) => s[0] >= x0 && s[0] <= x1 && s[1] >= y0 && s[1] <= y1)
           .map(({ i }) => i);
         st.setSelection(inside, e.shiftKey);
@@ -430,15 +597,21 @@ export function Controller() {
       }
       if (e.target !== el) return; // released over a panel or popup, not a click in the scene
       if (d.button !== 0 || Math.hypot(p[0] - d.x, p[1] - d.y) > 4) return; // a drag, not a click
-      const hit = pickTargets.atoms ? rayAt(p).intersectObject(pickTargets.atoms, false)[0] : undefined;
-      const idx = hit?.instanceId;
+      const picked = pickAt(p);
+      const idx = picked.atom;
       if (st.tool === 'bond') {
         if (idx !== undefined) st.bondClick(idx);
-        else st.clearSelection();
+        else if (picked.bond !== undefined) {
+          // clicking an existing bond cycles its type
+          const b = st.mol.bonds[picked.bond];
+          useEditor.setState({ selection: [b.a, b.b] });
+          st.cycleSelectedBond();
+        } else st.clearSelection();
         return;
       }
       if (st.tool === 'add') {
         if (idx !== undefined) st.addAtomNear(idx);
+        else if (picked.bond !== undefined) return;
         else {
           const target = ((controls as any)?.target as THREE.Vector3 | undefined) ?? new THREE.Vector3();
           const pos = hitPlane(p, [target.x, target.y, target.z], camForward());
@@ -447,6 +620,7 @@ export function Controller() {
         return;
       }
       if (idx !== undefined) st.select(idx, e.shiftKey || e.ctrlKey || e.metaKey);
+      else if (picked.bond !== undefined) st.selectBond(picked.bond, e.shiftKey || e.ctrlKey || e.metaKey);
       else if (!e.shiftKey) st.clearSelection();
     };
     const onContext = (e: Event) => {
@@ -509,7 +683,7 @@ export function Controller() {
               [c[0] - v[0] * L, c[1] - v[1] * L, c[2] - v[2] * L],
               [c[0] + v[0] * L, c[1] + v[1] * L, c[2] + v[2] * L],
             ]}
-            color={AXIS_COLORS[a]}
+            color={guide.color ?? AXIS_COLORS[a]}
             lineWidth={2}
             depthTest={false}
             renderOrder={3}

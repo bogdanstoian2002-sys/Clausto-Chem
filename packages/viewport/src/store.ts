@@ -25,9 +25,6 @@ import {
   removeGroup,
   renameGroup,
   expandToGroups,
-  setDistance,
-  setAngle,
-  setDihedral,
   FRAGMENTS,
   placeFragment,
   attachFragment,
@@ -35,7 +32,12 @@ import {
   neighbors,
   addHydrogens,
   removeHydrogens,
+  sameApartFromHidden,
+  setInternalCoordinate,
+  endAtoms,
+  moveAtomsToGroup,
 } from '@clausto/core';
+import { useMoveOptions } from './moveOptions';
 
 export type RenderStyle = 'ballstick' | 'spacefill' | 'tube' | 'wireframe';
 export type Tool = 'select' | 'add' | 'bond';
@@ -45,6 +47,8 @@ export type EditMode = 'object' | 'edit';
 export interface TransformStatus {
   mode: 'grab' | 'rotate' | 'scale';
   text: string;
+  /** Keys that do something right now (shown dimmed after the text). */
+  hint?: string;
 }
 
 export interface EditorState {
@@ -113,7 +117,17 @@ export interface EditorState {
   /** Bond tool: first click picks an atom, second click cycles the bond between them. */
   bondClick: (i: number) => void;
   groupSelected: (name?: string) => void;
-  /** Set the distance (2 atoms), angle (3) or dihedral (4) of the selection, in pick order. */
+  /** Click on a bond: select its two atoms (Shift adds them to the selection). */
+  selectBond: (bond: number, additive?: boolean) => void;
+  /** Hide or show atoms in the view (the outliner's eye). */
+  setHidden: (indices: number[], hidden: boolean) => void;
+  /** H: hide the selected atoms; Shift+H: hide all the others. */
+  hideSelected: (others?: boolean) => void;
+  /** Alt+H: show every hidden atom again (and select them, like Blender). */
+  revealAll: () => void;
+  /** Put atoms into a group (outliner drag and drop), or out of every group with -1. */
+  moveToGroup: (indices: number[], groupIndex: number) => void;
+  /** Set the distance (2 atoms), angle (3) or dihedral (4) of the selection, in pick order; each end moves as the move options say. */
   setInternal: (value: number) => void;
   /** Insert a library fragment: replaces a selected terminal atom when it is a substituent, otherwise places it beside the molecule. */
   insertFragment: (name: string) => void;
@@ -171,6 +185,9 @@ let saved = history.present;
 /** The workspace that opening a file replaced while it had unsaved edits. */
 let stash: { history: History<Molecule>; saved: Molecule; log: GaussianLog | null; frame: number; keyframes: Keyframe[]; fileName: string } | null = null;
 
+/** Hiding or showing atoms is not an edit worth a "save your changes?" prompt. */
+const isUnsaved = () => history.present !== saved && !sameApartFromHidden(history.present, saved);
+
 const ALIAS_KEY = 'clausto.aliases';
 function readAliases(): Record<string, string> {
   try {
@@ -200,7 +217,7 @@ function loadChemistry(): Promise<ChemEngine> {
 
 export const useEditor = create<EditorState>((set, get) => {
   const sync = (mol: Molecule, extra: Partial<EditorState> = {}) =>
-    set({ mol, canUndo: history.canUndo, canRedo: history.canRedo, unsaved: history.present !== saved, playing: null, ...extra });
+    set({ mol, canUndo: history.canUndo, canRedo: history.canRedo, unsaved: isUnsaved(), playing: null, ...extra });
   const validSelection = (sel: number[], mol: Molecule) => sel.filter((i) => i < mol.atoms.length);
   /** Before replacing the workspace: keep it if it has unsaved edits (otherwise keep whatever was kept before). */
   const setAside = () => {
@@ -296,7 +313,7 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     markSaved: (mol) => {
       saved = mol ?? history.present;
-      set({ unsaved: history.present !== saved });
+      set({ unsaved: isUnsaved() });
     },
     message: '',
     box: null,
@@ -370,7 +387,7 @@ export const useEditor = create<EditorState>((set, get) => {
       const base = additive ? get().selection : [];
       set({ selection: [...base, ...indices.filter((i) => !base.includes(i))] });
     },
-    selectAll: () => set({ selection: get().mol.atoms.map((_, i) => i) }),
+    selectAll: () => set({ selection: get().mol.atoms.flatMap((a, i) => (a.hidden ? [] : [i])) }),
     clearSelection: () => set({ selection: [] }),
     deleteSelected: () => {
       const { selection, mol } = get();
@@ -458,13 +475,60 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     setInternal: (value) => {
       const { mol, selection: s } = get();
-      if (!Number.isFinite(value)) return;
-      let next = mol;
-      if (s.length === 2) next = setDistance(mol, s[0], s[1], value);
-      else if (s.length === 3) next = setAngle(mol, s[0], s[1], s[2], value);
-      else if (s.length === 4) next = setDihedral(mol, s[0], s[1], s[2], s[3], value);
-      else return;
-      sync(history.push(next), { message: `${['', '', 'Distance', 'Angle', 'Dihedral'][s.length]} set to ${value}${s.length === 2 ? ' Å' : '°'} (the last picked atom's side moved)` });
+      if (!Number.isFinite(value) || s.length < 2 || s.length > 4) return;
+      const ends = useMoveOptions.getState().ends;
+      const [A, B] = endAtoms(mol, s, ends);
+      const what = ['', '', 'Distance', 'Angle', 'Dihedral'][s.length];
+      if (!A.length && !B.length) return set({ message: `Both ends are set to stay put: choose which side moves under the ${what.toLowerCase()}` });
+      if (s.length === 2 && value <= 0) return set({ message: 'A distance must be more than 0 Å' });
+      const next = setInternalCoordinate(mol, s, value, ends);
+      const name = (i: number) => `${mol.atoms[i].element}${i + 1}`;
+      const how =
+        A.length && B.length
+          ? 'both ends moved, half each'
+          : `${name(A.length ? s[0] : s[s.length - 1])} moved${(A.length || B.length) > 1 ? ` with ${(A.length || B.length) - 1} more atom${(A.length || B.length) === 2 ? '' : 's'}` : ''}, ${name(A.length ? s[s.length - 1] : s[0])} stayed put`;
+      sync(history.push(next), { message: `${what} set to ${value}${s.length === 2 ? ' Å' : '°'}: ${how}` });
+    },
+    selectBond: (k, additive) => {
+      const { mol, selection } = get();
+      const b = mol.bonds[k];
+      if (!b) return;
+      const pair = [b.a, b.b];
+      const base = additive ? selection.filter((i) => !pair.includes(i)) : [];
+      const name = (i: number) => `${mol.atoms[i].element}${i + 1}`;
+      const d = Math.hypot(...mol.atoms[b.a].position.map((v, j) => v - mol.atoms[b.b].position[j]));
+      set({ selection: [...base, ...pair], message: `Bond ${name(b.a)}–${name(b.b)}: ${d.toFixed(3)} Å. Type a new length under Selection, or press G then B to slide along it` });
+    },
+    setHidden: (indices, hidden) => {
+      const { mol, selection } = get();
+      const set_ = new Set(indices);
+      if (!indices.some((i) => mol.atoms[i] && !!mol.atoms[i].hidden !== hidden)) return;
+      const atoms = mol.atoms.map((a, i) => (set_.has(i) && !!a.hidden !== hidden ? (hidden ? { ...a, hidden: true } : (({ hidden: _h, ...rest }) => rest)(a)) : a));
+      sync(history.push({ ...mol, atoms }), {
+        selection: hidden ? selection.filter((i) => !set_.has(i)) : selection,
+        message: `${hidden ? 'Hid' : 'Showing'} ${indices.length} atom${indices.length === 1 ? '' : 's'}${hidden ? ' (Alt+H shows everything again)' : ''}`,
+      });
+    },
+    hideSelected: (others) => {
+      const { mol, selection } = get();
+      if (!selection.length) return set({ message: others ? 'Select the atoms to keep, then Shift+H hides the rest' : 'Select atoms to hide first' });
+      const keep = new Set(selection);
+      get().setHidden(others ? mol.atoms.flatMap((_, i) => (keep.has(i) ? [] : [i])) : selection, true);
+    },
+    revealAll: () => {
+      const { mol } = get();
+      const hidden = mol.atoms.flatMap((a, i) => (a.hidden ? [i] : []));
+      if (!hidden.length) return set({ message: 'Nothing is hidden' });
+      get().setHidden(hidden, false);
+      set({ selection: hidden });
+    },
+    moveToGroup: (indices, g) => {
+      const { mol } = get();
+      if (!indices.length) return;
+      const next = moveAtomsToGroup(mol, indices, g);
+      if (next === mol) return;
+      const n = `${indices.length} atom${indices.length === 1 ? '' : 's'}`;
+      sync(history.push(next), { message: g >= 0 ? `Moved ${n} into ${mol.groups[g].name}` : `Took ${n} out of their groups` });
     },
     insertFragment: (name) => {
       const frag = FRAGMENTS.find((f) => f.name === name);

@@ -5,6 +5,7 @@ Open-source 3D molecular builder, animator and computational chemistry visualize
 What it does today:
 
 - **Build** molecules atom by atom or from fragments (periodic table, substituents, rings, solvents, ligands, ions), drag one atom onto another to bond them, and tidy the geometry with a force field.
+- **Edit like Blender, measure like GaussView**: G/R/S with axis locks, G then B to slide along a bond, click a bond and type its length (choose which end moves and what comes along), a Blender-style outliner with collections and per-atom hiding, and GaussView-style atom labels (C11).
 - **Gaussian**: write `.gjf` input, open `.log`/`.out` results (energies, steps, IRC paths, vibrations), and run Python reports over a folder of outputs (desktop app).
 - **Animate and export**: vibrations, optimisation steps and keyframe animations as `.mp4`, `.gif` or an animated `.glb` that PowerPoint plays; still pictures as `.png`.
 - **Work with Claude**: the Clausto connector lets Claude in the Claude app build, animate and export in Clausto while you watch (see [apps/mcp](apps/mcp/README.md)).

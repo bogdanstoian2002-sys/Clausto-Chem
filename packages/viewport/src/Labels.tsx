@@ -1,24 +1,30 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import { Line } from '@react-three/drei';
 import { angleDeg, dihedralDeg, distance, type Vec3 } from '@clausto/core';
 import { useEditor } from './store';
 import { useDisplay } from './display';
-import { atomRadius } from './appearance';
+import { atomColor, atomRadius } from './appearance';
 
 // Text drawn into a canvas texture: it shows up in pictures and videos (which record the canvas) and needs no font download.
 const cache = new Map<string, { tex: THREE.CanvasTexture; aspect: number }>();
-function textTexture(text: string, color: string, bg: string | null) {
-  const key = `${text}|${color}|${bg}`;
+const SANS = `system-ui, -apple-system, 'Segoe UI', sans-serif`;
+/** GaussView labels its atoms in a bold fixed-width face. */
+const MONO = `ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace`;
+function textTexture(text: string, color: string, bg: string | null, stroke: string | null = 'rgba(0,0,0,0.75)', mono = false) {
+  const key = `${text}|${color}|${bg}|${stroke}|${mono}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const px = 64;
+  const font = mono ? `700 ${px}px ${MONO}` : `600 ${px}px ${SANS}`;
   const c = document.createElement('canvas');
   const ctx = c.getContext('2d')!;
-  ctx.font = `600 ${px}px system-ui, -apple-system, 'Segoe UI', sans-serif`;
-  const w = Math.ceil(ctx.measureText(text).width) + px * 0.6;
+  ctx.font = font;
+  const w = Math.ceil(ctx.measureText(text).width) + px * (mono ? 0.35 : 0.6);
   c.width = w;
   c.height = Math.ceil(px * 1.35);
-  ctx.font = `600 ${px}px system-ui, -apple-system, 'Segoe UI', sans-serif`;
+  ctx.font = font;
   if (bg) {
     ctx.fillStyle = bg;
     const r = c.height / 2.2;
@@ -29,8 +35,11 @@ function textTexture(text: string, color: string, bg: string | null) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineWidth = px / 7;
-  ctx.strokeStyle = 'rgba(0,0,0,0.75)';
-  if (!bg) ctx.strokeText(text, c.width / 2, c.height / 2 + px * 0.04);
+  ctx.lineJoin = 'round';
+  if (!bg && stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.strokeText(text, c.width / 2, c.height / 2 + px * 0.04);
+  }
   ctx.fillStyle = color;
   ctx.fillText(text, c.width / 2, c.height / 2 + px * 0.04);
   const tex = new THREE.CanvasTexture(c);
@@ -46,38 +55,106 @@ function textTexture(text: string, color: string, bg: string | null) {
  * A text sprite. `offset` (in Å, at the label's distance) moves it up and to the right on screen,
  * so it sits beside its atom whichever way the molecule is turned.
  */
-function Label({ text, position, height = 0.32, color = '#ffffff', bg = null, offset = 0 }: { text: string; position: Vec3; height?: number; color?: string; bg?: string | null; offset?: number }) {
-  const { tex, aspect } = textTexture(text, color, bg);
+function Label({
+  text,
+  position,
+  height = 0.32,
+  color = '#ffffff',
+  bg = null,
+  offset = 0,
+  stroke,
+  mono = false,
+  depthTest = false,
+}: {
+  text: string;
+  position: Vec3;
+  height?: number;
+  color?: string;
+  bg?: string | null;
+  offset?: number;
+  stroke?: string | null;
+  mono?: boolean;
+  depthTest?: boolean;
+}) {
+  const { tex, aspect } = textTexture(text, color, bg, stroke, mono);
   const w = height * aspect;
   const center = useMemo(() => new THREE.Vector2(offset ? -offset / w : 0.5, offset ? -offset / height : 0.5), [offset, w, height]);
   return (
     <sprite position={position} center={center} scale={[w, height, 1]} renderOrder={10}>
-      <spriteMaterial map={tex} depthTest={false} depthWrite={false} transparent />
+      <spriteMaterial map={tex} depthTest={depthTest} depthWrite={false} transparent />
     </sprite>
   );
 }
 
-/** Element / number labels next to the atoms. */
+/** Black text on light atoms, white on dark ones, as on GaussView's labels. */
+function inkFor(color: string): { ink: string; halo: string } {
+  const c = new THREE.Color(color);
+  const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  return lum > 0.32 ? { ink: '#000000', halo: 'rgba(255,255,255,0.18)' } : { ink: '#ffffff', halo: 'rgba(0,0,0,0.45)' };
+}
+
+/**
+ * GaussView-style atom labels: the symbol (C), the number (11) or both (C11), written on the atom itself.
+ * Each label sits on the front of its sphere, so atoms in front still cover the labels behind them.
+ */
 export function AtomLabels() {
   const mol = useEditor((s) => s.mol);
   const style = useEditor((s) => s.style);
-  const { labels, hidden, atomScale } = useDisplay();
+  const { labels, hidden, atomScale, bondScale, colors } = useDisplay();
   const items = useMemo(() => {
     if (labels === 'none') return [];
+    // tubes and wireframes have tiny atoms: write white with a dark outline instead of on the sphere
+    const small = style === 'tube' || style === 'wireframe';
     return mol.atoms.flatMap((a, i) => {
-      if (hidden.includes(a.element)) return [];
+      if (a.hidden || hidden.includes(a.element)) return [];
       const text = labels === 'element' ? a.element : labels === 'number' ? `${i + 1}` : `${a.element}${i + 1}`;
-      // beside the atom on screen, just outside its sphere
-      const r = atomRadius(a.element, style) * 0.62;
-      return [{ key: i, text, p: a.position, r, light: a.element === 'H' }];
+      const r = atomRadius(a.element, style);
+      const { ink, halo } = small ? { ink: '#ffffff', halo: 'rgba(0,0,0,0.8)' } : inkFor(atomColor(a.element));
+      return [{ key: i, text, p: a.position, lift: Math.max(r, 0.12) * 1.02, height: small ? 0.24 : Math.min(0.62, Math.max(0.17, r * 0.92)), ink, halo }];
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mol, style, labels, hidden, atomScale]);
+  }, [mol, style, labels, hidden, atomScale, bondScale, colors]);
+  const group = useRef<THREE.Group>(null);
+  const toCam = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera }) => {
+    const g = group.current;
+    if (!g) return;
+    g.children.forEach((spr, k) => {
+      const it = items[k];
+      if (!it) return;
+      toCam.set(camera.position.x - it.p[0], camera.position.y - it.p[1], camera.position.z - it.p[2]).normalize();
+      spr.position.set(it.p[0] + toCam.x * it.lift, it.p[1] + toCam.y * it.lift, it.p[2] + toCam.z * it.lift);
+    });
+  });
   if (!items.length) return null;
   return (
-    <group>
+    <group ref={group}>
       {items.map((it) => (
-        <Label key={it.key} text={it.text} position={it.p} offset={it.r} height={it.light ? 0.22 : 0.27} bg="rgba(12,14,18,0.62)" />
+        <Label key={it.key} text={it.text} position={it.p} height={it.height} color={it.ink} stroke={it.halo} mono depthTest />
+      ))}
+    </group>
+  );
+}
+
+const AXIS_COLOR = { x: '#ff3352', y: '#8bdc00', z: '#2890ff' } as const;
+
+/** X, Y and Z axes through the origin, long enough to reach past the molecule (GaussView's Cartesian Axes). */
+export function CartesianAxes() {
+  const mol = useEditor((s) => s.mol);
+  const L = useMemo(() => Math.max(3, ...mol.atoms.flatMap((a) => a.position.map(Math.abs))) + 1.5, [mol]);
+  const axes: [keyof typeof AXIS_COLOR, Vec3][] = [
+    ['x', [1, 0, 0]],
+    ['y', [0, 1, 0]],
+    ['z', [0, 0, 1]],
+  ];
+  return (
+    <group>
+      {axes.map(([name, v]) => (
+        <group key={name}>
+          <Line points={[[0, 0, 0], [v[0] * L, v[1] * L, v[2] * L]]} color={AXIS_COLOR[name]} lineWidth={2} />
+          <Line points={[[0, 0, 0], [-v[0] * L, -v[1] * L, -v[2] * L]]} color={AXIS_COLOR[name]} lineWidth={1} transparent opacity={0.35} dashed dashSize={0.25} gapSize={0.15} />
+          <Label text={name.toUpperCase()} position={[v[0] * (L + 0.35), v[1] * (L + 0.35), v[2] * (L + 0.35)]} height={0.42} color={AXIS_COLOR[name]} stroke="rgba(0,0,0,0.7)" />
+        </group>
       ))}
     </group>
   );
@@ -91,6 +168,7 @@ export function MeasureOverlay() {
   const measure = useDisplay((s) => s.measure);
   const data = useMemo(() => {
     if (!measure || sel.length < 2 || sel.length > 4) return null;
+    if (sel.some((i) => mol.atoms[i]?.hidden)) return null;
     const p = sel.map((i) => mol.atoms[i]?.position);
     if (p.some((x) => !x)) return null;
     const mid = (a: Vec3, b: Vec3): Vec3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];

@@ -164,6 +164,22 @@ export function DisplayPanel() {
           Show the distance or angle of selected atoms in the view
         </label>
       </Row>
+      <Row label="Show">
+        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+          {(
+            [
+              ['Hydrogens', !d.hidden.includes('H'), (on: boolean) => d.toggleElement('H', on)],
+              ['Bonds', d.bonds, (on: boolean) => d.set({ bonds: on })],
+              ['Cartesian axes', d.axes, (on: boolean) => d.set({ axes: on })],
+            ] as const
+          ).map(([name, on, change]) => (
+            <label key={name} className="flex cursor-pointer items-center gap-2 text-xs">
+              <input type="checkbox" checked={on} onChange={(e) => change(e.target.checked)} className="size-3.5 cursor-pointer accent-[var(--primary)]" />
+              {name}
+            </label>
+          ))}
+        </div>
+      </Row>
       <div className="grid gap-1.5">
         <Slider label="Opacity" value={d.opacity} min={0.1} max={1} step={0.05} onChange={(v) => d.set({ opacity: v })} format={(v) => `${Math.round(v * 100)}%`} />
         <Slider label="Atom size" value={d.atomScale} min={0.4} max={2} step={0.05} onChange={(v) => d.set({ atomScale: v })} format={(v) => `${v.toFixed(2)}×`} />

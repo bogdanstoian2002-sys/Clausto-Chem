@@ -11,6 +11,8 @@ export interface Atom {
   position: Vec3;
   /** Held in place by the broom; written as Gaussian freeze code -1. */
   frozen?: boolean;
+  /** Hidden in the view (the outliner's eye, H / Alt+H). Still written to structure files. */
+  hidden?: boolean;
 }
 
 export interface Bond {
@@ -224,4 +226,19 @@ export function spinMismatch(mol: Molecule): string | null {
 
 export function spinName(m: number): string {
   return ['', 'singlet', 'doublet', 'triplet', 'quartet', 'quintet', 'sextet', 'septet', 'octet'][m] ?? `multiplicity ${m}`;
+}
+
+/** True when two versions of a molecule differ at most in which atoms are hidden (hiding is not an edit worth saving). */
+export function sameApartFromHidden(a: Molecule, b: Molecule): boolean {
+  if (a === b) return true;
+  if (a.bonds !== b.bonds || a.job !== b.job || a.groups !== b.groups || a.atoms.length !== b.atoms.length) return false;
+  return a.atoms.every((x, i) => {
+    const y = b.atoms[i];
+    return x === y || (x.element === y.element && x.position === y.position && !!x.frozen === !!y.frozen);
+  });
+}
+
+/** Indices of the atoms that are not hidden. */
+export function visibleAtoms(mol: Molecule): number[] {
+  return mol.atoms.flatMap((a, i) => (a.hidden ? [] : [i]));
 }
