@@ -2,6 +2,14 @@
 
 Open-source 3D molecular builder, animator and computational chemistry visualizer: GaussView-style chemistry, Blender-style editing, and animated 3D export for PowerPoint.
 
-Status: planning. See [docs/DESIGN.md](docs/DESIGN.md) for the tech stack, repository layout and roadmap.
+What it does today:
+
+- **Build** molecules atom by atom or from fragments (periodic table, substituents, rings, solvents, ligands, ions), drag one atom onto another to bond them, and tidy the geometry with a force field.
+- **Gaussian**: write `.gjf` input, open `.log`/`.out` results (energies, steps, IRC paths, vibrations), and run Python reports over a folder of outputs (desktop app).
+- **Animate and export**: vibrations, optimisation steps and keyframe animations as `.mp4`, `.gif` or an animated `.glb` that PowerPoint plays; still pictures as `.png`.
+- **Work with Claude**: the Clausto connector lets Claude in the Claude app build, animate and export in Clausto while you watch (see [apps/mcp](apps/mcp/README.md)).
+- Runs in the browser, installs as an app, and ships as a desktop app for Windows, macOS and Linux.
+
+See [docs/DEVELOPING.md](docs/DEVELOPING.md) to run and build it, and [docs/DESIGN.md](docs/DESIGN.md) for the tech stack, layout and roadmap.
 
 License: MIT

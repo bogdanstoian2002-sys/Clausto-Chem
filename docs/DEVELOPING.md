@@ -16,9 +16,12 @@ pnpm e2e          # browser smoke test against the build (first time: npx playwr
 | Path | What it holds |
 | --- | --- |
 | `packages/core` | Molecule model, element data, geometry, transforms, undo/redo. No React or Three.js. |
-| `packages/io` | `.xyz` and Gaussian `.gjf`/`.com` readers and writers. |
+| `packages/io` | `.xyz`, MOL/SDF and Gaussian `.gjf`/`.com`/`.log` readers and writers. |
+| `packages/chem` | The broom: force-field clean-up (OpenChemLib MMFF94s, UFF for metals and frozen atoms). |
 | `packages/viewport` | React Three Fiber scene, editor store, mouse and keyboard controller (Blender-style transforms). |
-| `apps/web` | The web app: toolbar, side panel, file open/save. |
+| `packages/ai` | The tools Claude can call in Clausto and the guide it reads (shared by the connector and the app). |
+| `apps/web` | The web app: toolbar, side panel, file open/save, exports, the Claude panel. |
+| `apps/mcp` | The Clausto connector for the Claude app: an MCP server that relays tool calls to Clausto over a local WebSocket. |
 | `apps/desktop/src-tauri` | The desktop app (Tauri): native window, file associations, saving to Downloads, running ClaustoAPI scripts. |
 | `python` | ClaustoAPI: batch scripts over folders of Gaussian outputs. |
 
