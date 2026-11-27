@@ -668,6 +668,7 @@ const SHORTCUTS: [string, string][] = [
   ['Right-click (no drag)', 'View menu: background, display, frame, save a picture'],
   ['Click, Shift+click', 'Select, add to selection'],
   ['Ctrl+F', 'Search everything: commands, fragments, elements, atoms, groups'],
+  ['Ctrl+O / Ctrl+S', 'Open a file / save the Gaussian input (.gjf)'],
   ['I', 'Insert an animation keyframe of the current pose'],
   ['A, Alt+A', 'Select all (toggle), deselect all'],
   ['B then drag', 'Box select'],
@@ -683,9 +684,9 @@ const SHORTCUTS: [string, string][] = [
   ['F', 'With 2 atoms selected: create a bond, then cycle single, double, triple, aromatic, dative, none'],
   ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'],
   ['Ctrl+P / Ctrl+Shift+P', 'Save a picture (.png) / with a transparent background'],
-  ['Right-click the background', 'Background colour and display settings'],
   ['1 / 2 / 3 / 4', 'Ball & stick / space fill / tube / wireframe'],
   ['Home or .', 'Frame the molecule'],
+  ['?', 'Show or hide this list'],
 ];
 
 /** Compact viewer for iframes (?embed): rotate, zoom, pick a sample or style; no editing tools. */
@@ -953,7 +954,13 @@ function FullApp() {
           </button>
         </footer>
         <Dialog open={help} onOpenChange={setHelp}>
-          <DialogContent>
+          {/* focus the dialog itself, not its close button (no stray focus ring on open) */}
+          <DialogContent
+            onOpenAutoFocus={(e) => {
+              e.preventDefault();
+              (document.querySelector('[role=dialog]') as HTMLElement | null)?.focus();
+            }}
+          >
             <DialogTitle>Keyboard shortcuts</DialogTitle>
             <DialogDescription className="sr-only">Every keyboard shortcut in Clausto</DialogDescription>
             <div className="divide-y divide-border text-sm">
