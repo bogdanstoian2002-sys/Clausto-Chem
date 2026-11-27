@@ -8,7 +8,7 @@ import { SearchPalette } from './SearchPalette';
 import { Animator } from './Animator';
 import { saveFile } from './save';
 import { renderPicture } from './video';
-import { ClaudeButton } from './ai/ClaudePanel';
+import { ClaudeActivityPill, ClaudeButton } from './ai/ClaudePanel';
 import { initClaude } from './ai/bridge';
 import { FolderPanel, useFolder, useFolderPicker } from './Folder';
 import { fullAppUrl, parseEmbedOptions } from './embed';
@@ -434,6 +434,7 @@ function ViewOverlay() {
   return (
     <>
       <EmptyState />
+      <ClaudeActivityPill />
       {s.tool === 'add' && (
         <button
           onClick={() => window.dispatchEvent(new Event('clausto:builder'))}

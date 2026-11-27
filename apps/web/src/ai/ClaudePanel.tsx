@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckIcon, CopyIcon, DownloadIcon, LoaderCircleIcon, PlugIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
@@ -204,3 +204,34 @@ export function ClaudeButton() {
 }
 
 const Step = ({ n }: { n: number }) => <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary/15 text-[11px] font-semibold text-primary">{n}</span>;
+
+/** A small pill over the 3D view while Claude works, so its edits never look like they came from nowhere. */
+export function ClaudeActivityPill() {
+  const status = useClaude((c) => c.status);
+  const working = useClaude((c) => c.working);
+  const last = useClaude((c) => c.activity[0]);
+  const [, tick] = useState(0);
+  // hide the last result a few seconds after it came in
+  useEffect(() => {
+    if (!last) return;
+    const t = setTimeout(() => tick((n) => n + 1), 4000);
+    return () => clearTimeout(t);
+  }, [last]);
+  const recent = !!last && Date.now() - last.at < 4000;
+  if (status !== 'connected' || (!working && !recent)) return null;
+  return (
+    <div role="status" className="pointer-events-none absolute left-1/2 top-3 z-10 flex max-w-[min(420px,calc(100%-7rem))] -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-card/90 py-1 pl-2 pr-3 text-xs shadow-lg backdrop-blur animate-in fade-in-0">
+      {working ? (
+        <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-primary" />
+      ) : last!.ok ? (
+        <CheckIcon className="size-3.5 shrink-0 text-success" />
+      ) : (
+        <TriangleAlertIcon className="size-3.5 shrink-0 text-warning" />
+      )}
+      <SparklesIcon className="size-3.5 shrink-0 text-primary" />
+      <span className="truncate">
+        <span className="font-medium">Claude</span> <span className="text-muted-foreground">· {working ? `${working}…` : last!.title}</span>
+      </span>
+    </div>
+  );
+}

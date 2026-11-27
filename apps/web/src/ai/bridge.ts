@@ -95,8 +95,11 @@ function connect(port: number) {
     queue = queue.then(async () => {
       const title = titleOf(msg.tool);
       useClaude.setState({ working: title });
+      const atomsBefore = useEditor.getState().mol.atoms.length;
       const r = await runTool(msg.tool, msg.args);
       useClaude.setState({ working: null });
+      // keep what Claude builds in view: atoms added or removed re-frame the camera (same direction)
+      if (!r.isError && useEditor.getState().mol.atoms.length !== atomsBefore) useEditor.getState().requestFrame();
       const text = r.content.find((c) => c.type === 'text');
       const note = text && text.type === 'text' ? text.text.split('\n')[0].slice(0, 140) : '';
       useClaude.setState((s) => ({ activity: [{ at: Date.now(), title, ok: !r.isError, note }, ...s.activity].slice(0, 30) }));
