@@ -3,7 +3,8 @@ import { Command } from 'cmdk';
 import { SearchIcon } from 'lucide-react';
 import { useEditor } from '@clausto/viewport';
 import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, components, formula, search, type Molecule } from '@clausto/core';
-import { parseXyz } from '@clausto/io';
+import { parseXyz, writeByFormat } from '@clausto/io';
+import { copy } from './clipboard';
 import { SAMPLES } from './samples';
 import { keys } from './lib/utils';
 import { useFolder } from './Folder';
@@ -39,6 +40,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   cmd('Save as .xyz', 'Command', () => hooks.onSave('xyz'), 'export write');
   cmd('Save as .mol (MDL molfile)', 'Command', () => hooks.onSave('mol'), 'export write molfile mdl');
   cmd('Save as .sdf', 'Command', () => hooks.onSave('sdf'), 'export write sd file');
+  if (mol.atoms.length) cmd('Copy the Gaussian input (.gjf text)', 'Command', () => copy(writeByFormat(useEditor.getState().mol, 'gjf'), 'the Gaussian input'), 'clipboard paste cluster gjf com input');
   if (s.previous) cmd(`Bring back ${s.previous.fileName} (unsaved edits)`, 'Command', s.restorePrevious, 'restore recover previous lost set aside');
   cmd('Undo', 'Ctrl+Z', s.undo);
   cmd('Redo', 'Ctrl+Shift+Z', s.redo);
