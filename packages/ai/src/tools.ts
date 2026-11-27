@@ -245,7 +245,7 @@ export const TOOLS: ToolDef[] = [
     name: 'keyframes',
     title: 'Edit keyframes',
     description:
-      'Keyframe animation: pose the molecule (transform_atoms, set_geometry, ...), then add a keyframe; repeat. add stores the current pose at a time in seconds (default: 1 s after the last). list shows them; remove deletes one; clear deletes all; go_to restores a keyframe pose.',
+      'Keyframe animation: pose the molecule (transform_atoms, set_geometry, ...), then add a keyframe; repeat. add stores the current pose at a time in seconds (default: 1 s after the last). list shows them; remove deletes one; clear deletes all; go_to restores a keyframe pose. Pieces turn the short way between keyframes: for a spin, add one every 90°.',
     inputSchema: {
       type: 'object',
       properties: { action: { type: 'string', enum: ['add', 'list', 'remove', 'clear', 'go_to'] }, time: { type: 'number', minimum: 0 }, index: { type: 'integer', minimum: 1 } },
