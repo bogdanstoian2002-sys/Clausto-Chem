@@ -19,6 +19,7 @@ import { Toaster, toast } from 'sonner';
 import NumberFlow from '@number-flow/react';
 import {
   ActivityIcon,
+  ArchiveRestoreIcon,
   BoxesIcon,
   ChevronDownIcon,
   ClapperboardIcon,
@@ -140,6 +141,11 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
               ))}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+          {s.previous && (
+            <DropdownMenuItem onSelect={s.restorePrevious}>
+              <ArchiveRestoreIcon /> <span className="truncate">Bring back {s.previous.fileName}</span> <span className="ml-auto text-xs text-muted-foreground">unsaved</span>
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem disabled={!hasAtoms} onSelect={() => save('gjf')}>
             <SaveIcon /> Save Gaussian input (.gjf) <DropdownMenuShortcut>Ctrl S</DropdownMenuShortcut>
@@ -829,6 +835,16 @@ function FullApp() {
   useEffect(() => {
     if (message && IMPORTANT.test(message) && !/^Opened|Rendering/.test(message)) toast(message, { id: 'status' });
   }, [message]);
+  // opening a file over unsaved edits sets them aside: offer them back
+  const previous = useEditor((s) => s.previous);
+  useEffect(() => {
+    if (!previous) return void toast.dismiss('set-aside');
+    toast(`Unsaved edits to ${previous.fileName} were set aside`, {
+      id: 'set-aside',
+      duration: 12000,
+      action: { label: 'Bring back', onClick: () => useEditor.getState().restorePrevious() },
+    });
+  }, [previous]);
 
   const openFile = async (file: File) => {
     const st = useEditor.getState();
@@ -973,7 +989,7 @@ function FullApp() {
             </div>
           </DialogContent>
         </Dialog>
-        <Toaster position="bottom-right" theme="system" offset={{ bottom: 40, right: 16 }} toastOptions={{ classNames: { toast: '!bg-popover !border-border !text-popover-foreground', description: '!text-muted-foreground' } }} />
+        <Toaster position="bottom-right" theme="system" offset={{ bottom: 40, right: 16 }} toastOptions={{ classNames: { toast: '!bg-popover !border-border !text-popover-foreground', description: '!text-muted-foreground', actionButton: '!bg-primary !text-primary-foreground !font-medium' } }} />
       </div>
     </TooltipProvider>
   );

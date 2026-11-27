@@ -588,6 +588,15 @@ check('opens the .mol it saved', (await page.evaluate(() => window.clausto.getSt
   const saved = await closing();
   check('title shows the file (• while unsaved); closing asks only with unsaved edits', title0 === 'again.mol – Clausto' && edited.title === '• again.mol – Clausto' && edited.asks && saved.title === title0 && !saved.asks, JSON.stringify({ title0, edited, saved }));
 }
+{
+  await page.evaluate(() => window.clausto.getState().setJob({ title: 'set aside' }));
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'other.xyz', mimeType: 'text/plain', buffer: Buffer.from('3\nw\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n') });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'other.xyz');
+  await page.getByRole('button', { name: 'Bring back' }).click();
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'again.mol');
+  const back = await page.evaluate(() => ({ title: window.clausto.getState().mol.job.title, n: window.clausto.getState().mol.atoms.length, unsaved: window.clausto.getState().unsaved, doc: document.title, aside: window.clausto.getState().previous }));
+  check('opening a file over unsaved edits sets them aside; Bring back restores them', back.title === 'set aside' && back.n === 3 && back.unsaved && back.doc === '• again.mol – Clausto' && back.aside === null, JSON.stringify(back));
+}
 for (const [key, style] of [['3', 'tube'], ['4', 'wireframe'], ['1', 'ballstick']]) {
   await page.keyboard.press(key);
 }

@@ -78,6 +78,10 @@ export interface EditorState {
   unsaved: boolean;
   /** Call after writing `mol` (default: the current molecule) to a structure file. */
   markSaved: (mol?: Molecule) => void;
+  /** A molecule with unsaved edits that opening another file set aside (bring it back with restorePrevious). */
+  previous: { fileName: string } | null;
+  /** Swap back to the set-aside molecule (the current one is set aside in turn if it has unsaved edits). */
+  restorePrevious: () => void;
   message: string;
   /** Box-select rectangle in canvas pixels while dragging. */
   box: { x0: number; y0: number; x1: number; y1: number } | null;
@@ -164,6 +168,8 @@ export interface EditorState {
 let history = new History<Molecule>(emptyMolecule());
 /** The molecule as it was last opened or saved; `unsaved` compares against it. */
 let saved = history.present;
+/** The workspace that opening a file replaced while it had unsaved edits. */
+let stash: { history: History<Molecule>; saved: Molecule; log: GaussianLog | null; frame: number; keyframes: Keyframe[]; fileName: string } | null = null;
 
 const ALIAS_KEY = 'clausto.aliases';
 function readAliases(): Record<string, string> {
@@ -196,6 +202,13 @@ export const useEditor = create<EditorState>((set, get) => {
   const sync = (mol: Molecule, extra: Partial<EditorState> = {}) =>
     set({ mol, canUndo: history.canUndo, canRedo: history.canRedo, unsaved: history.present !== saved, playing: null, ...extra });
   const validSelection = (sel: number[], mol: Molecule) => sel.filter((i) => i < mol.atoms.length);
+  /** Before replacing the workspace: keep it if it has unsaved edits (otherwise keep whatever was kept before). */
+  const setAside = () => {
+    const { unsaved, log, frame, keyframes, fileName } = get();
+    if (!unsaved || !history.present.atoms.length) return {};
+    stash = { history, saved, log, frame, keyframes, fileName };
+    return { previous: { fileName } };
+  };
 
   return {
     mol: history.present,
@@ -261,6 +274,26 @@ export const useEditor = create<EditorState>((set, get) => {
     viewDir: null,
     fileName: 'untitled.gjf',
     unsaved: false,
+    previous: null,
+    restorePrevious: () => {
+      const back = stash;
+      if (!back) return;
+      const { unsaved, log, frame, keyframes, fileName } = get();
+      stash = unsaved && history.present.atoms.length ? { history, saved, log, frame, keyframes, fileName } : null;
+      history = back.history;
+      saved = back.saved;
+      sync(history.present, {
+        log: back.log,
+        frame: back.frame,
+        keyframes: back.keyframes,
+        fileName: back.fileName,
+        mode: null,
+        selection: [],
+        previous: stash ? { fileName: stash.fileName } : null,
+        frameRequest: get().frameRequest + 1,
+        message: `Back to ${back.fileName}, with its unsaved edits`,
+      });
+    },
     markSaved: (mol) => {
       saved = mol ?? history.present;
       set({ unsaved: history.present !== saved });
@@ -272,18 +305,21 @@ export const useEditor = create<EditorState>((set, get) => {
     preview: (mol) => set({ mol }),
     revert: () => set({ mol: history.present }),
     load: (mol, fileName) => {
+      const aside = setAside();
       history = new History(mol);
       saved = mol;
-      sync(mol, { log: null, mode: null, keyframes: [], playing: null, selection: [], fileName, frameRequest: get().frameRequest + 1, message: `Opened ${fileName}: ${mol.atoms.length} atoms` });
+      sync(mol, { ...aside, log: null, mode: null, keyframes: [], playing: null, selection: [], fileName, frameRequest: get().frameRequest + 1, message: `Opened ${fileName}: ${mol.atoms.length} atoms` });
     },
     loadLog: (log, fileName) => {
       const frame = log.frames.length - 1;
       const mol = moleculeFromLog(log, frame);
+      const aside = setAside();
       history = new History(mol);
       saved = mol;
       const jobs = log.terminations.length;
       const ok = jobs > 0 && log.terminations.every(Boolean);
       sync(mol, {
+        ...aside,
         log,
         frame,
         mode: null,

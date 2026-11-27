@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseXyz } from '@clausto/io';
 import { useEditor } from './store';
 
 describe('Gaussian job edits', () => {
@@ -31,5 +32,25 @@ describe('unsaved changes', () => {
     expect(s().unsaved).toBe(true);
     s().load(s().mol, 'other.gjf');
     expect(s().unsaved).toBe(false);
+  });
+});
+
+describe('opening a file over unsaved edits', () => {
+  it('sets them aside and can bring them back', () => {
+    const s = () => useEditor.getState();
+    const base = parseXyz('3\nwater\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n');
+    s().load(base, 'first.gjf');
+    s().setJob({ title: 'my edits' });
+    const edited = s().mol;
+    s().load(base, 'second.gjf');
+    expect(s().previous).toEqual({ fileName: 'first.gjf' });
+    expect(s().unsaved).toBe(false);
+    s().restorePrevious();
+    expect(s().fileName).toBe('first.gjf');
+    expect(s().mol).toBe(edited);
+    expect(s().unsaved).toBe(true);
+    expect(s().previous).toBe(null); // second.gjf had no edits, nothing to keep
+    s().undo();
+    expect(s().unsaved).toBe(false); // its undo history came back too
   });
 });
