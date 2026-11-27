@@ -312,26 +312,27 @@ export const HANDLERS: Record<string, Handler> = {
 
   hydrogens: (a) => {
     const s = st();
+    const action = str(a.action);
+    if (action !== 'add' && action !== 'remove') throw new Error('action must be add or remove');
     const before = s.mol.atoms.length;
     const keep = s.selection;
     s.setSelection(idxs(s.mol, a.atoms));
-    if (str(a.action) === 'add') s.addHydrogens();
-    else if (str(a.action) === 'remove') s.removeHydrogens();
-    else throw new Error('action must be add or remove');
+    if (action === 'add') s.addHydrogens();
+    else s.removeHydrogens();
     const after = st().mol.atoms.length;
-    if (str(a.action) === 'add') st().setSelection(keep);
+    if (action === 'add') st().setSelection(keep);
     return `${st().message.replace(/\.$/, '')}. The molecule has ${after} atoms (was ${before}).`;
   },
 
   clean_geometry: async (a) => {
     const s = st();
+    if (s.mol.atoms.length < 2) throw new Error('Nothing to clean up: add atoms first');
     const keep = s.selection;
     const freeze = idxs(s.mol, a.freeze);
     const unfreeze = idxs(s.mol, a.unfreeze);
     if (freeze.length) (s.setSelection(freeze), s.freezeSelected(true));
     if (unfreeze.length) (s.setSelection(unfreeze), s.freezeSelected(false));
     s.setSelection(keep);
-    if (st().mol.atoms.length < 2) throw new Error('Nothing to clean up: add atoms first');
     await st().runBroom();
     return st().message;
   },
@@ -494,7 +495,8 @@ export const HANDLERS: Record<string, Handler> = {
     const kind = str(a.kind);
     const base = baseName(s.fileName);
     const exclude = Array.isArray(a.exclude_elements) ? (a.exclude_elements as string[]).map((x) => normalizeSymbol(String(x))) : undefined;
-    const width = num(a.width);
+    const w = num(a.width);
+    const width = w === undefined ? undefined : Math.min(3840, Math.max(320, w));
     if (['gjf', 'xyz', 'mol', 'sdf'].includes(kind)) return saveFile(`${base}.${kind}`, writeByFormat(s.mol, kind as WriteFormat));
     if (kind === 'png' || kind === 'png_transparent') {
       const t = kind === 'png_transparent';
