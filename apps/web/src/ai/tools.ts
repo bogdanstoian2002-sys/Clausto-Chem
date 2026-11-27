@@ -157,6 +157,15 @@ async function withHidden<T>(exclude: string[] | undefined, job: () => Promise<T
 
 const bytes = (u: Uint8Array) => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
 
+/** Opening something else cannot be undone: don't throw away the user's unsaved edits without asking. */
+function keepUnsaved(a: Args) {
+  const s = st();
+  if (a.discard_unsaved === true || !s.unsaved || !s.mol.atoms.length) return;
+  throw new Error(
+    `The open molecule (${s.fileName}) has edits that are not saved, and opening something else cannot be undone. Save it first (export with kind "gjf"), or check with the user, then call again with discard_unsaved: true.`,
+  );
+}
+
 export const HANDLERS: Record<string, Handler> = {
   get_scene: (a) => sceneText(a.include_atoms !== false),
 
@@ -178,6 +187,7 @@ export const HANDLERS: Record<string, Handler> = {
   },
 
   new_molecule: (a) => {
+    keepUnsaved(a);
     const name = str(a.name, 'molecule').replace(/[\\/:*?"<>|]+/g, '_') || 'molecule';
     st().load(emptyMolecule(), `${name}.gjf`);
     return `Started an empty workspace (${name}.gjf).`;
@@ -187,6 +197,7 @@ export const HANDLERS: Record<string, Handler> = {
     const fmt = str(a.format).toLowerCase();
     const text = str(a.text);
     if (!text.trim()) throw new Error('text is empty');
+    keepUnsaved(a);
     const name = str(a.name, 'molecule').replace(/[\\/:*?"<>|]+/g, '_') || 'molecule';
     if (fmt === 'log' || fmt === 'out') {
       const log = parseGaussianLog(text);
@@ -199,6 +210,7 @@ export const HANDLERS: Record<string, Handler> = {
   load_sample: (a) => {
     const sm = SAMPLES.find((x) => x.name.toLowerCase() === str(a.name).toLowerCase());
     if (!sm) throw new Error(`Samples: ${SAMPLES.map((x) => x.name).join(', ')}`);
+    keepUnsaved(a);
     st().load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`);
     return sceneText(true);
   },

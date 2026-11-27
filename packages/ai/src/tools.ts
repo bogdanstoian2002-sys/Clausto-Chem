@@ -64,20 +64,21 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'new_molecule',
     title: 'Start an empty workspace',
-    description: 'Clear the workspace (the user can undo). Use before building something from scratch.',
-    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'File name to use when saving, e.g. "ethanol"' } } },
+    description: 'Clear the workspace to build something from scratch. This cannot be undone, so if the open molecule has unsaved edits it refuses unless discard_unsaved is true.',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'File name to use when saving, e.g. "ethanol"' }, discard_unsaved: { type: 'boolean', description: 'Replace the open molecule even if it has unsaved edits (only after saving it or checking with the user)' } } },
   },
   {
     name: 'load_structure',
     title: 'Open a structure from text',
     description:
-      'Open a molecule from file text: xyz, Gaussian input (gjf/com), MOL/SDF, or a Gaussian output (log/out, opens results, steps and vibrations). Good for molecules you know the geometry of; for anything else build it with add_atom and add_fragment.',
+      'Open a molecule from file text: xyz, Gaussian input (gjf/com), MOL/SDF, or a Gaussian output (log/out, opens results, steps and vibrations). Good for molecules you know the geometry of; for anything else build it with add_atom and add_fragment. Replaces the open molecule (refuses if it has unsaved edits, unless discard_unsaved is true).',
     inputSchema: {
       type: 'object',
       properties: {
         text: { type: 'string', description: 'The whole file' },
         format: { type: 'string', enum: ['xyz', 'gjf', 'com', 'mol', 'sdf', 'log', 'out'] },
         name: { type: 'string', description: 'File name without extension (default "molecule")' },
+        discard_unsaved: { type: 'boolean', description: 'Replace the open molecule even if it has unsaved edits (only after saving it or checking with the user)' },
       },
       required: ['text', 'format'],
     },
@@ -85,8 +86,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'load_sample',
     title: 'Open a sample',
-    description: 'Open one of the built-in samples.',
-    inputSchema: { type: 'object', properties: { name: { type: 'string', enum: ['Water', 'Ethanol', 'Benzene', 'Aspirin', 'Caffeine'] } }, required: ['name'] },
+    description: 'Open one of the built-in samples. Replaces the open molecule (refuses if it has unsaved edits, unless discard_unsaved is true).',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', enum: ['Water', 'Ethanol', 'Benzene', 'Aspirin', 'Caffeine'] }, discard_unsaved: { type: 'boolean', description: 'Replace the open molecule even if it has unsaved edits (only after saving it or checking with the user)' } }, required: ['name'] },
   },
   {
     name: 'add_atom',

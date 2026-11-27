@@ -1,6 +1,6 @@
 /** Context for Claude: sent with the connector's instructions, and as the clausto://guide resource and prompt. */
 
-export const SERVER_INSTRUCTIONS = `Clausto is a 3D molecule builder, Gaussian input/output viewer and animator open on the user's computer. These tools act on what the user sees, live, and every edit can be undone by the user (Ctrl+Z).
+export const SERVER_INSTRUCTIONS = `Clausto is a 3D molecule builder, Gaussian input/output viewer and animator open on the user's computer. These tools act on what the user sees, live, and every edit can be undone by the user (Ctrl+Z). Opening a structure or sample, or new_molecule, replaces the open molecule for good, so they refuse while it has unsaved edits: save it (export gjf) or ask the user first.
 - Atom numbers are 1-based, as in Clausto's labels (C1, H14) and Gaussian files. They change when atoms are deleted or hydrogens removed: call get_scene again rather than guessing.
 - Start with get_scene. Use view_image to check your work visually, especially after building or before exporting.
 - Building: add_atom grows from a hydrogen (the H is replaced), add_fragment adds substituents, rings, solvents, ligands and ions; then hydrogens(action "add") and clean_geometry (force field). For a known molecule you can also write its xyz and use load_structure.
@@ -17,7 +17,7 @@ Clausto is open on the user's computer and every tool call changes what they see
 - Distances in Å, angles in degrees, energies from Gaussian in hartree (kcal/mol differences are shown too).
 
 ## Build a molecule
-1. new_molecule (name it, e.g. "propanol").
+1. new_molecule (name it, e.g. "propanol"). If the open molecule has unsaved edits it refuses: ask the user whether to save it (export kind "gjf") or discard it (discard_unsaved: true).
 2. add_atom C (tetrahedral by default) gives CH4. To grow a chain, add_atom with attach_to set to one of the last carbon's H atoms: that H becomes the new atom. Use geometry "trigonal" for sp2 (C=C, C=O) and "linear" for sp atoms.
 3. set_bond to make double/triple/aromatic bonds; then hydrogens action "remove" and "add" on the affected atoms, or delete the extra H atoms.
 4. Substituents: add_fragment Methyl / Hydroxyl / Phenyl / Carboxyl ... with attach_to the H to replace.

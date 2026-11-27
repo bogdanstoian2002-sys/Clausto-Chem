@@ -131,6 +131,14 @@ await page.evaluate(() => {
 });
 r = await call('select_atoms', { atoms: [99] });
 check('bad atom numbers come back as a readable error', r.isError && /There is no atom 99/.test(r.text), r.text.slice(0, 60));
+r = await call('load_sample', { name: 'Water' });
+check('will not replace a molecule with unsaved edits without asking', r.isError && /not saved/.test(r.text) && (await page.evaluate(() => window.clausto.getState().fileName)) === 'propanol.gjf', r.text.slice(0, 70));
+const [gjf] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), call('export', { kind: 'gjf' })]);
+r = await call('load_sample', { name: 'Water' });
+check('after saving, opening a sample works', !r.isError && gjf.suggestedFilename() === 'propanol.gjf' && /H2O/.test(r.text), r.text.split('\n')[0]);
+r = await call('add_atom', { element: 'Na' });
+r = await call('new_molecule', { name: 'scratch', discard_unsaved: true });
+check('discard_unsaved replaces it anyway', !r.isError && (await page.evaluate(() => window.clausto.getState().mol.atoms.length)) === 0, r.text);
 check('no page errors', errors.length === 0, errors.join(' | '));
 
 await client.close();

@@ -18,7 +18,8 @@ describe('Claude tools', () => {
   it('the guide and instructions name only real tools', () => {
     const names = new Set(TOOLS.map((t) => t.name));
     const mentioned = [...`${SERVER_INSTRUCTIONS}\n${GUIDE}`.matchAll(/\b([a-z]+_[a-z_]+)\b/g)].map((m) => m[1]);
-    const known = new Set([...names, 'attach_to', 'png_transparent', 'skip_steps', 'seconds_per_step', 'hidden_elements', 'atom_scale', 'bond_scale', 'clausto_guide']);
+    const params = TOOLS.flatMap((t) => Object.keys((t.inputSchema as { properties?: object }).properties ?? {}));
+    const known = new Set([...names, ...params, 'png_transparent', 'clausto_guide']);
     expect(mentioned.filter((m) => !known.has(m))).toEqual([]);
   });
 });
