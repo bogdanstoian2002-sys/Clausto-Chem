@@ -22,7 +22,7 @@ import {
   rotateAtoms,
   scaleAtoms,
 } from '@clausto/core';
-import { useEditor } from './store';
+import { cameraBridge, useEditor } from './store';
 import { pickTargets } from './pick';
 import { atomRadius } from './MoleculeView';
 import { useDisplay } from './display';
@@ -161,6 +161,36 @@ export function Controller() {
       ctl.update();
     }
   }, [frameRequest, controls]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // each tab keeps its own view: the store reads the camera when a tab is set aside and puts it back when shown
+  useEffect(() => {
+    cameraBridge.get = () => {
+      const t: THREE.Vector3 = (controls as any)?.target ?? new THREE.Vector3();
+      return { position: [camera.position.x, camera.position.y, camera.position.z], target: [t.x, t.y, t.z] };
+    };
+    cameraBridge.set = (c) => {
+      camera.position.set(...c.position);
+      const ctl = controls as any;
+      if (ctl?.target) {
+        ctl.target.set(...c.target);
+        ctl.update();
+      } else camera.lookAt(...c.target);
+    };
+    return () => {
+      cameraBridge.get = null;
+      cameraBridge.set = null;
+    };
+  }, [camera, controls]);
+
+  // switching tabs in the middle of a grab drops it (the other tab's molecule is shown as it is)
+  const activeTab = useEditor((s) => s.activeTab);
+  useEffect(() => {
+    if (!active.current) return;
+    active.current = null;
+    setGuide(null);
+    useEditor.getState().setTransform(null);
+    useEditor.getState().revert();
+  }, [activeTab]);
 
   // ---------- modal transforms ----------
   const statusText = (t: ActiveTransform, value: string) => {

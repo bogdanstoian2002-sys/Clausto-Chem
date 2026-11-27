@@ -82,10 +82,18 @@ export interface EditorState {
   unsaved: boolean;
   /** Call after writing `mol` (default: the current molecule) to a structure file. */
   markSaved: (mol?: Molecule) => void;
-  /** A molecule with unsaved edits that opening another file set aside (bring it back with restorePrevious). */
-  previous: { fileName: string } | null;
-  /** Swap back to the set-aside molecule (the current one is set aside in turn if it has unsaved edits). */
-  restorePrevious: () => void;
+  /** Open molecules, one per tab, in tab order. The shown tab's entry can be stale: read tabs through openTabs(). */
+  tabs: TabInfo[];
+  /** Id of the tab that is shown. */
+  activeTab: number;
+  /** Open an empty molecule in a new tab. */
+  newTab: () => void;
+  /** Show another tab (each keeps its own molecule, undo history, selection, keyframes, output and view). */
+  switchTab: (id: number) => void;
+  /** Close a tab without asking (the app asks first when it has unsaved edits). Closing the last one leaves an empty tab. */
+  closeTab: (id: number) => void;
+  /** Move a tab to position `to` in the tab bar. */
+  moveTab: (id: number, to: number) => void;
   message: string;
   /** Box-select rectangle in canvas pixels while dragging. */
   box: { x0: number; y0: number; x1: number; y1: number } | null;
@@ -96,7 +104,8 @@ export interface EditorState {
   preview: (mol: Molecule) => void;
   /** Restore the last committed molecule (cancel a preview). */
   revert: () => void;
-  load: (mol: Molecule, fileName: string) => void;
+  /** Open a molecule: in a new tab, or in the shown tab when that one is empty or the untouched sample Clausto started with. */
+  load: (mol: Molecule, fileName: string, opts?: OpenOptions) => void;
   undo: () => void;
   redo: () => void;
   select: (i: number, additive: boolean) => void;
@@ -147,7 +156,7 @@ export interface EditorState {
   /** Vibrational mode being animated (index into log.modes), or null. */
   mode: number | null;
   modeAmplitude: number;
-  loadLog: (log: GaussianLog, fileName: string) => void;
+  loadLog: (log: GaussianLog, fileName: string, opts?: OpenOptions) => void;
   /** Display-only names for groups and molecules, kept in this browser only (never written to files). */
   aliases: Record<string, string>;
   setAlias: (key: string, alias: string | null) => void;
@@ -179,14 +188,63 @@ export interface EditorState {
   say: (message: string) => void;
 }
 
+export interface TabInfo {
+  id: number;
+  fileName: string;
+  /** Has edits that are not saved (an empty molecule never counts). */
+  unsaved: boolean;
+  /** A Gaussian output is open in it. */
+  log: boolean;
+}
+
+export interface OpenOptions {
+  /** true: replace the shown tab; false: always open a new tab. Default: replace only an empty or untouched sample tab. */
+  replace?: boolean;
+  /** The startup sample: the next file opened replaces it as long as it is untouched. */
+  scratch?: boolean;
+}
+
+/** Where the camera looks from and at; each tab keeps its own. */
+export interface CameraState {
+  position: Vec3;
+  target: Vec3;
+}
+
+/** The viewport registers how to read and set its camera, so switching tabs brings each view back. */
+export const cameraBridge: { get: (() => CameraState) | null; set: ((c: CameraState) => void) | null } = { get: null, set: null };
+
+/** Everything that belongs to one open molecule, kept while another tab is shown. */
+interface Doc {
+  id: number;
+  history: History<Molecule>;
+  saved: Molecule;
+  scratch: boolean;
+  log: GaussianLog | null;
+  frame: number;
+  keyframes: Keyframe[];
+  fileName: string;
+  selection: number[];
+  camera: CameraState | null;
+}
+
+/** The tabs in the order shown, with the live name and unsaved flag of the shown one. */
+export function openTabs(s: Pick<EditorState, 'tabs' | 'activeTab' | 'fileName' | 'unsaved' | 'mol' | 'log'>): TabInfo[] {
+  return s.tabs.map((t) => (t.id === s.activeTab ? { id: t.id, fileName: s.fileName, unsaved: s.unsaved && s.mol.atoms.length > 0, log: !!s.log } : t));
+}
+
 let history = new History<Molecule>(emptyMolecule());
 /** The molecule as it was last opened or saved; `unsaved` compares against it. */
 let saved = history.present;
-/** The workspace that opening a file replaced while it had unsaved edits. */
-let stash: { history: History<Molecule>; saved: Molecule; log: GaussianLog | null; frame: number; keyframes: Keyframe[]; fileName: string } | null = null;
+/** The shown tab holds the startup sample (replaced by the next file while untouched). */
+let scratch = false;
+let activeId = 1;
+let nextId = 2;
+/** The tabs that are not shown. */
+const docs = new Map<number, Doc>();
 
 /** Hiding or showing atoms is not an edit worth a "save your changes?" prompt. */
 const isUnsaved = () => history.present !== saved && !sameApartFromHidden(history.present, saved);
+const docUnsaved = (d: Doc) => d.history.present.atoms.length > 0 && d.history.present !== d.saved && !sameApartFromHidden(d.history.present, d.saved);
 
 const ALIAS_KEY = 'clausto.aliases';
 function readAliases(): Record<string, string> {
@@ -219,12 +277,55 @@ export const useEditor = create<EditorState>((set, get) => {
   const sync = (mol: Molecule, extra: Partial<EditorState> = {}) =>
     set({ mol, canUndo: history.canUndo, canRedo: history.canRedo, unsaved: isUnsaved(), playing: null, ...extra });
   const validSelection = (sel: number[], mol: Molecule) => sel.filter((i) => i < mol.atoms.length);
-  /** Before replacing the workspace: keep it if it has unsaved edits (otherwise keep whatever was kept before). */
-  const setAside = () => {
-    const { unsaved, log, frame, keyframes, fileName } = get();
-    if (!unsaved || !history.present.atoms.length) return {};
-    stash = { history, saved, log, frame, keyframes, fileName };
-    return { previous: { fileName } };
+
+  // ---------- tabs ----------
+  const blank = (mol: Molecule, fileName: string): Doc => ({ id: nextId++, history: new History(mol), saved: mol, scratch: false, log: null, frame: 0, keyframes: [], fileName, selection: [], camera: null });
+  const infoOf = (d: Doc): TabInfo => ({ id: d.id, fileName: d.fileName, unsaved: docUnsaved(d), log: !!d.log });
+  /** The shown tab, packed up to be set aside. */
+  const pack = (): Doc => {
+    const s = get();
+    return { id: activeId, history, saved, scratch, log: s.log, frame: s.frame, keyframes: s.keyframes, fileName: s.fileName, selection: s.selection, camera: cameraBridge.get?.() ?? null };
+  };
+  /** Set the shown tab aside: returns the tab list with its entry up to date. */
+  const setAside = (): TabInfo[] => {
+    const d = pack();
+    docs.set(d.id, d);
+    return get().tabs.map((t) => (t.id === d.id ? infoOf(d) : t));
+  };
+  /** Show a tab: its molecule, history and view. */
+  const show = (d: Doc, extra: Partial<EditorState>) => {
+    docs.delete(d.id);
+    history = d.history;
+    saved = d.saved;
+    scratch = d.scratch;
+    activeId = d.id;
+    sync(history.present, {
+      log: d.log,
+      frame: d.frame,
+      keyframes: d.keyframes,
+      fileName: d.fileName,
+      selection: validSelection(d.selection, history.present),
+      mode: null,
+      ghost: null,
+      box: null,
+      transform: null,
+      activeTab: d.id,
+      ...extra,
+    });
+    if (d.camera && cameraBridge.set) cameraBridge.set(d.camera);
+    else set({ frameRequest: get().frameRequest + 1 });
+  };
+  /** Nothing would be lost by reusing the shown tab: it is empty, or the untouched startup sample. */
+  const reusable = () => !get().log && !history.canUndo && !history.canRedo && (scratch || !history.present.atoms.length);
+  /** Open a new document: in the shown tab (replace) or in a new tab at the end. */
+  const open = (d: Doc, opts: OpenOptions | undefined, extra: Partial<EditorState>) => {
+    d.scratch = !!opts?.scratch;
+    if (opts?.replace ?? reusable()) {
+      d.id = activeId;
+      const tabs = get().tabs.map((t) => (t.id === activeId ? infoOf(d) : t));
+      return show(d, { tabs, ...extra });
+    }
+    show(d, { tabs: [...setAside(), infoOf(d)], ...extra });
   };
 
   return {
@@ -291,25 +392,42 @@ export const useEditor = create<EditorState>((set, get) => {
     viewDir: null,
     fileName: 'untitled.gjf',
     unsaved: false,
-    previous: null,
-    restorePrevious: () => {
-      const back = stash;
-      if (!back) return;
-      const { unsaved, log, frame, keyframes, fileName } = get();
-      stash = unsaved && history.present.atoms.length ? { history, saved, log, frame, keyframes, fileName } : null;
-      history = back.history;
-      saved = back.saved;
-      sync(history.present, {
-        log: back.log,
-        frame: back.frame,
-        keyframes: back.keyframes,
-        fileName: back.fileName,
-        mode: null,
-        selection: [],
-        previous: stash ? { fileName: stash.fileName } : null,
-        frameRequest: get().frameRequest + 1,
-        message: `Back to ${back.fileName}, with its unsaved edits`,
-      });
+    tabs: [{ id: 1, fileName: 'untitled.gjf', unsaved: false, log: false }],
+    activeTab: 1,
+    newTab: () => {
+      const names = new Set(openTabs(get()).map((t) => t.fileName));
+      let name = 'untitled.gjf';
+      for (let n = 2; names.has(name); n++) name = `untitled-${n}.gjf`;
+      open(blank(emptyMolecule(), name), { replace: false }, { message: `New tab: ${name}` });
+    },
+    switchTab: (id) => {
+      const d = docs.get(id);
+      if (id === activeId || !d) return;
+      show(d, { tabs: setAside(), message: '' });
+    },
+    closeTab: (id) => {
+      const tabs = get().tabs;
+      const at = tabs.findIndex((t) => t.id === id);
+      if (at < 0) return;
+      const rest = tabs.filter((t) => t.id !== id);
+      const name = id === activeId ? get().fileName : tabs[at].fileName;
+      if (id !== activeId) {
+        docs.delete(id);
+        return set({ tabs: rest, message: `Closed ${name}` });
+      }
+      const next = rest[at] ?? rest[at - 1];
+      const d = next ? docs.get(next.id) : undefined;
+      if (d) return show(d, { tabs: rest, message: `Closed ${name}` });
+      const fresh = blank(emptyMolecule(), 'untitled.gjf');
+      show(fresh, { tabs: [infoOf(fresh)], message: `Closed ${name}` });
+    },
+    moveTab: (id, to) => {
+      const tabs = [...get().tabs];
+      const from = tabs.findIndex((t) => t.id === id);
+      if (from < 0) return;
+      const [t] = tabs.splice(from, 1);
+      tabs.splice(Math.max(0, Math.min(to, tabs.length)), 0, t);
+      set({ tabs });
     },
     markSaved: (mol) => {
       saved = mol ?? history.present;
@@ -321,30 +439,15 @@ export const useEditor = create<EditorState>((set, get) => {
     commit: (mol, message) => sync(history.push(mol), message ? { message } : {}),
     preview: (mol) => set({ mol }),
     revert: () => set({ mol: history.present }),
-    load: (mol, fileName) => {
-      const aside = setAside();
-      history = new History(mol);
-      saved = mol;
-      sync(mol, { ...aside, log: null, mode: null, keyframes: [], playing: null, selection: [], fileName, frameRequest: get().frameRequest + 1, message: `Opened ${fileName}: ${mol.atoms.length} atoms` });
-    },
-    loadLog: (log, fileName) => {
+    load: (mol, fileName, opts) => open(blank(mol, fileName), opts, { message: `Opened ${fileName}: ${mol.atoms.length} atoms` }),
+    loadLog: (log, fileName, opts) => {
       const frame = log.frames.length - 1;
-      const mol = moleculeFromLog(log, frame);
-      const aside = setAside();
-      history = new History(mol);
-      saved = mol;
+      const d = blank(moleculeFromLog(log, frame), fileName);
+      d.log = log;
+      d.frame = frame;
       const jobs = log.terminations.length;
       const ok = jobs > 0 && log.terminations.every(Boolean);
-      sync(mol, {
-        ...aside,
-        log,
-        frame,
-        mode: null,
-        keyframes: [],
-        playing: null,
-        selection: [],
-        fileName,
-        frameRequest: get().frameRequest + 1,
+      open(d, opts, {
         message: `Opened ${fileName}: ${log.frames.length} geometries, ${log.modes.length} vibrational modes, ${ok ? 'normal termination' : jobs ? 'ERROR termination' : 'no termination line (still running?)'}`,
       });
     },

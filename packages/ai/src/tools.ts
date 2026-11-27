@@ -63,22 +63,27 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'new_molecule',
-    title: 'Start an empty workspace',
-    description: 'Clear the workspace to build something from scratch. Undo cannot reverse this, so if the open molecule has unsaved edits it refuses unless discard_unsaved is true.',
-    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'File name to use when saving, e.g. "ethanol"' }, discard_unsaved: { type: 'boolean', description: 'Replace the open molecule even if it has unsaved edits (only after saving it or checking with the user)' } } },
+    title: 'Start an empty molecule',
+    description: 'Open an empty molecule in a new tab to build something from scratch. The molecules already open stay in their own tabs (see switch_tab).',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'File name to use when saving, e.g. "ethanol"' } } },
+  },
+  {
+    name: 'switch_tab',
+    title: 'Show another open molecule',
+    description: 'Show another tab. Each open molecule has its own tab, with its own undo history, selection, keyframes and Gaussian output; every other tool acts on the shown tab. get_scene lists the tabs, numbered from 1.',
+    inputSchema: { type: 'object', properties: { tab: { type: 'integer', minimum: 1, description: 'Tab number, from the Tabs line of get_scene' } }, required: ['tab'] },
   },
   {
     name: 'load_structure',
     title: 'Open a structure from text',
     description:
-      'Open a molecule from file text: xyz, Gaussian input (gjf/com), MOL/SDF, or a Gaussian output (log/out, opens results, steps and vibrations). Good for molecules you know the geometry of; for anything else build it with add_atom and add_fragment. Replaces the open molecule (refuses if it has unsaved edits, unless discard_unsaved is true).',
+      'Open a molecule from file text: xyz, Gaussian input (gjf/com), MOL/SDF, or a Gaussian output (log/out, opens results, steps and vibrations). Good for molecules you know the geometry of; for anything else build it with add_atom and add_fragment. Opens in a new tab (an empty tab or the untouched startup sample is reused); the molecules already open stay in their tabs.',
     inputSchema: {
       type: 'object',
       properties: {
         text: { type: 'string', description: 'The whole file' },
         format: { type: 'string', enum: ['xyz', 'gjf', 'com', 'mol', 'sdf', 'log', 'out'] },
         name: { type: 'string', description: 'File name without extension (default "molecule")' },
-        discard_unsaved: { type: 'boolean', description: 'Replace the open molecule even if it has unsaved edits (only after saving it or checking with the user)' },
       },
       required: ['text', 'format'],
     },
@@ -86,8 +91,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'load_sample',
     title: 'Open a sample',
-    description: 'Open one of the built-in samples. Replaces the open molecule (refuses if it has unsaved edits, unless discard_unsaved is true).',
-    inputSchema: { type: 'object', properties: { name: { type: 'string', enum: ['Water', 'Ethanol', 'Benzene', 'Aspirin', 'Caffeine'] }, discard_unsaved: { type: 'boolean', description: 'Replace the open molecule even if it has unsaved edits (only after saving it or checking with the user)' } }, required: ['name'] },
+    description: 'Open one of the built-in samples, in a new tab (an empty tab or the untouched startup sample is reused).',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', enum: ['Water', 'Ethanol', 'Benzene', 'Aspirin', 'Caffeine'] } }, required: ['name'] },
   },
   {
     name: 'add_atom',

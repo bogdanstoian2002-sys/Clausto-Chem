@@ -1,5 +1,5 @@
 /** Runs Claude's tool calls (see @clausto/ai TOOLS) on the open molecule. Atom numbers in and out are 1-based. */
-import { exportGlb, exportStill, useDisplay, useEditor, type RenderStyle } from '@clausto/viewport';
+import { exportGlb, exportStill, openTabs, useDisplay, useEditor, type RenderStyle } from '@clausto/viewport';
 import {
   FRAGMENTS,
   angleDeg,
@@ -86,6 +86,14 @@ async function blobToBase64(b: Blob): Promise<string> {
   return url.slice(url.indexOf(',') + 1);
 }
 
+/** The open tabs, numbered from 1, with the shown one marked. */
+function tabsLine(): string {
+  const s = st();
+  return `Tabs: ${openTabs(s)
+    .map((t, i) => `${i + 1} ${t.fileName}${t.id === s.activeTab ? ' (shown)' : ''}${t.unsaved ? ' (unsaved)' : ''}`)
+    .join(' · ')}`;
+}
+
 function sceneText(includeAtoms: boolean): string {
   const s = st();
   const d = useDisplay.getState();
@@ -95,6 +103,7 @@ function sceneText(includeAtoms: boolean): string {
   const { charge, multiplicity } = mol.job;
   const out: string[] = [];
   out.push(`File: ${s.fileName || 'untitled'} · ${formula(mol, all) || 'empty'} · ${mass.toFixed(2)} g/mol · ${mol.atoms.length} atoms · charge ${charge}, ${spinName(multiplicity)}`);
+  out.push(tabsLine());
   const spin = spinMismatch(mol);
   if (spin) out.push(`Warning: ${spin}`);
   out.push(`Gaussian route: ${mol.job.route} · title: ${mol.job.title}`);
@@ -157,15 +166,6 @@ async function withHidden<T>(exclude: string[] | undefined, job: () => Promise<T
 
 const bytes = (u: Uint8Array) => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
 
-/** Opening something else can't be undone (only File > Bring back recovers it): don't replace unsaved edits without asking. */
-function keepUnsaved(a: Args) {
-  const s = st();
-  if (a.discard_unsaved === true || !s.unsaved || !s.mol.atoms.length) return;
-  throw new Error(
-    `The open molecule (${s.fileName}) has edits that are not saved, and undo can't bring them back after opening something else. Save it first (export with kind "gjf"), or check with the user, then call again with discard_unsaved: true.`,
-  );
-}
-
 export const HANDLERS: Record<string, Handler> = {
   get_scene: (a) => sceneText(a.include_atoms !== false),
 
@@ -187,17 +187,24 @@ export const HANDLERS: Record<string, Handler> = {
   },
 
   new_molecule: (a) => {
-    keepUnsaved(a);
     const name = str(a.name, 'molecule').replace(/[\\/:*?"<>|]+/g, '_') || 'molecule';
     st().load(emptyMolecule(), `${name}.gjf`);
-    return `Started an empty workspace (${name}.gjf).`;
+    return `Started an empty molecule (${name}.gjf) in its own tab.\n${tabsLine()}`;
+  },
+
+  switch_tab: (a) => {
+    const tabs = openTabs(st());
+    const n = num(a.tab);
+    const t = n !== undefined ? tabs[Math.round(n) - 1] : undefined;
+    if (!t) throw new Error(`tab must be 1 to ${tabs.length}. ${tabsLine()}`);
+    st().switchTab(t.id);
+    return sceneText(true);
   },
 
   load_structure: (a) => {
     const fmt = str(a.format).toLowerCase();
     const text = str(a.text);
     if (!text.trim()) throw new Error('text is empty');
-    keepUnsaved(a);
     const name = str(a.name, 'molecule').replace(/[\\/:*?"<>|]+/g, '_') || 'molecule';
     if (fmt === 'log' || fmt === 'out') {
       const log = parseGaussianLog(text);
@@ -210,7 +217,6 @@ export const HANDLERS: Record<string, Handler> = {
   load_sample: (a) => {
     const sm = SAMPLES.find((x) => x.name.toLowerCase() === str(a.name).toLowerCase());
     if (!sm) throw new Error(`Samples: ${SAMPLES.map((x) => x.name).join(', ')}`);
-    keepUnsaved(a);
     st().load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`);
     return sceneText(true);
   },

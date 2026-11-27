@@ -111,6 +111,8 @@
   html, body, #root { height: 100%; margin: 0; }
   body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 13px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
   button, select, input, textarea { font: inherit; color: inherit; }
+  /* hints inside empty fields: readable gray on the dark panels (never near-black) */
+  input::placeholder, textarea::placeholder { color: var(--muted-foreground); opacity: 1; }
   kbd { font-family: var(--font-mono); font-size: 11px; }
 }
 
@@ -167,7 +169,7 @@ button.mode { border-style: dashed; }
 .ol-row.sel { background: color-mix(in oklab, var(--primary) 17%, transparent); }
 .ol-row.active { background: color-mix(in oklab, var(--primary) 30%, transparent); }
 .ol-row.sel .ol-name { color: var(--foreground); }
-.ol-row.dim .ol-name, .ol-row.dim .ol-dot { opacity: .4; }
+.ol-row.dim .ol-name, .ol-row.dim .ol-dot { opacity: .55; }
 .ol-row.drop { box-shadow: inset 0 0 0 1.5px var(--primary); background: color-mix(in oklab, var(--primary) 12%, transparent); }
 .ol-indent { width: 14px; align-self: stretch; flex: none; position: relative; }
 .ol-indent::before { content: ''; position: absolute; left: 7px; top: 0; bottom: 0; width: 1px; background: color-mix(in oklab, var(--foreground) 13%, transparent); }

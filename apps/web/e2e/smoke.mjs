@@ -688,6 +688,10 @@ await page.evaluate(() => { delete window.claude; });
 await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'again.mol', mimeType: 'text/plain', buffer: Buffer.from(molText) });
 await page.waitForFunction(() => window.clausto.getState().fileName === 'again.mol');
 check('opens the .mol it saved', (await page.evaluate(() => window.clausto.getState().mol.atoms.length)) === 3);
+const molTabs = () => page.getByRole('tablist', { name: 'Open molecules' }).getByRole('tab');
+// earlier checks left other tabs open (some with edits): keep just this one for the unsaved checks
+await page.evaluate(() => { const s = window.clausto.getState(); for (const t of s.tabs) if (t.id !== s.activeTab) s.closeTab(t.id); });
+check('closing tabs from code leaves the shown one', (await molTabs().count()) === 1);
 {
   const title0 = await page.title();
   const closing = () => page.evaluate(() => {
@@ -705,13 +709,26 @@ check('opens the .mol it saved', (await page.evaluate(() => window.clausto.getSt
   check('title shows the file (• while unsaved); closing asks only with unsaved edits', title0 === 'again.mol – Clausto' && edited.title === '• again.mol – Clausto' && edited.asks && saved.title === title0 && !saved.asks, JSON.stringify({ title0, edited, saved }));
 }
 {
-  await page.evaluate(() => window.clausto.getState().setJob({ title: 'set aside' }));
+  await page.evaluate(() => { const s = window.clausto.getState(); s.setJob({ title: 'kept in its tab' }); s.setSelection([1]); });
   await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'other.xyz', mimeType: 'text/plain', buffer: Buffer.from('3\nw\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n') });
   await page.waitForFunction(() => window.clausto.getState().fileName === 'other.xyz');
-  await page.getByRole('button', { name: 'Bring back' }).click();
+  const tabs = await molTabs().evaluateAll((els) => els.map((e) => `${e.title}|${e.getAttribute('aria-selected')}`));
+  check('opening a file opens it in a new tab; the edited one stays open, marked unsaved', tabs.length === 2 && tabs[0] === 'again.mol (unsaved edits)|false' && tabs[1] === 'other.xyz|true', tabs.join(', '));
+  await page.getByRole('tab', { name: /^again\.mol/ }).click();
   await page.waitForFunction(() => window.clausto.getState().fileName === 'again.mol');
-  const back = await page.evaluate(() => ({ title: window.clausto.getState().mol.job.title, n: window.clausto.getState().mol.atoms.length, unsaved: window.clausto.getState().unsaved, doc: document.title, aside: window.clausto.getState().previous }));
-  check('opening a file over unsaved edits sets them aside; Bring back restores them', back.title === 'set aside' && back.n === 3 && back.unsaved && back.doc === '• again.mol – Clausto' && back.aside === null, JSON.stringify(back));
+  const back = await page.evaluate(() => { const s = window.clausto.getState(); return { title: s.mol.job.title, n: s.mol.atoms.length, unsaved: s.unsaved, sel: s.selection, doc: document.title, undo: s.canUndo }; });
+  check('clicking a tab brings back its molecule, edits, selection and undo', back.title === 'kept in its tab' && back.n === 3 && back.unsaved && back.sel.join() === '1' && back.undo && back.doc === '• again.mol – Clausto', JSON.stringify(back));
+  await page.getByRole('button', { name: 'Close again.mol' }).click();
+  await page.getByRole('dialog', { name: 'Close again.mol?' }).waitFor();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  check('closing a tab with unsaved edits asks first (Cancel keeps it)', (await molTabs().count()) === 2);
+  await page.getByRole('tab', { name: /^other\.xyz/ }).click({ button: 'middle' });
+  await page.waitForFunction(() => window.clausto.getState().tabs.length === 1);
+  check('middle-click closes a saved tab without asking', (await page.evaluate(() => window.clausto.getState().fileName)) === 'again.mol');
+  await page.getByRole('button', { name: 'New tab' }).click();
+  const fresh = await page.evaluate(() => { const s = window.clausto.getState(); return { n: s.mol.atoms.length, name: s.fileName, tabs: s.tabs.length }; });
+  check('+ opens an empty molecule in a new tab', fresh.n === 0 && fresh.tabs === 2 && /^untitled/.test(fresh.name), JSON.stringify(fresh));
+  await page.evaluate(() => { const s = window.clausto.getState(); s.closeTab(s.activeTab); });
 }
 for (const [key, style] of [['3', 'tube'], ['4', 'wireframe'], ['1', 'ballstick']]) {
   await page.keyboard.press(key);

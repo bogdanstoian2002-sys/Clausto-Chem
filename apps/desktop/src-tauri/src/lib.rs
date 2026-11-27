@@ -355,7 +355,7 @@ pub fn run() {
                 let w = window.clone();
                 window
                     .dialog()
-                    .message("The molecule has changes that are not saved. Close Clausto anyway?")
+                    .message("Some open molecules have changes that are not saved. Close Clausto anyway?")
                     .title("Unsaved changes")
                     .kind(MessageDialogKind::Warning)
                     .buttons(MessageDialogButtons::OkCancelCustom("Close without saving".into(), "Cancel".into()))

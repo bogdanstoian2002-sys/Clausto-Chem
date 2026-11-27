@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Command } from 'cmdk';
 import { SearchIcon } from 'lucide-react';
-import { useEditor } from '@clausto/viewport';
+import { openTabs, useEditor } from '@clausto/viewport';
+import { requestCloseTab } from './TabBar';
 import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, components, formula, search, type Molecule } from '@clausto/core';
 import { parseXyz, writeByFormat } from '@clausto/io';
 import { copy } from './clipboard';
@@ -41,7 +42,9 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   cmd('Save as .mol (MDL molfile)', 'Command', () => hooks.onSave('mol'), 'export write molfile mdl');
   cmd('Save as .sdf', 'Command', () => hooks.onSave('sdf'), 'export write sd file');
   if (mol.atoms.length) cmd('Copy the Gaussian input (.gjf text)', 'Command', () => copy(writeByFormat(useEditor.getState().mol, 'gjf'), 'the Gaussian input'), 'clipboard paste cluster gjf com input');
-  if (s.previous) cmd(`Bring back ${s.previous.fileName} (unsaved edits)`, 'Command', s.restorePrevious, 'restore recover previous lost set aside');
+  cmd('New molecule (new tab)', 'Command', s.newTab, 'new tab empty blank workspace start');
+  cmd(`Close tab (${s.fileName})`, 'Command', () => requestCloseTab(), 'close tab file document');
+  for (const t of openTabs(s)) if (t.id !== s.activeTab) cmd(`Go to tab: ${t.fileName}${t.unsaved ? ' (unsaved)' : ''}`, 'Tab', () => useEditor.getState().switchTab(t.id), 'switch tab open molecule file');
   cmd('Undo', 'Ctrl+Z', s.undo);
   cmd('Redo', 'Ctrl+Shift+Z', s.redo);
   cmd('Clean up geometry (broom)', 'Command', () => void s.runBroom(), 'optimize optimise force field mmff minimize tidy');

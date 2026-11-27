@@ -32,6 +32,7 @@ import { renderPicture } from './video';
 import { ClaudeActivityPill, ClaudeButton } from './ai/ClaudePanel';
 import { initClaude } from './ai/bridge';
 import { watchUnsaved } from './unsaved';
+import { TabBar, requestCloseTab } from './TabBar';
 import { copy } from './clipboard';
 import { isDesktop, showInFolder } from './desktop';
 import { FolderPanel, useFolder, useFolderPicker } from './Folder';
@@ -42,7 +43,8 @@ import { Toaster, toast } from 'sonner';
 import NumberFlow from '@number-flow/react';
 import {
   ActivityIcon,
-  ArchiveRestoreIcon,
+  FilePlusIcon,
+  XIcon,
   BoxesIcon,
   ChevronDownIcon,
   ClapperboardIcon,
@@ -147,6 +149,9 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-80">
+          <DropdownMenuItem onSelect={() => s.newTab()}>
+            <FilePlusIcon /> New molecule (new tab)
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={onOpen}>
             <FileUpIcon /> Open file… <DropdownMenuShortcut>Ctrl O</DropdownMenuShortcut>
           </DropdownMenuItem>
@@ -165,11 +170,9 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
               ))}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
-          {s.previous && (
-            <DropdownMenuItem onSelect={s.restorePrevious}>
-              <ArchiveRestoreIcon /> <span className="truncate">Bring back {s.previous.fileName}</span> <span className="ml-auto text-xs text-muted-foreground">unsaved</span>
-            </DropdownMenuItem>
-          )}
+          <DropdownMenuItem onSelect={() => requestCloseTab()}>
+            <XIcon /> <span className="truncate">Close tab ({s.fileName})</span>
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem disabled={!hasAtoms} onSelect={() => save('gjf')}>
             <SaveIcon /> Save Gaussian input (.gjf) <DropdownMenuShortcut>Ctrl S</DropdownMenuShortcut>
@@ -813,6 +816,7 @@ const HOW_TO: [string, string][] = [
   ['Move a whole piece', 'While moving, press M to take along only the atoms, their group, or everything attached to them.'],
   ['Work on one part', 'Group atoms with Ctrl+G, then hide groups or atoms with the eye in the Outliner (or H, Alt+H shows all).'],
   ['Label atoms like GaussView', 'Right-click the view: Symbols (C), Numbers (11), or both (C11).'],
+  ['Work on several molecules', 'Each file you open gets its own tab above the 3D view, with its own undo. + starts a new molecule; middle-click or × closes a tab; drag tabs to reorder.'],
 ];
 
 const SHORTCUTS: [string, string][] = [
@@ -857,7 +861,7 @@ function EmbedApp() {
           value={SAMPLES.find((x) => `${x.name.toLowerCase()}.gjf` === s.fileName)?.name ?? ''}
           onChange={(e) => {
             const sm = SAMPLES.find((x) => x.name === e.target.value);
-            if (sm) s.load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`);
+            if (sm) s.load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`, { replace: true });
           }}
         >
           {!SAMPLES.some((x) => `${x.name.toLowerCase()}.gjf` === s.fileName) && <option value="">{s.fileName}</option>}
@@ -889,7 +893,7 @@ function EmbedShell() {
     const st = useEditor.getState();
     const wanted = OPTIONS.sample && SAMPLES.find((x) => x.name.toLowerCase() === OPTIONS.sample!.toLowerCase());
     const sm = wanted || SAMPLES[3];
-    if (!st.mol.atoms.length) st.load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`);
+    if (!st.mol.atoms.length) st.load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`, { replace: true });
     if (OPTIONS.style) st.setStyle(OPTIONS.style);
   }, []);
   return <EmbedApp />;
@@ -991,17 +995,6 @@ function FullApp() {
       action: saved ? { label: 'Show in folder', onClick: () => void showInFolder(saved).catch((e) => useEditor.getState().say(String(e))) } : undefined,
     });
   }, [message]);
-  // opening a file over unsaved edits sets them aside: offer them back
-  const previous = useEditor((s) => s.previous);
-  useEffect(() => {
-    if (!previous) return void toast.dismiss('set-aside');
-    toast(`Unsaved edits to ${previous.fileName} were set aside`, {
-      id: 'set-aside',
-      duration: 12000,
-      action: { label: 'Bring back', onClick: () => useEditor.getState().restorePrevious() },
-    });
-  }, [previous]);
-
   const openFile = async (file: File) => {
     const st = useEditor.getState();
     try {
@@ -1019,7 +1012,8 @@ function FullApp() {
     if (!st.mol.atoms.length) {
       const wanted = OPTIONS.sample && SAMPLES.find((x) => x.name.toLowerCase() === OPTIONS.sample!.toLowerCase());
       const sm = wanted || SAMPLES[3];
-      st.load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`);
+      // a sample to start with: the first file opened takes its tab while it is untouched
+      st.load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`, { scratch: true });
     }
     if (OPTIONS.style) st.setStyle(OPTIONS.style);
     const onKey = (e: KeyboardEvent) => {
@@ -1050,13 +1044,16 @@ function FullApp() {
   return (
     <TooltipProvider>
       <div
-        className={`app grid h-full [grid-template-areas:'tb_tb_tb'_'rail_stage_side'_'status_status_status'] grid-cols-[auto_1fr_340px] grid-rows-[auto_1fr_auto] max-lg:grid-cols-[auto_1fr_300px] max-md:grid-cols-1 max-md:grid-rows-[auto_auto_1fr_auto] max-md:[grid-template-areas:'tb'_'rail'_'stage'_'status'] ${dragOver ? 'drag' : ''}`}
+        className={`app grid h-full [grid-template-areas:'tb_tb_tb'_'rail_tabs_side'_'rail_stage_side'_'status_status_status'] grid-cols-[auto_minmax(0,1fr)_340px] grid-rows-[auto_auto_1fr_auto] max-lg:grid-cols-[auto_minmax(0,1fr)_300px] max-md:grid-cols-1 max-md:grid-rows-[auto_auto_auto_1fr_auto] max-md:[grid-template-areas:'tb'_'rail'_'tabs'_'stage'_'status'] ${dragOver ? 'drag' : ''}`}
         onDragOver={(e) => {
+          // files only: dragging a tab or outliner rows inside the app is not an open
+          if (!e.dataTransfer.types.includes('Files')) return;
           e.preventDefault();
           setDragOver(true);
         }}
         onDragLeave={() => setDragOver(false)}
         onDrop={(e) => {
+          if (!e.dataTransfer.types.includes('Files')) return;
           e.preventDefault();
           setDragOver(false);
           const files = Array.from(e.dataTransfer.files);
@@ -1090,6 +1087,7 @@ function FullApp() {
           }}
         />
         <ToolRail />
+        <TabBar />
         <main className="stage relative min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
           <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} />
           <ViewOverlay />
