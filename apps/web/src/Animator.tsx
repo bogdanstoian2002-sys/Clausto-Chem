@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { PlayIcon, SquareIcon } from 'lucide-react';
+import { PlayIcon, SquareIcon, XIcon } from 'lucide-react';
 import { LIGHTING_LABEL, MATERIAL_LABEL, QUALITY_LABEL, useDisplay } from '@clausto/viewport';
 import { ElementList, useElementsPresent } from './DisplayPanel';
 import { HARTREE_TO_KCAL } from '@clausto/io';
@@ -202,7 +202,7 @@ export function Animator() {
                 />
                 <span className="muted small">s</span>
                 <button onClick={() => goToKeyframe(i)} title="Put the molecule in this pose to adjust it">Go</button>
-                <button className="x" onClick={() => removeKeyframe(i)} title="Remove keyframe">×</button>
+                <button className="x" onClick={() => removeKeyframe(i)} title="Remove keyframe" aria-label={`Remove keyframe ${i + 1}`}><XIcon className="size-3.5" /></button>
               </li>
             ))}
           </ul>

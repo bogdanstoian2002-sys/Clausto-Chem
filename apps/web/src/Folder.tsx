@@ -222,7 +222,7 @@ export function FolderPanel() {
           <thead>
             <tr>
               <th>File</th>
-              <th title="Normal termination">✓</th>
+              <th title="Normal termination"><span aria-hidden="true">✓</span><span className="sr-only">Normal termination</span></th>
               <th title={`Energy relative to the lowest, ${unit}`}>ΔE</th>
               {hasG && <th title={`Gibbs energy relative to the lowest, ${unit}`}>ΔG</th>}
               <th title="Imaginary frequencies">Imag</th>
