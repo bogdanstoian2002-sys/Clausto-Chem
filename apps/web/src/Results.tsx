@@ -21,16 +21,16 @@ function EnergyChart({ log, frame, onPick }: { log: GaussianLog; frame: number; 
   const path = rel.map((r, k) => `${k ? 'L' : 'M'}${x(r.i).toFixed(1)},${y(r.d).toFixed(1)}`).join(' ');
   const cur = rel.find((r) => r.i === frame);
   return (
-    <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Energy relative to the last step, kcal/mol, for each step">
+    <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Energy relative to the last ${log.irc ? 'point' : 'step'}, kcal/mol, for each ${log.irc ? 'IRC point' : 'step'}`}>
       <line x1={L} x2={W - 6} y1={y(0)} y2={y(0)} className="grid" />
       <text x={L - 4} y={y(maxD) + 4} className="tick" textAnchor="end">{maxD.toFixed(maxD < 10 ? 1 : 0)}</text>
       <text x={L - 4} y={y(0) + 4} className="tick" textAnchor="end">0</text>
-      <text x={L} y={H - 4} className="tick">step 1</text>
+      <text x={L} y={H - 4} className="tick">{log.irc ? 'point 1' : 'step 1'}</text>
       <text x={W - 6} y={H - 4} className="tick" textAnchor="end">{log.frames.length}</text>
       <path d={path} className="line" />
       {rel.map((r) => (
         <circle key={r.i} cx={x(r.i)} cy={y(r.d)} r={r.i === frame ? 4.5 : 2.5} className={r.i === frame ? 'dot on' : 'dot'} onClick={() => onPick(r.i)}>
-          <title>{`Step ${r.i + 1}: ${r.d.toFixed(2)} kcal/mol`}</title>
+          <title>{`${log.irc ? 'Point' : 'Step'} ${r.i + 1}: ${r.d.toFixed(2)} kcal/mol`}</title>
         </circle>
       ))}
       {cur && <line x1={x(cur.i)} x2={x(cur.i)} y1={T} y2={H - B} className="cursor" />}
