@@ -485,6 +485,23 @@ await page.selectOption('#anim-source', 'still');
 const objText = readFileSync(await dl.path(), 'utf8');
 check('still model saves as .obj (one object per element)', dl.suggestedFilename() === 'sn2.obj' && (objText.match(/^o /gm) ?? []).length === 4, `${dl.suggestedFilename()} ${(objText.match(/^o /gm) ?? []).length}`);
 
+// Save picture: a PNG rendered at 2560 px wide; with labels and a measurement showing
+await page.evaluate(() => { document.activeElement?.blur(); const s = window.clausto.getState(); s.setSelection([0, 1]); });
+await page.getByRole('button', { name: 'Display settings' }).click();
+await page.getByRole('radio', { name: 'Both' }).click();
+await page.keyboard.press('Escape');
+await page.getByRole('button', { name: 'File', exact: true }).click();
+[dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.getByRole('menuitem', { name: /Save picture \(\.png\)/ }).click()]);
+const png = readFileSync(await dl.path());
+check('Save picture gives a 2560 px PNG of the view', png.subarray(1, 4).toString() === 'PNG' && png.readUInt32BE(16) === 2560 && dl.suggestedFilename() === 'sn2.png', `${dl.suggestedFilename()} ${png.readUInt32BE(16)} px`);
+[dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.keyboard.press('Control+Shift+P')]);
+const pngT = readFileSync(await dl.path());
+check('Ctrl+Shift+P saves a picture with a transparent background (RGBA)', pngT[25] === 6 && dl.suggestedFilename() === 'sn2-transparent.png', `${dl.suggestedFilename()} colour type ${pngT[25]}`);
+await page.evaluate(() => { localStorage.removeItem('clausto.display.v1'); });
+await page.getByRole('button', { name: 'Display settings' }).click();
+await page.getByRole('radio', { name: 'None' }).click();
+await page.keyboard.press('Escape');
+
 await tab(page, 'Results');
 // Folder workspace: several outputs at once, status and relative energies, click to open
 const variant = (dE) => Buffer.from(logText.toString().replace(/-76\.4089533889/g, (-76.4089533889 + dE).toFixed(10)));

@@ -7,6 +7,7 @@ import { Outliner } from './Outliner';
 import { SearchPalette } from './SearchPalette';
 import { Animator } from './Animator';
 import { saveFile } from './save';
+import { renderPicture } from './video';
 import { FolderPanel, useFolder, useFolderPicker } from './Folder';
 import { fullAppUrl, parseEmbedOptions } from './embed';
 import { useInstall } from './install';
@@ -41,6 +42,7 @@ import {
   Undo2Icon,
   WandSparklesIcon,
   PaletteIcon,
+  ImageIcon,
   EyeIcon,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
@@ -75,6 +77,19 @@ function download(name: string, text: string) {
 }
 
 const baseName = (f: string) => f.replace(/\.[^.]+$/, '') || 'molecule';
+
+/** Save the view as a PNG (2560 px wide, or transparent for slides). */
+export async function savePicture(transparent = false) {
+  const st = useEditor.getState();
+  try {
+    st.say('Rendering picture…');
+    const blob = await renderPicture({ width: 2560, transparent });
+    const note = await saveFile(`${baseName(st.fileName)}${transparent ? '-transparent' : ''}.png`, await blob.arrayBuffer());
+    st.say(`${note} (${(blob.size / 1024).toFixed(0)} KB PNG)`);
+  } catch (e) {
+    st.say(`Picture failed: ${(e as Error).message}`);
+  }
+}
 const startTransform = (mode: 'grab' | 'rotate' | 'scale') => window.dispatchEvent(new CustomEvent('clausto:transform', { detail: mode }));
 
 function Logo() {
@@ -138,6 +153,13 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
               <DownloadIcon /> {label}
             </DropdownMenuItem>
           ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem disabled={!hasAtoms} onSelect={() => void savePicture(false)}>
+            <ImageIcon /> Save picture (.png) <DropdownMenuShortcut>Ctrl P</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!hasAtoms} onSelect={() => void savePicture(true)}>
+            <ImageIcon /> Save picture, transparent background
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <Tip label="Open a structure or Gaussian output" shortcut="Ctrl O" side="bottom">
@@ -545,6 +567,8 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl+G', 'Group the selection'],
   ['F', 'With 2 atoms selected: create a bond, then cycle single, double, triple, aromatic, dative, none'],
   ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'],
+  ['Ctrl+P / Ctrl+Shift+P', 'Save a picture (.png) / with a transparent background'],
+  ['Right-click the background', 'Background colour and display settings'],
   ['1 / 2 / 3 / 4', 'Ball & stick / space fill / tube / wireframe'],
   ['Home or .', 'Frame the molecule'],
 ];
@@ -709,6 +733,10 @@ function FullApp() {
         e.preventDefault();
         setPalette(true);
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        void savePicture(e.shiftKey);
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         fileInput.current?.click();
@@ -756,6 +784,7 @@ function FullApp() {
             },
             onHelp: () => setHelp(true),
             onFolder: folderPicker.pick,
+            onPicture: (t) => void savePicture(t),
           }}
         />
         <input

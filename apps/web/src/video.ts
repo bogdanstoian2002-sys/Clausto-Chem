@@ -286,3 +286,24 @@ async function mp4From(canvas: HTMLCanvasElement, anim: AtomAnimation, opts: { w
   if (!avcC) throw new Error('The video encoder gave no H.264 settings');
   return muxMp4({ width: w, height: h, fps, avcC, samples });
 }
+
+/**
+ * A still picture of the view as PNG, `width` pixels wide (rendered at that size, not scaled up),
+ * optionally with a transparent background for slides and papers. Selection halos and the gizmo are left out.
+ */
+export async function renderPicture(opts: { width?: number; transparent?: boolean } = {}): Promise<Blob> {
+  useEditor.setState({ recording: true });
+  if (opts.transparent) useDisplay.setState({ transparent: true });
+  try {
+    return await atResolution(opts.width ?? 2560, async (canvas) => {
+      await nextFrame();
+      await nextFrame();
+      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+      if (!blob) throw new Error('The browser could not make a PNG');
+      return blob;
+    });
+  } finally {
+    useDisplay.setState({ transparent: false });
+    useEditor.setState({ recording: false });
+  }
+}

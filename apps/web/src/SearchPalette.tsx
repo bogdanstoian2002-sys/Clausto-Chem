@@ -20,6 +20,7 @@ interface Hooks {
   onSave: (format: 'gjf' | 'xyz' | 'mol' | 'sdf') => void;
   onHelp: () => void;
   onFolder?: () => void;
+  onPicture?: (transparent: boolean) => void;
 }
 
 const startTransform = (mode: 'grab' | 'rotate' | 'scale') => window.dispatchEvent(new CustomEvent('clausto:transform', { detail: mode }));
@@ -68,6 +69,11 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   cmd('Make dative bond', 'Bond', () => s.bondSelected('dative'), 'bond order coordinate arrow');
   cmd('Remove bond', 'Bond', () => s.bondSelected(null), 'break unbond');
   cmd('Keyboard shortcuts', '?', hooks.onHelp, 'help keys');
+  if (hooks.onPicture) {
+    cmd('Save picture (.png)', 'Ctrl+P', () => hooks.onPicture!(false), 'screenshot image png export render photo');
+    cmd('Save picture with transparent background', 'Ctrl+Shift+P', () => hooks.onPicture!(true), 'screenshot image png transparent alpha slides');
+  }
+  cmd('Display settings', 'View', () => window.dispatchEvent(new Event('clausto:display')), 'background colour color lighting material opacity hide elements');
   cmd('Add animation keyframe', 'I', () => s.addKeyframe(), 'pose key frame animate timeline');
   cmd('Clear keyframes', 'Animate', s.clearKeyframes, 'reset animation');
   cmd('Stop animation preview', 'Animate', () => s.play(null), 'pause');

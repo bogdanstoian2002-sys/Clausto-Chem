@@ -12,6 +12,7 @@ export function Viewport({ background: forced, autoRotate = false, gizmo = true 
   const chosen = useDisplay((s) => s.background);
   const quality = useDisplay((s) => s.quality);
   const renderDpr = useDisplay((s) => s.renderDpr);
+  const transparent = useDisplay((s) => s.transparent);
   const background = forced ?? chosen;
   const maxDpr = Math.min(QUALITY_DETAIL[quality].dpr, typeof devicePixelRatio === 'number' ? Math.max(devicePixelRatio, quality === 'ultra' ? 2 : 1) : 2);
   return (
@@ -19,9 +20,9 @@ export function Viewport({ background: forced, autoRotate = false, gizmo = true 
       camera={{ position: [6, 4, 10], fov: 40, near: 0.05, far: 2000 }}
       dpr={renderDpr ?? [1, maxDpr]}
       gl={{ antialias: true, preserveDrawingBuffer: true }}
-      style={{ background }}
+      style={{ background: transparent ? 'transparent' : background }}
     >
-      <color attach="background" args={[background]} />
+      {!transparent && <color attach="background" args={[background]} />}
       <Lights />
       <MoleculeView />
       <Controller />

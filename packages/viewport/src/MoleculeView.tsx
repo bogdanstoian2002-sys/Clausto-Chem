@@ -5,6 +5,7 @@ import { atomColor, atomRadius, bondSegments, showsBonds } from './appearance';
 
 export { atomColor, atomRadius, bondSegments };
 import { pickTargets } from './pick';
+import { AtomLabels, MeasureOverlay } from './Labels';
 import { MATERIAL_PBR, QUALITY_DETAIL, useDisplay } from './display';
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
@@ -168,12 +169,15 @@ function FrozenMarkers() {
 
 export function MoleculeView() {
   const style = useEditor((s) => s.style);
+  const recording = useEditor((s) => s.recording);
   return (
     <group>
       <Atoms />
       {showsBonds(style) && <Bonds />}
-      <FrozenMarkers />
-      <SelectionHalo />
+      {!recording && <FrozenMarkers />}
+      {!recording && <SelectionHalo />}
+      <AtomLabels />
+      <MeasureOverlay />
     </group>
   );
 }

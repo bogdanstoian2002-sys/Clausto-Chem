@@ -18,7 +18,14 @@ export interface DisplaySettings {
   colors: Record<string, string>;
   /** Element symbols that are hidden (in the view and, by default, in exports). */
   hidden: string[];
+  /** Text next to each atom: none, element (C), number (12) or both (C12). */
+  labels: LabelMode;
+  /** Draw the distance / angle / dihedral of the selected atoms in the view. */
+  measure: boolean;
 }
+
+export type LabelMode = 'none' | 'element' | 'number' | 'both';
+export const LABEL_LABEL: Record<LabelMode, string> = { none: 'None', element: 'Element', number: 'Number', both: 'Both' };
 
 export const DEFAULT_DISPLAY: DisplaySettings = {
   background: '#14161b',
@@ -30,6 +37,8 @@ export const DEFAULT_DISPLAY: DisplaySettings = {
   bondScale: 1,
   colors: {},
   hidden: [],
+  labels: 'none',
+  measure: true,
 };
 
 export const BACKGROUNDS = ['#14161b', '#000000', '#1e293b', '#2b2d42', '#ffffff', '#f1f5f9', '#e8e2d6', '#0b3d2e'];
@@ -68,6 +77,8 @@ function read(): DisplaySettings {
 interface DisplayState extends DisplaySettings {
   /** Device pixel ratio forced while recording a video at a set resolution (null = normal). */
   renderDpr: number | null;
+  /** While saving a picture with a transparent background. */
+  transparent: boolean;
   set: (patch: Partial<DisplaySettings>) => void;
   setColor: (symbol: string, color: string | null) => void;
   toggleElement: (symbol: string, visible?: boolean) => void;
@@ -78,8 +89,8 @@ interface DisplayState extends DisplaySettings {
 
 const save = (s: DisplaySettings) => {
   try {
-    const { background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden } = s;
-    localStorage.setItem(KEY, JSON.stringify({ background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden }));
+    const { background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure } = s;
+    localStorage.setItem(KEY, JSON.stringify({ background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure }));
   } catch {
     /* ignore */
   }
@@ -93,6 +104,7 @@ export const useDisplay = create<DisplayState>((set, get) => {
   return {
     ...read(),
     renderDpr: null,
+    transparent: false,
     set: update,
     setColor: (symbol, color) => {
       const colors = { ...get().colors };

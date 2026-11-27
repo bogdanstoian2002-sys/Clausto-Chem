@@ -1,12 +1,14 @@
 import { useMemo } from 'react';
 import {
   BACKGROUNDS,
+  LABEL_LABEL,
   LIGHTING_LABEL,
   MATERIAL_LABEL,
   QUALITY_LABEL,
   defaultAtomColor,
   useDisplay,
   useEditor,
+  type LabelMode,
   type Lighting,
   type Material,
   type Quality,
@@ -148,6 +150,19 @@ export function DisplayPanel() {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+      </Row>
+      <Row label="Atom labels">
+        <ToggleGroup type="single" value={d.labels} onValueChange={(v) => v && d.set({ labels: v as LabelMode })} className="w-full">
+          {(Object.keys(LABEL_LABEL) as LabelMode[]).map((k) => (
+            <ToggleGroupItem key={k} value={k} className="flex-1 px-1.5">
+              {LABEL_LABEL[k]}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+          <input type="checkbox" checked={d.measure} onChange={(e) => d.set({ measure: e.target.checked })} className="size-3.5 cursor-pointer accent-[var(--primary)]" />
+          Show the distance or angle of selected atoms in the view
+        </label>
       </Row>
       <div className="grid gap-1.5">
         <Slider label="Opacity" value={d.opacity} min={0.1} max={1} step={0.05} onChange={(v) => d.set({ opacity: v })} format={(v) => `${Math.round(v * 100)}%`} />
