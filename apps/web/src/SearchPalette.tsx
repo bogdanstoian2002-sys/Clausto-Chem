@@ -39,6 +39,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   cmd('Save as .xyz', 'Command', () => hooks.onSave('xyz'), 'export write');
   cmd('Save as .mol (MDL molfile)', 'Command', () => hooks.onSave('mol'), 'export write molfile mdl');
   cmd('Save as .sdf', 'Command', () => hooks.onSave('sdf'), 'export write sd file');
+  if (s.previous) cmd(`Bring back ${s.previous.fileName} (unsaved edits)`, 'Command', s.restorePrevious, 'restore recover previous lost set aside');
   cmd('Undo', 'Ctrl+Z', s.undo);
   cmd('Redo', 'Ctrl+Shift+Z', s.redo);
   cmd('Clean up geometry (broom)', 'Command', () => void s.runBroom(), 'optimize optimise force field mmff minimize tidy');
