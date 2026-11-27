@@ -455,25 +455,25 @@ function ViewOverlay() {
           </span>
         </button>
       )}
-      <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3">
+      <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3 @container">
         <div className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-border bg-card/85 p-1 shadow-lg backdrop-blur">
           <ToggleGroup type="single" value={s.style} onValueChange={(v) => v && s.setStyle(v as typeof s.style)} aria-label="Display style">
-            <ToggleGroupItem value="ballstick" title="Ball and stick (1)"><span className="sm:hidden">Ball</span><span className="max-sm:hidden">Ball & stick</span></ToggleGroupItem>
-            <ToggleGroupItem value="spacefill" title="Space filling (2)"><span className="sm:hidden">Fill</span><span className="max-sm:hidden">Space fill</span></ToggleGroupItem>
+            <ToggleGroupItem value="ballstick" title="Ball and stick (1)"><span className="@xl:hidden">Ball</span><span className="@max-xl:hidden">Ball & stick</span></ToggleGroupItem>
+            <ToggleGroupItem value="spacefill" title="Space filling (2)"><span className="@xl:hidden">Fill</span><span className="@max-xl:hidden">Space fill</span></ToggleGroupItem>
             <ToggleGroupItem value="tube" title="Tubes / licorice (3)">Tube</ToggleGroupItem>
             <ToggleGroupItem value="wireframe" title="Wireframe (4)">Wire</ToggleGroupItem>
           </ToggleGroup>
           <div className="h-5 w-px bg-border" />
           <Tip label="Tab: Object mode picks whole groups, Edit mode picks single atoms" side="top">
-            <Button variant="ghost" size="sm" onClick={s.toggleEditMode} className="sm:min-w-24">
-              <BoxesIcon /> {s.editMode === 'object' ? 'Object' : 'Edit'}<span className="max-sm:hidden"> mode</span>
+            <Button variant="ghost" size="sm" onClick={s.toggleEditMode} className="@xl:min-w-24">
+              <BoxesIcon /> {s.editMode === 'object' ? 'Object' : 'Edit'}<span className="@max-xl:hidden"> mode</span>
             </Button>
           </Tip>
           <Popover open={displayOpen} onOpenChange={setDisplayOpen}>
             <Tip label="Display: background, lighting, material, colours, show/hide elements" side="top">
               <PopoverTrigger asChild>
                 <Button variant="ghost" size="sm" aria-label="Display settings">
-                  <PaletteIcon /> <span className="max-sm:hidden">Display</span>
+                  <PaletteIcon /> <span className="@max-xl:hidden">Display</span>
                   {hidden.length > 0 && <span className="rounded bg-primary/20 px-1 text-[10px] text-primary">{hidden.length} hidden</span>}
                 </Button>
               </PopoverTrigger>
