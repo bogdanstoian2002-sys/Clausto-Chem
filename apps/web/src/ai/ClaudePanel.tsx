@@ -7,6 +7,7 @@ import { Tip } from '../components/ui/tooltip';
 import { cn } from '../lib/utils';
 import { installClaudeConnector, isDesktop, saveToDownloads } from '../desktop';
 import { saveFile } from '../save';
+import { originAllowed } from '@clausto/ai';
 import { useClaude } from './bridge';
 import { useEditor } from '@clausto/viewport';
 
@@ -80,6 +81,8 @@ export function ClaudeButton() {
   const { enabled, status, working, activity, setEnabled } = useClaude();
   const desktop = isDesktop();
   const [cjsPath, setCjsPath] = useState(DEFAULT_CJS);
+  // a copy of Clausto on another website (or a preview) is refused unless the user adds its address
+  const foreignSite = !desktop && typeof location !== 'undefined' && !originAllowed(location.origin);
   return (
     <Popover>
       <Tip label={status === 'connected' ? (working ? `Claude: ${working}…` : 'Claude is connected') : 'Work with Claude'} side="bottom">
@@ -117,6 +120,15 @@ export function ClaudeButton() {
           </span>
           <Switch checked={enabled} onCheckedChange={setEnabled} aria-label="Let Claude use Clausto" />
         </label>
+        {foreignSite && (
+          <p className="m-0 flex gap-2 border-b border-border bg-warning/10 px-3.5 py-2.5 text-xs text-warning">
+            <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
+            <span>
+              The connector only accepts the Clausto desktop app, your own computer (localhost) and the Clausto website. To use it on {location.host}, add{' '}
+              <span className="font-mono">{location.origin}</span> in the Clausto extension's settings in the Claude app.
+            </span>
+          </p>
+        )}
 
         <div className="max-h-[min(60vh,460px)] overflow-y-auto p-3.5 text-xs">
           {status !== 'connected' ? (
