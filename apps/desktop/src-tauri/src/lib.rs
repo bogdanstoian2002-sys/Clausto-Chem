@@ -1,6 +1,7 @@
 //! Clausto desktop: the web app in a native window, plus a few commands the page calls through
 //! `window.__TAURI__`: files the app was opened with (double-click in Explorer/Finder), saving to Downloads,
-//! opening a real folder, and running ClaustoAPI Python scripts over it with the user's own Python.
+//! opening a real folder, running ClaustoAPI Python scripts over it with the user's own Python, and
+//! installing the Clausto connector in the Claude desktop app.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -74,6 +75,51 @@ fn save_file(app: tauri::AppHandle, name: String, data: Vec<u8>) -> Result<Strin
     let path = free_path(&dir, &safe_name(&name));
     std::fs::write(&path, data).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+#[derive(serde::Serialize)]
+struct Installed {
+    path: String,
+    /// false when no app opened it (the Claude desktop app is not installed)
+    opened: bool,
+}
+
+/// Save the Clausto connector for Claude (clausto.mcpb) to Downloads and open it: the Claude desktop app
+/// installs .mcpb extensions it is given. Only this one file name is ever opened, so the page cannot use
+/// this to run anything else.
+#[tauri::command]
+fn install_claude_connector(app: tauri::AppHandle, data: Vec<u8>) -> Result<Installed, String> {
+    let path = save_file(app, "clausto.mcpb".into(), data)?;
+    let opened = open_with_default_app(Path::new(&path));
+    Ok(Installed { path, opened })
+}
+
+/// Hand a file to the app the system uses for its type.
+fn open_with_default_app(p: &Path) -> bool {
+    #[cfg(target_os = "windows")]
+    let mut c = {
+        let mut c = command("explorer");
+        c.arg(p);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut c = {
+        let mut c = command("open");
+        c.arg(p);
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut c = {
+        let mut c = command("xdg-open");
+        c.arg(p);
+        c
+    };
+    // explorer.exe reports 1 even when it worked, so there only "could it start" counts
+    if cfg!(target_os = "windows") {
+        c.spawn().is_ok()
+    } else {
+        c.status().map(|s| s.success()).unwrap_or(false)
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -248,7 +294,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Opened(Mutex::new(from_args)))
-        .invoke_handler(tauri::generate_handler![take_opened_files, save_file, open_folder, reread_folder, pick_script, python_info, run_script])
+        .invoke_handler(tauri::generate_handler![take_opened_files, save_file, install_claude_connector, open_folder, reread_folder, pick_script, python_info, run_script])
         .build(tauri::generate_context!())
         .expect("error while starting Clausto")
         .run(|_app, _event| {

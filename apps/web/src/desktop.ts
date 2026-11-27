@@ -18,6 +18,11 @@ export function saveToDownloads(name: string, bytes: Uint8Array): Promise<string
   return tauri()!.core.invoke<string>('save_file', { name, data: Array.from(bytes) });
 }
 
+/** Save clausto.mcpb to Downloads and open it, so the Claude desktop app installs it. */
+export function installClaudeConnector(bytes: Uint8Array): Promise<{ path: string; opened: boolean }> {
+  return tauri()!.core.invoke('install_claude_connector', { data: Array.from(bytes) });
+}
+
 /**
  * Open files the app was started with (double-click in Explorer/Finder), now and whenever macOS
  * hands the running app another one. `open` gets each file's name and text.

@@ -10,8 +10,8 @@ Only the desktop app, `localhost` and the Clausto website may connect. Add anoth
 
 ## Install
 
-- **Claude desktop app:** in Clausto, open the Claude menu and download `clausto.mcpb`, then open the file: the Claude app installs it.
-- **Claude Code:** download `clausto-connector.cjs` from the same menu and run `claude mcp add clausto -- node ~/Downloads/clausto-connector.cjs`.
+- **Claude desktop app:** in the Clausto desktop app, open the Claude menu and click **Add to Claude**, then **Install** in the Claude app. On the website, download `clausto.mcpb` from the same menu and open the file.
+- **Claude Code:** download `clausto-connector.cjs` from the same menu and run `claude mcp add clausto -- node ~/Downloads/clausto-connector.cjs` (Windows PowerShell: `node "$HOME\Downloads\clausto-connector.cjs"`).
 
 ## Develop
 

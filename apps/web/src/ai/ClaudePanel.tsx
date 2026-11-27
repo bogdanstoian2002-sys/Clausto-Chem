@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { CheckIcon, CopyIcon, DownloadIcon, LoaderCircleIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react';
+import { CheckIcon, CopyIcon, DownloadIcon, LoaderCircleIcon, PlugIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
 import { Switch } from '../components/ui/switch';
 import { Tip } from '../components/ui/tooltip';
 import { cn } from '../lib/utils';
-import { isDesktop } from '../desktop';
+import { installClaudeConnector, isDesktop, saveToDownloads } from '../desktop';
 import { saveFile } from '../save';
 import { useClaude } from './bridge';
 import { useEditor } from '@clausto/viewport';
@@ -17,14 +17,39 @@ const EXAMPLES = [
   'Make a keyframe animation in Clausto where the molecule spins once, then export it as a .glb.',
 ];
 
-async function downloadAsset(file: string) {
+/** Where the Claude Code command expects clausto-connector.cjs; in the desktop app, the exact path it was saved to. */
+const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
+const DEFAULT_CJS = IS_WINDOWS ? '$HOME\\Downloads\\clausto-connector.cjs' : '~/Downloads/clausto-connector.cjs';
+// ~ must stay unquoted for the shell to expand it; $HOME (PowerShell) and paths with spaces need quotes
+const shellPath = (p: string) => (p.startsWith('~') && !/\s/.test(p) ? p : `"${p}"`);
+
+/** Fetch a file this copy of Clausto ships and save it (the desktop app returns where it went). */
+async function downloadAsset(file: string): Promise<string | undefined> {
   const say = useEditor.getState().say;
+  let bytes: ArrayBuffer;
   try {
     const res = await fetch(`./downloads/${file}`);
     if (!res.ok) throw new Error(`${res.status}`);
-    say(await saveFile(file, await res.arrayBuffer()));
+    bytes = await res.arrayBuffer();
   } catch {
     say(`Could not get ${file} from this copy of Clausto`);
+    return;
+  }
+  try {
+    // the desktop app hands the extension straight to the Claude app, which asks to install it
+    if (isDesktop() && file.endsWith('.mcpb')) {
+      const r = await installClaudeConnector(new Uint8Array(bytes));
+      say(r.opened ? 'Opening the connector in the Claude app: click Install there' : `Saved ${r.path}. Open it with the Claude desktop app to install it.`);
+      return r.path;
+    }
+    if (isDesktop()) {
+      const path = await saveToDownloads(file, new Uint8Array(bytes));
+      say(`Saved to ${path}`);
+      return path;
+    }
+    say(await saveFile(file, bytes));
+  } catch (e) {
+    say(`Could not save ${file}: ${(e as Error).message ?? e}`);
   }
 }
 
@@ -54,6 +79,7 @@ const STATUS_TEXT = { off: 'Off', searching: 'Waiting for Claude…', connected:
 export function ClaudeButton() {
   const { enabled, status, working, activity, setEnabled } = useClaude();
   const desktop = isDesktop();
+  const [cjsPath, setCjsPath] = useState(DEFAULT_CJS);
   return (
     <Popover>
       <Tip label={status === 'connected' ? (working ? `Claude: ${working}…` : 'Claude is connected') : 'Work with Claude'} side="bottom">
@@ -99,10 +125,18 @@ export function ClaudeButton() {
                 <Step n={1} />
                 <div className="grid flex-1 gap-1.5">
                   <span>
-                    Get the <b className="font-medium">Clausto connector</b> and open the file: the Claude desktop app installs it.
+                    {desktop ? (
+                      <>
+                        Add the <b className="font-medium">Clausto connector</b> to the Claude desktop app, then click Install there.
+                      </>
+                    ) : (
+                      <>
+                        Get the <b className="font-medium">Clausto connector</b> and open the file: the Claude desktop app installs it.
+                      </>
+                    )}
                   </span>
                   <Button size="sm" variant="outline" className="justify-self-start" onClick={() => void downloadAsset('clausto.mcpb')}>
-                    <DownloadIcon /> clausto.mcpb
+                    {desktop ? <PlugIcon /> : <DownloadIcon />} {desktop ? 'Add to Claude' : 'clausto.mcpb'}
                   </Button>
                 </div>
               </li>
@@ -124,11 +158,11 @@ export function ClaudeButton() {
               </li>
               <li className="mt-1 rounded-md bg-muted/60 p-2.5 text-muted-foreground">
                 Using Claude Code? Get{' '}
-                <button type="button" className="cursor-pointer text-primary hover:underline" onClick={() => void downloadAsset('clausto-connector.cjs')}>
+                <button type="button" className="cursor-pointer text-primary hover:underline" onClick={() => void downloadAsset('clausto-connector.cjs').then((p) => p && setCjsPath(p))}>
                   clausto-connector.cjs
                 </button>{' '}
-                and run (change the path if you saved it elsewhere):
-                <Copyable className="mt-1.5 font-mono text-[11px]" text={'claude mcp add clausto -- node ~/Downloads/clausto-connector.cjs'} />
+                and run{cjsPath === DEFAULT_CJS ? ' (change the path if you saved it elsewhere)' : ''}:
+                <Copyable className="mt-1.5 font-mono text-[11px]" text={`claude mcp add clausto -- node ${shellPath(cjsPath)}`} />
               </li>
             </ol>
           ) : (
