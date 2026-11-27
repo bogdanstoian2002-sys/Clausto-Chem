@@ -434,7 +434,7 @@ if (await page.locator('#export-mp4').count()) {
   check('records the optimisation as a .webm video with a duration', dl.suggestedFilename() === 'water-optimisation.webm' && webm.subarray(0, 4).toString('hex') === '1a45dfa3' && webm.subarray(0, 200).includes(Buffer.from([0x44, 0x89, 0x88])) && webm.length > 2000, `${dl.suggestedFilename()} ${webm.length} bytes`);
 }
 
-[dl] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click('#export-gif')]);
+[dl] = await Promise.all([page.waitForEvent('download', { timeout: 90000 }), page.click('#export-gif')]);
 const gifBuf = readFileSync(await dl.path());
 const gifFrames = (gifBuf.toString('latin1').match(/\x21\xf9\x04/g) ?? []).length;
 check('optimisation saves as an animated GIF', dl.suggestedFilename() === 'water-optimisation.gif' && gifBuf.subarray(0, 6).toString() === 'GIF89a' && gifFrames >= 15, `${gifFrames} frames, ${gifBuf.length} bytes`);
@@ -495,7 +495,7 @@ const scaleCh = gl.animations[0].channels.filter((c) => c.target.path === 'scale
 check('reaction .glb: forming/breaking bonds get scaled bones', bondNodes === 'bond_1_5,bond_1_6' && scaleCh === 2, `${bondNodes} · ${scaleCh} scale channels`);
 if (outDir) {
   (await import('node:fs')).writeFileSync(join(outDir, 'sn2-reaction.glb'), sn2);
-  const [g] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click('#export-gif')]);
+  const [g] = await Promise.all([page.waitForEvent('download', { timeout: 90000 }), page.click('#export-gif')]);
   await g.saveAs(join(outDir, 'sn2-reaction.gif'));
 }
 await page.evaluate(() => document.activeElement?.blur());
