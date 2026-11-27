@@ -64,7 +64,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'new_molecule',
     title: 'Start an empty workspace',
-    description: 'Clear the workspace to build something from scratch. This cannot be undone, so if the open molecule has unsaved edits it refuses unless discard_unsaved is true.',
+    description: 'Clear the workspace to build something from scratch. Undo cannot reverse this, so if the open molecule has unsaved edits it refuses unless discard_unsaved is true.',
     inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'File name to use when saving, e.g. "ethanol"' }, discard_unsaved: { type: 'boolean', description: 'Replace the open molecule even if it has unsaved edits (only after saving it or checking with the user)' } } },
   },
   {

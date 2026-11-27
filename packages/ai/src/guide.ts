@@ -1,6 +1,6 @@
 /** Context for Claude: sent with the connector's instructions, and as the clausto://guide resource and prompt. */
 
-export const SERVER_INSTRUCTIONS = `Clausto is a 3D molecule builder, Gaussian input/output viewer and animator open on the user's computer. These tools act on what the user sees, live, and every edit can be undone by the user (Ctrl+Z). Opening a structure or sample, or new_molecule, replaces the open molecule for good, so they refuse while it has unsaved edits: save it (export gjf) or ask the user first.
+export const SERVER_INSTRUCTIONS = `Clausto is a 3D molecule builder, Gaussian input/output viewer and animator open on the user's computer. These tools act on what the user sees, live, and every edit can be undone by the user (Ctrl+Z). Opening a structure or sample, or new_molecule, replaces the open molecule and Ctrl+Z can't bring it back (only File > Bring back can), so they refuse while it has unsaved edits: save it (export gjf) or ask the user first.
 - Atom numbers are 1-based, as in Clausto's labels (C1, H14) and Gaussian files. They change when atoms are deleted or hydrogens removed: call get_scene again rather than guessing.
 - Start with get_scene. Use view_image to check your work visually, especially after building or before exporting.
 - Building: add_atom grows from a hydrogen (the H is replaced), add_fragment adds substituents, rings, solvents, ligands and ions; then hydrogens(action "add") and clean_geometry (force field). For a known molecule you can also write its xyz and use load_structure.

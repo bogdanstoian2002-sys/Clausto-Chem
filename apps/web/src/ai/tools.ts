@@ -157,12 +157,12 @@ async function withHidden<T>(exclude: string[] | undefined, job: () => Promise<T
 
 const bytes = (u: Uint8Array) => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
 
-/** Opening something else cannot be undone: don't throw away the user's unsaved edits without asking. */
+/** Opening something else can't be undone (only File > Bring back recovers it): don't replace unsaved edits without asking. */
 function keepUnsaved(a: Args) {
   const s = st();
   if (a.discard_unsaved === true || !s.unsaved || !s.mol.atoms.length) return;
   throw new Error(
-    `The open molecule (${s.fileName}) has edits that are not saved, and opening something else cannot be undone. Save it first (export with kind "gjf"), or check with the user, then call again with discard_unsaved: true.`,
+    `The open molecule (${s.fileName}) has edits that are not saved, and undo can't bring them back after opening something else. Save it first (export with kind "gjf"), or check with the user, then call again with discard_unsaved: true.`,
   );
 }
 
