@@ -1,0 +1,277 @@
+/**
+ * The tools Claude can use in Clausto. The connector advertises these to Claude; the app runs them
+ * (apps/web/src/ai/tools.ts). Atom numbers are 1-based, as in Clausto's labels (C1, H14) and Gaussian files.
+ */
+export interface ToolDef {
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: { type: 'object'; properties: Record<string, unknown>; required?: string[]; additionalProperties?: boolean };
+  /** Only reads; changes nothing in Clausto. */
+  readOnly?: boolean;
+  /** May take minutes (videos, force field). */
+  slow?: boolean;
+}
+
+const atoms = (description: string) => ({ type: 'array', items: { type: 'integer', minimum: 1 }, description });
+const vec3 = (description: string) => ({ type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description });
+
+export const GEOMETRIES = ['tetrahedral', 'trigonal', 'linear', 'bent', 'pyramidal', 'square', 'tbp', 'octahedral', 'single', 'atom'] as const;
+export const BOND_ORDERS = ['single', 'double', 'triple', 'aromatic', 'dative', 'none'] as const;
+export const ANIMATION_SOURCES = ['keyframes', 'vibration', 'optimisation'] as const;
+export const EXPORT_KINDS = ['gjf', 'xyz', 'mol', 'sdf', 'png', 'png_transparent', 'glb', 'mp4', 'gif', 'obj', 'stl'] as const;
+
+const animationProps = {
+  source: { type: 'string', enum: ANIMATION_SOURCES, description: 'keyframes = your poses; vibration = a normal mode of the open .log; optimisation = the geometry steps (or IRC path) of the open .log' },
+  mode: { type: 'integer', minimum: 1, description: 'Vibration number (1 = lowest frequency), for source "vibration"' },
+  amplitude: { type: 'number', minimum: 0.05, maximum: 3, description: 'Vibration amplitude (default 1)' },
+  seconds_per_step: { type: 'number', minimum: 0.02, maximum: 5, description: 'For source "optimisation" (default 0.25)' },
+  skip_steps: atoms('Optimisation steps to leave out (1-based)'),
+};
+
+export const TOOLS: ToolDef[] = [
+  {
+    name: 'get_scene',
+    title: 'Read the scene',
+    description:
+      'What is open in Clausto: file name, formula, charge and multiplicity, every atom (number, element, x y z in Å), bonds, groups, selection, display settings, keyframes and a summary of an open Gaussian output. Call this first, and again after edits when you need coordinates.',
+    inputSchema: { type: 'object', properties: { include_atoms: { type: 'boolean', description: 'List atoms and bonds (default true; long molecules are cut at 400 atoms)' } } },
+    readOnly: true,
+  },
+  {
+    name: 'view_image',
+    title: 'Look at the view',
+    description: 'A PNG of the 3D view as the user sees it, to check your work. Optionally turn the camera first.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        width: { type: 'integer', minimum: 320, maximum: 1600, description: 'Pixels wide (default 800)' },
+        view: { type: 'string', enum: ['current', 'front', 'back', 'top', 'bottom', 'left', 'right'], description: 'Camera direction (default current)' },
+      },
+    },
+    readOnly: true,
+  },
+  {
+    name: 'new_molecule',
+    title: 'Start an empty workspace',
+    description: 'Clear the workspace (the user can undo). Use before building something from scratch.',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'File name to use when saving, e.g. "ethanol"' } } },
+  },
+  {
+    name: 'load_structure',
+    title: 'Open a structure from text',
+    description:
+      'Open a molecule from file text: xyz, Gaussian input (gjf/com), MOL/SDF, or a Gaussian output (log/out, opens results, steps and vibrations). Good for molecules you know the geometry of; for anything else build it with add_atom and add_fragment.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'The whole file' },
+        format: { type: 'string', enum: ['xyz', 'gjf', 'com', 'mol', 'sdf', 'log', 'out'] },
+        name: { type: 'string', description: 'File name without extension (default "molecule")' },
+      },
+      required: ['text', 'format'],
+    },
+  },
+  {
+    name: 'load_sample',
+    title: 'Open a sample',
+    description: 'Open one of the built-in samples.',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', enum: ['Water', 'Ethanol', 'Benzene', 'Aspirin', 'Caffeine'] } }, required: ['name'] },
+  },
+  {
+    name: 'add_atom',
+    title: 'Add an atom',
+    description:
+      'Add an atom with a bonding geometry; its free valences are filled with H (so C tetrahedral alone is CH4). With attach_to, it bonds to that atom: if attach_to is an H (or other one-bond atom) the new atom replaces it, which is how chains grow (attach to one of the last carbon\'s H atoms). Without attach_to it starts a new separate piece. Returns the new atom number.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        element: { type: 'string', description: 'Element symbol, e.g. C, N, O, Pt' },
+        geometry: { type: 'string', enum: GEOMETRIES, description: 'Default: the most common for the element (C tetrahedral, N pyramidal, O bent, Pt square)' },
+        attach_to: { type: 'integer', minimum: 1, description: 'Atom to bond to (an H is replaced)' },
+        position: vec3('Where to put it, in Å (default: beside the molecule, or at the bond length from attach_to)'),
+      },
+      required: ['element'],
+    },
+  },
+  {
+    name: 'add_fragment',
+    title: 'Add a fragment',
+    description:
+      'Add a ready-made fragment. Substituents (Methyl, Ethyl, tert-Butyl, Trifluoromethyl, Phenyl, Hydroxyl, Methoxy, Amino, Formyl, Acetyl, Carboxyl, Cyano, Fluoro, Chloro, Bromo) replace the H or end atom given as attach_to. Whole molecules (solvents, rings, ligands, ions, e.g. Water, Benzene, Pyridine, Cyclohexane) are placed beside the molecule as a group. Unknown names return the full list.',
+    inputSchema: { type: 'object', properties: { name: { type: 'string' }, attach_to: { type: 'integer', minimum: 1, description: 'For substituents: the H (or end atom) to replace' } }, required: ['name'] },
+  },
+  {
+    name: 'delete_atoms',
+    title: 'Delete atoms',
+    description: 'Delete atoms (and their bonds). Later atoms are renumbered.',
+    inputSchema: { type: 'object', properties: { atoms: atoms('Atoms to delete') }, required: ['atoms'] },
+  },
+  {
+    name: 'set_bond',
+    title: 'Set a bond',
+    description: 'Create, change or remove the bond between two atoms. Hydrogens are not adjusted: call hydrogens afterwards if valences changed.',
+    inputSchema: {
+      type: 'object',
+      properties: { a: { type: 'integer', minimum: 1 }, b: { type: 'integer', minimum: 1 }, order: { type: 'string', enum: BOND_ORDERS } },
+      required: ['a', 'b', 'order'],
+    },
+  },
+  {
+    name: 'set_geometry',
+    title: 'Set a distance, angle or dihedral',
+    description:
+      '2 atoms: distance in Å; 3 atoms: angle in degrees; 4 atoms: dihedral in degrees. The side of the last atom moves (everything bonded to it beyond the others).',
+    inputSchema: { type: 'object', properties: { atoms: atoms('2, 3 or 4 atoms in order'), value: { type: 'number' } }, required: ['atoms', 'value'] },
+  },
+  {
+    name: 'measure',
+    title: 'Measure',
+    description: 'Distance (2 atoms, Å), angle (3, degrees) or dihedral (4, degrees).',
+    inputSchema: { type: 'object', properties: { atoms: atoms('2, 3 or 4 atoms in order') }, required: ['atoms'] },
+    readOnly: true,
+  },
+  {
+    name: 'transform_atoms',
+    title: 'Move or rotate atoms',
+    description: 'Translate and/or rotate atoms (all atoms when none are given). Rotation is about an axis through the centre of those atoms unless a center is given. Use it to pose molecules between keyframes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        atoms: atoms('Atoms to move (default all)'),
+        translate: vec3('Shift in Å'),
+        rotate_axis: vec3('Rotation axis, e.g. [0, 1, 0]'),
+        rotate_degrees: { type: 'number' },
+        center: vec3('Rotation centre in Å (default: centroid of the atoms)'),
+      },
+    },
+  },
+  {
+    name: 'hydrogens',
+    title: 'Add or remove hydrogens',
+    description: 'add: fill every atom to its usual valence with H (counting double/triple/aromatic bonds). remove: delete H atoms. Only the given atoms (and H on them) when atoms is set.',
+    inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['add', 'remove'] }, atoms: atoms('Limit to these atoms') }, required: ['action'] },
+  },
+  {
+    name: 'clean_geometry',
+    title: 'Clean up the geometry',
+    description: "Relax the structure with a force field (MMFF94s, or UFF for metals), like GaussView's Clean. Frozen atoms stay. Use after building.",
+    inputSchema: { type: 'object', properties: { freeze: atoms('Atoms to hold in place for this and later clean-ups'), unfreeze: atoms('Atoms to release') } },
+    slow: true,
+  },
+  {
+    name: 'select_atoms',
+    title: 'Select atoms',
+    description: 'Highlight atoms for the user (empty list clears the selection). The in-view distance/angle readout shows for 2 to 4 atoms.',
+    inputSchema: { type: 'object', properties: { atoms: atoms('Atoms to select') }, required: ['atoms'] },
+  },
+  {
+    name: 'group_atoms',
+    title: 'Group atoms',
+    description: 'Make a named group. Groups move as one rigid piece in keyframe animations and in Object mode.',
+    inputSchema: { type: 'object', properties: { atoms: atoms('Atoms in the group'), name: { type: 'string' } }, required: ['atoms'] },
+  },
+  {
+    name: 'set_display',
+    title: 'Change how it looks',
+    description:
+      'Rendering settings, used by the view, pictures, videos and the .glb. Only the fields you give change.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        style: { type: 'string', enum: ['ballstick', 'spacefill', 'tube', 'wireframe'] },
+        background: { type: 'string', description: 'CSS colour, e.g. #ffffff' },
+        lighting: { type: 'string', enum: ['studio', 'soft', 'dramatic', 'flat'] },
+        material: { type: 'string', enum: ['standard', 'glossy', 'matte', 'metallic', 'toon'] },
+        quality: { type: 'string', enum: ['draft', 'standard', 'high', 'ultra'] },
+        opacity: { type: 'number', minimum: 0.1, maximum: 1 },
+        atom_scale: { type: 'number', minimum: 0.4, maximum: 2 },
+        bond_scale: { type: 'number', minimum: 0.3, maximum: 2.5 },
+        labels: { type: 'string', enum: ['none', 'element', 'number', 'both'] },
+        show_measurement: { type: 'boolean', description: 'Draw the distance/angle of the selected atoms in the view' },
+        hidden_elements: { type: 'array', items: { type: 'string' }, description: 'Elements to hide (replaces the list; [] shows all)' },
+        colors: { type: 'object', additionalProperties: { type: ['string', 'null'] }, description: 'Element -> colour, e.g. {"C": "#444444"}; null restores the standard colour' },
+        frame: { type: 'boolean', description: 'Zoom to fit the molecule' },
+        reset: { type: 'boolean', description: 'Back to the defaults first' },
+      },
+    },
+  },
+  {
+    name: 'gaussian_job',
+    title: 'Set up the Gaussian job',
+    description: 'Set the Gaussian route, title, charge, multiplicity and Link 0 lines, then return the .gjf text. Warns when the multiplicity cannot match the electron count.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        route: { type: 'string', description: 'e.g. "#p B3LYP/6-31G(d) opt freq"' },
+        title: { type: 'string' },
+        charge: { type: 'integer' },
+        multiplicity: { type: 'integer', minimum: 1 },
+        link0: { type: 'array', items: { type: 'string' }, description: 'e.g. ["%nprocshared=8", "%mem=16GB"]' },
+      },
+    },
+  },
+  {
+    name: 'get_file',
+    title: 'Get the file text',
+    description: 'The current molecule as file text (Gaussian input, xyz, MOL or SDF), without saving it.',
+    inputSchema: { type: 'object', properties: { format: { type: 'string', enum: ['gjf', 'xyz', 'mol', 'sdf'] } }, required: ['format'] },
+    readOnly: true,
+  },
+  {
+    name: 'get_results',
+    title: 'Read the Gaussian results',
+    description: 'Summary of the open Gaussian output: termination, route, energies (SCF, ZPE, H, G), HOMO/LUMO, dipole, every step energy, and every vibration (frequency, symmetry, IR intensity).',
+    inputSchema: { type: 'object', properties: {} },
+    readOnly: true,
+  },
+  {
+    name: 'show_step',
+    title: 'Show an optimisation step',
+    description: 'Show geometry step N of the open Gaussian output (1 = first; default the last).',
+    inputSchema: { type: 'object', properties: { step: { type: 'integer', minimum: 1 } } },
+  },
+  {
+    name: 'keyframes',
+    title: 'Edit keyframes',
+    description:
+      'Keyframe animation: pose the molecule (transform_atoms, set_geometry, ...), then add a keyframe; repeat. add stores the current pose at a time in seconds (default: 1 s after the last). list shows them; remove deletes one; clear deletes all; go_to restores a keyframe pose.',
+    inputSchema: {
+      type: 'object',
+      properties: { action: { type: 'string', enum: ['add', 'list', 'remove', 'clear', 'go_to'] }, time: { type: 'number', minimum: 0 }, index: { type: 'integer', minimum: 1 } },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'play_animation',
+    title: 'Play an animation',
+    description: 'Preview an animation in the view (loops until stopped). stop: true stops it.',
+    inputSchema: { type: 'object', properties: { ...animationProps, stop: { type: 'boolean' } } },
+  },
+  {
+    name: 'export',
+    title: 'Save a file',
+    description:
+      'Save to the user\'s computer (the desktop app saves to Downloads; the website downloads it). gjf/xyz/mol/sdf: structure. png / png_transparent: picture. glb: 3D model for PowerPoint (Insert > 3D Models), animated when a source is given. mp4/gif: video of an animation. obj/stl: still 3D model. Videos take a while.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: EXPORT_KINDS },
+        ...animationProps,
+        width: { type: 'integer', minimum: 320, maximum: 3840, description: 'Pixels wide for png/mp4/gif (default 2560 png, 1920 mp4, 960 gif)' },
+        fps: { type: 'integer', enum: [24, 30, 60] },
+        exclude_elements: { type: 'array', items: { type: 'string' }, description: 'Leave these elements out (default: the hidden ones)' },
+      },
+      required: ['kind'],
+    },
+    slow: true,
+  },
+  {
+    name: 'undo',
+    title: 'Undo or redo',
+    description: 'Undo (or redo) the last edits.',
+    inputSchema: { type: 'object', properties: { steps: { type: 'integer', minimum: 1, maximum: 50 }, redo: { type: 'boolean' } } },
+  },
+];
+
+export const TOOL_NAMES = TOOLS.map((t) => t.name);

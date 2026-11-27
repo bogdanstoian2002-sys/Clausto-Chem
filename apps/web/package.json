@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "pnpm --filter @clausto/mcp bundle && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@clausto/ai": "workspace:*",
     "@clausto/chem": "workspace:*",
     "@clausto/core": "workspace:*",
     "@clausto/io": "workspace:*",

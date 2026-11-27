@@ -8,6 +8,8 @@ import { SearchPalette } from './SearchPalette';
 import { Animator } from './Animator';
 import { saveFile } from './save';
 import { renderPicture } from './video';
+import { ClaudeButton } from './ai/ClaudePanel';
+import { initClaude } from './ai/bridge';
 import { FolderPanel, useFolder, useFolderPicker } from './Folder';
 import { fullAppUrl, parseEmbedOptions } from './embed';
 import { useInstall } from './install';
@@ -207,6 +209,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
             </Button>
           </Tip>
         )}
+        <ClaudeButton />
         <Tip label="Keyboard shortcuts" shortcut="?" side="bottom">
           <Button variant="ghost" size="icon-sm" onClick={onHelp} aria-label="Keyboard shortcuts">
             <KeyboardIcon />
@@ -790,6 +793,7 @@ const IMPORTANT = /saved|exported|export failed|failed|cleaned|could not|error|i
 
 function FullApp() {
   const fileInput = useRef<HTMLInputElement>(null);
+  useEffect(() => initClaude(), []);
   useEffect(() => {
     const open = () => fileInput.current?.click();
     window.addEventListener('clausto:open', open);

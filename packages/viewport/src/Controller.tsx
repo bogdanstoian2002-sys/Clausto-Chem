@@ -102,7 +102,9 @@ export function Controller() {
     }
     const cam = camera as THREE.PerspectiveCamera;
     const dist = radius / Math.sin(((cam.fov ?? 40) * Math.PI) / 360);
-    const dir = new THREE.Vector3().subVectors(camera.position, (controls as any)?.target ?? new THREE.Vector3()).normalize();
+    const want = useEditor.getState().viewDir;
+    const dir = want ? new THREE.Vector3(...want).normalize() : new THREE.Vector3().subVectors(camera.position, (controls as any)?.target ?? new THREE.Vector3()).normalize();
+    if (want) useEditor.setState({ viewDir: null });
     if (dir.lengthSq() < 0.5) dir.set(0, 0, 1);
     camera.position.copy(target).addScaledVector(dir, dist);
     cam.near = 0.05;

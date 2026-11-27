@@ -2,7 +2,8 @@
   "extends": "./tsconfig.base.json",
   "include": [
     "packages/*/src",
-    "apps/web/src"
+    "apps/web/src",
+    "apps/mcp/src"
   ],
   "compilerOptions": {
     "types": [

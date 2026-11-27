@@ -1,0 +1,172 @@
+import { useState } from 'react';
+import { CheckIcon, CopyIcon, DownloadIcon, LoaderCircleIcon, SparklesIcon, TriangleAlertIcon } from 'lucide-react';
+import { Button } from '../components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
+import { Switch } from '../components/ui/switch';
+import { Tip } from '../components/ui/tooltip';
+import { cn } from '../lib/utils';
+import { isDesktop } from '../desktop';
+import { saveFile } from '../save';
+import { useClaude } from './bridge';
+import { useEditor } from '@clausto/viewport';
+
+const EXAMPLES = [
+  'In Clausto, build caffeine, clean it up and save a picture on a white background.',
+  'Animate the strongest IR vibration of the open Gaussian output and save it as an MP4 for PowerPoint.',
+  'Set up a B3LYP/def2-TZVP opt freq job for this molecule in Clausto and save the .gjf.',
+  'Make a keyframe animation in Clausto where the molecule spins once, then export it as a .glb.',
+];
+
+async function downloadAsset(file: string) {
+  const say = useEditor.getState().say;
+  try {
+    const res = await fetch(`./downloads/${file}`);
+    if (!res.ok) throw new Error(`${res.status}`);
+    say(await saveFile(file, await res.arrayBuffer()));
+  } catch {
+    say(`Could not get ${file} from this copy of Clausto`);
+  }
+}
+
+function Copyable({ text, className }: { text: string; className?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className={cn('group flex w-full cursor-pointer items-start gap-2 rounded-md border border-border bg-background/60 px-2.5 py-1.5 text-left text-xs transition-colors hover:border-primary/50', className)}
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(() => {
+          setDone(true);
+          setTimeout(() => setDone(false), 1500);
+        });
+      }}
+      title="Copy"
+    >
+      <span className="flex-1">{text}</span>
+      {done ? <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-success" /> : <CopyIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" />}
+    </button>
+  );
+}
+
+const STATUS_TEXT = { off: 'Off', searching: 'Waiting for Claude…', connected: 'Connected' } as const;
+
+/** Top-bar button: lets the Claude app work in Clausto through the Clausto connector. */
+export function ClaudeButton() {
+  const { enabled, status, working, activity, setEnabled } = useClaude();
+  const desktop = isDesktop();
+  return (
+    <Popover>
+      <Tip label={status === 'connected' ? (working ? `Claude: ${working}…` : 'Claude is connected') : 'Work with Claude'} side="bottom">
+        <PopoverTrigger asChild>
+          <Button variant={status === 'connected' ? 'active' : 'ghost'} size="sm" className="relative gap-1.5 text-[13px]" aria-label="Claude">
+            {working ? <LoaderCircleIcon className="animate-spin" /> : <SparklesIcon />}
+            <span className="max-sm:hidden">Claude</span>
+            {enabled && (
+              <span
+                aria-hidden
+                className={cn('absolute right-1 top-1 size-1.5 rounded-full', status === 'connected' ? 'bg-success' : 'animate-pulse bg-primary')}
+              />
+            )}
+          </Button>
+        </PopoverTrigger>
+      </Tip>
+      <PopoverContent align="end" className="w-[min(380px,calc(100vw-1.5rem))] p-0">
+        <div className="flex items-start gap-3 border-b border-border p-3.5">
+          <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
+            <SparklesIcon className="size-4.5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold">Work with Claude</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">Ask Claude in the Claude app to build, animate and export here. You see every change and can undo it.</p>
+          </div>
+        </div>
+        <label className="flex cursor-pointer items-center justify-between gap-3 border-b border-border px-3.5 py-3">
+          <span>
+            <span className="block text-[13px] font-medium">Let Claude use Clausto</span>
+            <span className={cn('flex items-center gap-1.5 text-xs', status === 'connected' ? 'text-success' : 'text-muted-foreground')}>
+              <span className={cn('size-1.5 rounded-full', status === 'connected' ? 'bg-success' : status === 'searching' ? 'animate-pulse bg-primary' : 'bg-muted-foreground/50')} />
+              {STATUS_TEXT[status]}
+              {working && <span className="text-muted-foreground">· {working}…</span>}
+            </span>
+          </span>
+          <Switch checked={enabled} onCheckedChange={setEnabled} aria-label="Let Claude use Clausto" />
+        </label>
+
+        <div className="max-h-[min(60vh,460px)] overflow-y-auto p-3.5 text-xs">
+          {status !== 'connected' ? (
+            <ol className="grid list-none gap-3 p-0">
+              <li className="flex gap-2.5">
+                <Step n={1} />
+                <div className="grid flex-1 gap-1.5">
+                  <span>
+                    Get the <b className="font-medium">Clausto connector</b> and open the file: the Claude desktop app installs it.
+                  </span>
+                  <Button size="sm" variant="outline" className="justify-self-start" onClick={() => void downloadAsset('clausto.mcpb')}>
+                    <DownloadIcon /> clausto.mcpb
+                  </Button>
+                </div>
+              </li>
+              <li className="flex gap-2.5">
+                <Step n={2} />
+                <span className="flex-1">
+                  Turn on <b className="font-medium">Let Claude use Clausto</b> above and keep this {desktop ? 'window' : 'tab'} open.
+                  {!desktop && ' On the website this works in Chrome and Edge (Safari blocks it); the desktop app works everywhere.'}
+                </span>
+              </li>
+              <li className="flex gap-2.5">
+                <Step n={3} />
+                <div className="grid flex-1 gap-1.5">
+                  <span>Ask Claude, for example:</span>
+                  {EXAMPLES.slice(0, 2).map((e) => (
+                    <Copyable key={e} text={e} />
+                  ))}
+                </div>
+              </li>
+              <li className="mt-1 rounded-md bg-muted/60 p-2.5 text-muted-foreground">
+                Using Claude Code? Get{' '}
+                <button type="button" className="cursor-pointer text-primary hover:underline" onClick={() => void downloadAsset('clausto-connector.cjs')}>
+                  clausto-connector.cjs
+                </button>{' '}
+                and run (change the path if you saved it elsewhere):
+                <Copyable className="mt-1.5 font-mono text-[11px]" text={'claude mcp add clausto -- node ~/Downloads/clausto-connector.cjs'} />
+              </li>
+            </ol>
+          ) : (
+            <div className="grid gap-3">
+              <div className="grid gap-1.5">
+                <span className="text-muted-foreground">Try asking Claude:</span>
+                {EXAMPLES.map((e) => (
+                  <Copyable key={e} text={e} />
+                ))}
+              </div>
+              <div className="grid gap-1">
+                <span className="text-muted-foreground">What Claude did</span>
+                {activity.length ? (
+                  <ul className="grid list-none gap-1 p-0" aria-label="Claude activity">
+                    {activity.map((a, i) => (
+                      <li key={a.at + ':' + i} className="flex items-start gap-2 rounded-md px-1.5 py-1 hover:bg-accent/50">
+                        {a.ok ? <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-success" /> : <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />}
+                        <span className="min-w-0 flex-1">
+                          <span className="font-medium">{a.title}</span>
+                          {a.note && <span className="block truncate text-muted-foreground">{a.note}</span>}
+                        </span>
+                        <time className="shrink-0 font-mono text-[10px] text-muted-foreground">{new Date(a.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span className="text-muted-foreground">Nothing yet.</span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+        <p className="border-t border-border px-3.5 py-2.5 text-[11px] text-muted-foreground">
+          The connection stays on this computer. Claude sees only what it asks Clausto for: the molecule, results and pictures of the view.
+        </p>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+const Step = ({ n }: { n: number }) => <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary/15 text-[11px] font-semibold text-primary">{n}</span>;

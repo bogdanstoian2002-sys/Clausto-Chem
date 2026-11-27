@@ -1,0 +1,111 @@
+// End to end: Claude's side (an MCP client) -> the connector -> Clausto in a browser.
+// Expects `pnpm build` to have run. Usage: node apps/mcp/e2e/claude-e2e.mjs [outDir]
+import { chromium } from 'playwright';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { createServer } from 'node:http';
+import { readFile, writeFile } from 'node:fs/promises';
+import { extname, join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const dist = join(here, '..', '..', 'web', 'dist');
+const outDir = process.argv[2];
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+const http = createServer(async (req, res) => {
+  try {
+    const path = decodeURIComponent(req.url.split('?')[0]);
+    const p = join(dist, path === '/' ? 'index.html' : path);
+    const body = await readFile(p);
+    res.writeHead(200, { 'Content-Type': types[extname(p)] ?? 'application/octet-stream' });
+    res.end(body);
+  } catch {
+    res.writeHead(404).end();
+  }
+}).listen(0);
+const port = http.address().port;
+
+let failures = 0;
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
+  if (!ok) failures++;
+};
+
+const client = new Client({ name: 'e2e', version: '1' });
+await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(here, '..', 'dist', 'clausto-connector.cjs')], stderr: 'pipe' }));
+const tools = (await client.listTools()).tools;
+check('connector lists the Clausto tools', tools.length >= 20 && tools.some((t) => t.name === 'add_atom'), `${tools.length} tools`);
+check('connector sends the guide as instructions', /Atom numbers are 1-based/.test(client.getInstructions() ?? ''));
+const guide = await client.readResource({ uri: 'clausto://guide' });
+check('guide resource', /# Working in Clausto/.test(guide.contents[0].text));
+
+const call = async (name, args = {}) => {
+  const r = await client.callTool({ name, arguments: args }, undefined, { timeout: 300000 });
+  return { text: r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n'), image: r.content.find((c) => c.type === 'image'), isError: !!r.isError };
+};
+
+let r = await call('get_scene');
+check('tells Claude how to connect when Clausto is not connected', r.isError && /Let Claude use Clausto/.test(r.text), r.text.slice(0, 80));
+
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+await page.goto(`http://localhost:${port}/`);
+await page.waitForFunction(() => window.clausto?.getState().mol.atoms.length > 0);
+await page.getByRole('button', { name: 'Claude', exact: true }).click();
+await page.getByRole('switch', { name: 'Let Claude use Clausto' }).click();
+await page.getByText('Connected', { exact: true }).waitFor({ timeout: 15000 });
+check('Clausto connects to the connector', true);
+if (outDir) await page.screenshot({ path: join(outDir, 'claude-connected.png') });
+await page.keyboard.press('Escape');
+
+r = await call('get_scene');
+check('get_scene describes the open molecule', /C9H8O4/.test(r.text) && /^1 C /m.test(r.text) && /Bonds/.test(r.text), r.text.split('\n')[0]);
+
+r = await call('new_molecule', { name: 'propanol' });
+r = await call('add_atom', { element: 'C' });
+check('add_atom C gives CH4', /Added C1/.test(r.text) && (await page.evaluate(() => window.clausto.getState().mol.atoms.length)) === 5, r.text);
+r = await call('add_atom', { element: 'C', attach_to: 2 });
+r = await call('get_scene');
+const lastH = (txt) => Math.max(...[...txt.matchAll(/^(\d+) H /gm)].map((m) => +m[1]));
+r = await call('add_atom', { element: 'C', attach_to: lastH(r.text) });
+r = await call('get_scene');
+r = await call('add_fragment', { name: 'hydroxyl', attach_to: lastH(r.text) });
+r = await call('get_scene');
+check('builds propanol from C, C, C and OH', /C3H8O/.test(r.text), r.text.split('\n')[0]);
+r = await call('clean_geometry');
+check('clean_geometry runs the force field', !r.isError, r.text.slice(0, 100));
+r = await call('get_scene');
+const [c1, c2] = [...r.text.matchAll(/^(\d+) C /gm)].map((m) => +m[1]);
+r = await call('measure', { atoms: [c1, c2] });
+check('measure gives a sensible C–C bond', new RegExp(`Distance C${c1}–C${c2}: 1\\.5\\d`).test(r.text), r.text);
+r = await call('set_geometry', { atoms: [c1, c2], value: 1.6 });
+check('set_geometry sets the distance', /1\.6000 Å/.test(r.text), r.text);
+r = await call('undo');
+r = await call('set_display', { background: '#ffffff', lighting: 'soft', material: 'glossy', labels: 'element' });
+const disp = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('clausto.display.v1')); return `${d.background} ${d.lighting} ${d.material} ${d.labels}`; });
+check('set_display changes the look', disp === '#ffffff soft glossy element', disp);
+r = await call('view_image', { width: 640, view: 'front' });
+check('view_image returns a PNG', r.image?.mimeType === 'image/png' && r.image.data.length > 5000, `${r.image?.data.length ?? 0} base64 chars`);
+if (outDir && r.image) await writeFile(join(outDir, 'claude-view.png'), Buffer.from(r.image.data, 'base64'));
+r = await call('gaussian_job', { route: '#p B3LYP/def2SVP opt freq', multiplicity: 2 });
+check('gaussian_job returns the .gjf and warns about the multiplicity', /#p B3LYP\/def2SVP opt freq/.test(r.text) && /cannot be a doublet/.test(r.text), r.text.split('\n')[0]);
+await call('gaussian_job', { multiplicity: 1 });
+
+r = await call('keyframes', { action: 'add', time: 0 });
+await call('transform_atoms', { rotate_axis: [0, 1, 0], rotate_degrees: 180 });
+r = await call('keyframes', { action: 'add', time: 1 });
+check('keyframes add', /#2 at 1 s/.test(r.text), r.text);
+r = await call('play_animation', { source: 'keyframes' });
+check('play_animation plays it', /Playing the keyframes animation/.test(r.text), r.text);
+const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), call('export', { kind: 'mp4', source: 'keyframes', width: 640 })]);
+check('export mp4 saves a video', dl.suggestedFilename() === 'propanol-keyframes.mp4', dl.suggestedFilename());
+r = await call('select_atoms', { atoms: [99] });
+check('bad atom numbers come back as a readable error', r.isError && /There is no atom 99/.test(r.text), r.text.slice(0, 60));
+check('no page errors', errors.length === 0, errors.join(' | '));
+
+await client.close();
+await browser.close();
+http.close();
+process.exit(failures ? 1 : 0);

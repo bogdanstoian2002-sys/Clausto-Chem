@@ -1,0 +1,52 @@
+/** Context for Claude: sent with the connector's instructions, and as the clausto://guide resource and prompt. */
+
+export const SERVER_INSTRUCTIONS = `Clausto is a 3D molecule builder, Gaussian input/output viewer and animator open on the user's computer. These tools act on what the user sees, live, and every edit can be undone by the user (Ctrl+Z).
+- Atom numbers are 1-based, as in Clausto's labels (C1, H14) and Gaussian files. They change when atoms are deleted or hydrogens removed: call get_scene again rather than guessing.
+- Start with get_scene. Use view_image to check your work visually, especially after building or before exporting.
+- Building: add_atom grows from a hydrogen (the H is replaced), add_fragment adds substituents, rings, solvents, ligands and ions; then hydrogens(action "add") and clean_geometry (force field). For a known molecule you can also write its xyz and use load_structure.
+- Animations: keyframes (pose with transform_atoms / set_geometry, keyframes add, repeat), or from an open Gaussian output: vibration (a normal mode) or optimisation (the steps or IRC path). Preview with play_animation, then export mp4/gif (video for slides) or glb (animated 3D model PowerPoint plays).
+- Exports save a file on the user's computer; tell the user the file name you got back. Videos at 1920 px take tens of seconds.
+- Read clausto://guide (or the clausto_guide prompt) for worked recipes.`;
+
+export const GUIDE = `# Working in Clausto
+
+Clausto is open on the user's computer and every tool call changes what they see. Talk the user through what you did, and keep edits undoable (they are: Ctrl+Z, or the undo tool).
+
+## Numbering and units
+- Atoms are numbered from 1 in the order they were added (C1, O2, H3...). Deleting atoms or removing hydrogens renumbers the later ones, so re-read get_scene after such edits.
+- Distances in Å, angles in degrees, energies from Gaussian in hartree (kcal/mol differences are shown too).
+
+## Build a molecule
+1. new_molecule (name it, e.g. "propanol").
+2. add_atom C (tetrahedral by default) gives CH4. To grow a chain, add_atom with attach_to set to one of the last carbon's H atoms: that H becomes the new atom. Use geometry "trigonal" for sp2 (C=C, C=O) and "linear" for sp atoms.
+3. set_bond to make double/triple/aromatic bonds; then hydrogens action "remove" and "add" on the affected atoms, or delete the extra H atoms.
+4. Substituents: add_fragment Methyl / Hydroxyl / Phenyl / Carboxyl ... with attach_to the H to replace.
+5. Rings and whole molecules (Benzene, Pyridine, Cyclohexane, solvents, ligands, ions): add_fragment without attach_to, then move them with transform_atoms and bond with set_bond.
+6. Close a ring: set_bond between the two end atoms after deleting one H on each, or build it from a ring fragment.
+7. clean_geometry relaxes everything with a force field. Freeze atoms (clean_geometry freeze: [...]) to keep a metal centre or a reacting geometry in place.
+8. view_image to check. If something is off, undo.
+
+For a molecule you know well (drugs, natural products), writing a good xyz and calling load_structure is often fastest; run clean_geometry afterwards.
+
+## Gaussian
+- gaussian_job sets route, title, charge, multiplicity and Link 0 and returns the .gjf text. Check the multiplicity warning it may return (parity of the electron count).
+- export kind "gjf" saves the input for the user to run.
+- After a run, the user opens the .log in Clausto (or you pass its text to load_structure format "log"). get_results gives energies, frequencies (negative = imaginary) and step energies; show_step jumps to a geometry step.
+
+## Animations
+Three sources:
+- keyframes: your own poses. Group pieces that should move rigidly (group_atoms), pose with transform_atoms (translate / rotate) and set_geometry, call keyframes add (time in seconds), pose again, add again. Between keyframes each group or separate molecule turns as one piece, so rotations don't squash. A simple approach-and-react animation: two molecules apart (keyframe at 0 s), moved together (1.5 s), bonded product (3 s).
+- vibration: a normal mode of an open Gaussian freq output (mode 1 is the lowest frequency; imaginary modes come first). amplitude 1 is standard; 1.5-2 reads better in slides.
+- optimisation: the geometry steps of an opt (or the points of an IRC, which play as a reaction path). skip_steps leaves noisy steps out; seconds_per_step sets the pace.
+
+play_animation previews it in the view. Then export:
+- mp4 (1920 px, 30 fps by default): best for PowerPoint / Keynote / Google Slides (Insert > Video, then Loop).
+- gif: plays anywhere, smaller and lower quality.
+- glb: a 3D model that PowerPoint can rotate and play (Insert > 3D Models > This Device; the motion is a Scene effect on the Animations tab).
+
+## Making it look good
+set_display controls the view, pictures, videos and .glb: style (ballstick, spacefill, tube, wireframe), background, lighting (studio, soft, dramatic, flat), material (standard, glossy, matte, metallic, toon), quality (draft to ultra), opacity, atom_scale, bond_scale, labels (element / number), per-element colours and hidden elements (e.g. show only the Pt core: hidden_elements every other element). For slides: white background, soft lighting, glossy or standard, quality high. For a transparent picture: export png_transparent.
+
+## Pictures
+export png (2560 px) or png_transparent saves a picture of the current view; view_image only shows it to you.
+`;

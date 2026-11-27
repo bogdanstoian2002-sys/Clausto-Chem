@@ -71,6 +71,8 @@ export interface EditorState {
   canRedo: boolean;
   /** Bumped to ask the viewport to frame the molecule. */
   frameRequest: number;
+  /** Direction to look from on the next framing (camera sits at target + dir), then cleared. */
+  viewDir: Vec3 | null;
   fileName: string;
   message: string;
   /** Box-select rectangle in canvas pixels while dragging. */
@@ -150,6 +152,8 @@ export interface EditorState {
   setBoxSelecting: (b: boolean) => void;
   setTransform: (t: TransformStatus | null) => void;
   requestFrame: () => void;
+  /** Frame the molecule looking from `dir` (e.g. [0, 0, 1] = front). */
+  requestView: (dir: Vec3) => void;
   say: (message: string) => void;
 }
 
@@ -248,6 +252,7 @@ export const useEditor = create<EditorState>((set, get) => {
     canUndo: false,
     canRedo: false,
     frameRequest: 0,
+    viewDir: null,
     fileName: 'untitled.gjf',
     message: '',
     box: null,
@@ -479,6 +484,7 @@ export const useEditor = create<EditorState>((set, get) => {
     setBoxSelecting: (boxSelecting) => set({ boxSelecting }),
     setTransform: (transform) => set({ transform }),
     requestFrame: () => set({ frameRequest: get().frameRequest + 1 }),
+    requestView: (dir) => set({ viewDir: dir, frameRequest: get().frameRequest + 1 }),
     say: (message) => set({ message }),
   };
 });
