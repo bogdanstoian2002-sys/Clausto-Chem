@@ -44,7 +44,9 @@ const call = async (name, args = {}) => {
   return { text: r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n'), image: r.content.find((c) => c.type === 'image'), isError: !!r.isError };
 };
 
-let r = await call('get_scene');
+let r = await call('get_guide');
+check('get_guide works before Clausto connects', !r.isError && /## Animations/.test(r.text));
+r = await call('get_scene');
 check('tells Claude how to connect when Clausto is not connected', r.isError && /Let Claude use Clausto/.test(r.text), r.text.slice(0, 80));
 
 const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] });

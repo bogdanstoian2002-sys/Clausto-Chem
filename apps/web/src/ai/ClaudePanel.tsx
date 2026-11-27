@@ -110,7 +110,7 @@ export function ClaudeButton() {
                 <Step n={2} />
                 <span className="flex-1">
                   Turn on <b className="font-medium">Let Claude use Clausto</b> above and keep this {desktop ? 'window' : 'tab'} open.
-                  {!desktop && ' On the website this works in Chrome and Edge (Safari blocks it); the desktop app works everywhere.'}
+                  {!desktop && ' On the website this works in Chrome and Edge (Safari blocks it); if the browser asks to connect to devices on your network, allow it. The desktop app works everywhere.'}
                 </span>
               </li>
               <li className="flex gap-2.5">

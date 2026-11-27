@@ -152,6 +152,7 @@ export function createServer(bridge: Bridge) {
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const def = TOOLS.find((t) => t.name === req.params.name);
     if (!def) return { content: [{ type: 'text', text: `Unknown tool ${req.params.name}` }], isError: true };
+    if (def.name === 'get_guide') return { content: [{ type: 'text', text: GUIDE }] };
     const r = await bridge.call(def.name, (req.params.arguments ?? {}) as Record<string, unknown>, def.slow ? 15 * 60_000 : 60_000);
     return { content: r.content, isError: r.isError };
   });

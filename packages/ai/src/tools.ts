@@ -11,6 +11,8 @@ export interface ToolDef {
   readOnly?: boolean;
   /** May take minutes (videos, force field). */
   slow?: boolean;
+  /** Answered by the connector itself, so it works before Clausto is connected. */
+  local?: boolean;
 }
 
 const atoms = (description: string) => ({ type: 'array', items: { type: 'integer', minimum: 1 }, description });
@@ -30,6 +32,14 @@ const animationProps = {
 };
 
 export const TOOLS: ToolDef[] = [
+  {
+    name: 'get_guide',
+    title: 'Read the Clausto guide',
+    description: 'Worked recipes for Clausto: building molecules, Gaussian jobs, the three kinds of animation, exports for PowerPoint and making pictures look good. Read it once before a bigger build, an animation or an export.',
+    inputSchema: { type: 'object', properties: {} },
+    readOnly: true,
+    local: true,
+  },
   {
     name: 'get_scene',
     title: 'Read the scene',

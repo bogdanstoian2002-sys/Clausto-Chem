@@ -6,7 +6,7 @@ export const SERVER_INSTRUCTIONS = `Clausto is a 3D molecule builder, Gaussian i
 - Building: add_atom grows from a hydrogen (the H is replaced), add_fragment adds substituents, rings, solvents, ligands and ions; then hydrogens(action "add") and clean_geometry (force field). For a known molecule you can also write its xyz and use load_structure.
 - Animations: keyframes (pose with transform_atoms / set_geometry, keyframes add, repeat), or from an open Gaussian output: vibration (a normal mode) or optimisation (the steps or IRC path). Preview with play_animation, then export mp4/gif (video for slides) or glb (animated 3D model PowerPoint plays).
 - Exports save a file on the user's computer; tell the user the file name you got back. Videos at 1920 px take tens of seconds.
-- Read clausto://guide (or the clausto_guide prompt) for worked recipes.`;
+- Call get_guide for worked recipes before a bigger build, an animation or an export.`;
 
 export const GUIDE = `# Working in Clausto
 
