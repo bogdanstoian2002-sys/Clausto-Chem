@@ -122,7 +122,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
             File <ChevronDownIcon className="size-3.5! opacity-60" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent className="w-72">
+        <DropdownMenuContent className="w-80">
           <DropdownMenuItem onSelect={onOpen}>
             <FileUpIcon /> Open file… <DropdownMenuShortcut>Ctrl O</DropdownMenuShortcut>
           </DropdownMenuItem>

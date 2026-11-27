@@ -16,15 +16,15 @@ function EnergyChart({ log, frame, onPick }: { log: GaussianLog; frame: number; 
   const maxD = Math.max(...rel.map((r) => r.d), 0.001);
   const minD = Math.min(...rel.map((r) => r.d), 0);
   const n = log.frames.length - 1 || 1;
-  const x = (i: number) => L + ((W - L - 6) * i) / n;
+  const x = (i: number) => L + 5 + ((W - L - 11) * i) / n;
   const y = (d: number) => T + ((H - T - B) * (maxD - d)) / (maxD - minD || 1);
   const path = rel.map((r, k) => `${k ? 'L' : 'M'}${x(r.i).toFixed(1)},${y(r.d).toFixed(1)}`).join(' ');
   const cur = rel.find((r) => r.i === frame);
   return (
     <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Energy relative to the last ${log.irc ? 'point' : 'step'}, kcal/mol, for each ${log.irc ? 'IRC point' : 'step'}`}>
       <line x1={L} x2={W - 6} y1={y(0)} y2={y(0)} className="grid" />
-      <text x={L - 4} y={y(maxD) + 4} className="tick" textAnchor="end">{maxD.toFixed(maxD < 10 ? 1 : 0)}</text>
-      <text x={L - 4} y={y(0) + 4} className="tick" textAnchor="end">0</text>
+      <text x={L - 3} y={y(maxD) + 4} className="tick" textAnchor="end">{maxD.toFixed(maxD < 10 ? 1 : 0)}</text>
+      <text x={L - 3} y={y(0) + 4} className="tick" textAnchor="end">0</text>
       <text x={L} y={H - 4} className="tick">{log.irc ? 'point 1' : 'step 1'}</text>
       <text x={W - 6} y={H - 4} className="tick" textAnchor="end">{log.frames.length}</text>
       <path d={path} className="line" />
