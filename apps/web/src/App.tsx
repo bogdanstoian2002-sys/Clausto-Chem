@@ -35,6 +35,7 @@ import { initClaude } from './ai/bridge';
 import { watchUnsaved } from './unsaved';
 import { TabBar, requestCloseTab } from './TabBar';
 import { copyAtoms, pasteAtoms, watchCopyPaste } from './copyPaste';
+import { loadSession, watchSession } from './session';
 import { CalcGuide, openCalcGuide } from './calc/CalcGuide';
 import { copy } from './clipboard';
 import { isDesktop, showInFolder } from './desktop';
@@ -993,6 +994,20 @@ function FullApp() {
   useEffect(() => initClaude(), []);
   useEffect(() => watchUnsaved(), []);
   useEffect(() => watchCopyPaste(), []);
+  // reopen the tabs from last time, then keep saving them
+  useEffect(() => {
+    let stop = () => {};
+    let cancelled = false;
+    void loadSession().then((session) => {
+      if (cancelled) return;
+      if (session) useEditor.getState().restoreSession(session);
+      stop = watchSession();
+    });
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  }, []);
   useEffect(() => {
     const open = () => fileInput.current?.click();
     window.addEventListener('clausto:open', open);

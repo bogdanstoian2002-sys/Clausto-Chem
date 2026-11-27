@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseXyz } from '@clausto/io';
-import { openTabs, useEditor } from './store';
+import { openTabs, sessionSnapshot, useEditor } from './store';
 
 describe('Gaussian job edits', () => {
   it('add an undo step only when something changed', () => {
@@ -96,5 +96,31 @@ describe('tabs', () => {
     const two = s().tabs.find((t) => t.fileName === 'two.gjf')!;
     s().moveTab(two.id, 0);
     expect(names()[0]).toBe('two.gjf');
+  });
+
+  it('save the open tabs as a session and reopen them, unsaved edits and all', () => {
+    for (const t of [...s().tabs]) s().closeTab(t.id);
+    s().load(water(), 'kept.gjf');
+    s().setJob({ title: 'edited' });
+    s().load(water(), 'clean.gjf');
+    s().newTab(); // empty: not worth keeping
+    const snap = sessionSnapshot();
+    expect(snap.tabs.map((t) => t.fileName)).toEqual(['kept.gjf', 'clean.gjf']);
+    expect(snap.tabs[1].saved).toBeNull();
+    for (const t of [...s().tabs]) s().closeTab(t.id);
+    const ids = s().restoreSession(structuredClone(snap));
+    expect(ids.length).toBe(2);
+    expect(names()).toEqual(['kept.gjf', 'clean.gjf']);
+    expect(openTabs(s()).map((t) => t.unsaved)).toEqual([true, false]);
+    expect(s().fileName).toBe('kept.gjf'); // the empty tab was shown, so a reopened one takes its place
+  });
+
+  it('keep a tab with work in it shown when reopening a session', () => {
+    const snap = sessionSnapshot();
+    s().load(water(), 'just-opened.gjf', { replace: false });
+    s().setJob({ title: 'work' });
+    s().restoreSession(structuredClone(snap));
+    expect(s().fileName).toBe('just-opened.gjf');
+    expect(names().slice(0, 2)).toEqual(['kept.gjf', 'clean.gjf']);
   });
 });

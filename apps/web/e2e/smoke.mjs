@@ -794,6 +794,25 @@ const pwa = await page.evaluate(async () => {
   return { name: m.name, icons: m.icons.length, handlers: m.file_handlers?.length, sw: !!reg?.active };
 });
 check('installable: manifest with icons and an active service worker', pwa.name === 'Clausto' && pwa.icons >= 3 && pwa.handlers === 1 && pwa.sw, JSON.stringify(pwa));
+{
+  // the open tabs come back after a reload (unsaved edits too); the untouched startup sample is not kept
+  const again = await browser.newPage({ viewport: { width: 1100, height: 700 } });
+  await again.goto(`http://localhost:${port}/`);
+  await again.waitForFunction(() => window.clausto?.getState().mol.atoms.length > 0);
+  await again.evaluate(() => {
+    const s = window.clausto.getState();
+    s.load({ ...s.mol, atoms: [{ element: 'N', position: [0, 0, 0] }, { element: 'H', position: [1, 0, 0] }], bonds: [{ a: 0, b: 1, order: 1 }], groups: [] }, 'first.gjf');
+    s.setJob({ title: 'not saved yet' });
+    s.load({ ...s.mol, atoms: [{ element: 'O', position: [0, 0, 0] }], bonds: [], groups: [] }, 'second.gjf');
+  });
+  // wait until the tabs are stored, then reload
+  await again.waitForFunction(() => document.documentElement.dataset.keptTabs === '2', null, { timeout: 20000 }).catch(() => {});
+  await again.reload();
+  await again.waitForFunction(() => window.clausto?.getState().tabs.length === 2 && window.clausto.getState().fileName === 'second.gjf', null, { timeout: 10000 }).catch(() => {});
+  const back = await again.evaluate(() => { const s = window.clausto.getState(); return s.tabs.map((t) => (t.id === s.activeTab ? `${s.fileName}*` : `${t.fileName}${t.unsaved ? ' (unsaved)' : ''}`)); });
+  check('a reload reopens the tabs, keeping unsaved edits', back.join() === 'first.gjf (unsaved),second.gjf*', back.join());
+  await again.close();
+}
 // Embed mode for iframes
 const embedPage = await browser.newPage();
 await embedPage.goto(`http://localhost:${port}/?embed&sample=caffeine&style=tube&spin&bg=ffffff`);

@@ -97,6 +97,11 @@ export interface EditorState {
   closeTab: (id: number) => void;
   /** Move a tab to position `to` in the tab bar. */
   moveTab: (id: number, to: number) => void;
+  /**
+   * Reopen the tabs of a saved session, before the open ones. An empty tab or the untouched startup sample is
+   * replaced; a tab with work in it stays shown. Returns the ids of the reopened tabs.
+   */
+  restoreSession: (session: Session) => number[];
   message: string;
   /** Box-select rectangle in canvas pixels while dragging. */
   box: { x0: number; y0: number; x1: number; y1: number } | null;
@@ -235,6 +240,26 @@ interface Doc {
   fileName: string;
   selection: number[];
   camera: CameraState | null;
+}
+
+/** One tab as saved between visits: what is on screen and what was last saved, without the undo history. */
+export interface SessionTab {
+  fileName: string;
+  mol: Molecule;
+  /** The molecule as last opened or saved; null when it is `mol` (nothing unsaved). */
+  saved: Molecule | null;
+  log: GaussianLog | null;
+  frame: number;
+  keyframes: Keyframe[];
+  selection: number[];
+  camera: CameraState | null;
+}
+
+export interface Session {
+  version: 1;
+  /** Index of the shown tab. */
+  active: number;
+  tabs: SessionTab[];
 }
 
 /** The tabs in the order shown, with the live name and unsaved flag of the shown one. */
@@ -430,6 +455,30 @@ export const useEditor = create<EditorState>((set, get) => {
       if (d) return show(d, { tabs: rest, message: `Closed ${name}` });
       const fresh = blank(emptyMolecule(), 'untitled.gjf');
       show(fresh, { tabs: [infoOf(fresh)], message: `Closed ${name}` });
+    },
+    restoreSession: (session) => {
+      const restored = (session?.tabs ?? [])
+        .filter((t) => t?.mol?.atoms?.length || t?.log)
+        .map((t) => {
+          const d = blank(t.mol, t.fileName || 'untitled.gjf');
+          d.saved = t.saved ?? t.mol;
+          d.log = t.log ?? null;
+          d.frame = t.frame ?? 0;
+          d.keyframes = t.keyframes ?? [];
+          d.selection = t.selection ?? [];
+          d.camera = t.camera ?? null;
+          return d;
+        });
+      if (!restored.length) return [];
+      for (const d of restored) docs.set(d.id, d);
+      const infos = restored.map(infoOf);
+      const n = restored.length;
+      const message = `Reopened ${n} tab${n === 1 ? '' : 's'} from last time`;
+      if (reusable()) {
+        const others = get().tabs.filter((t) => t.id !== activeId);
+        show(restored[Math.min(Math.max(0, session.active | 0), n - 1)], { tabs: [...infos, ...others], message });
+      } else set({ tabs: [...infos, ...get().tabs], message });
+      return restored.map((d) => d.id);
     },
     moveTab: (id, to) => {
       const tabs = [...get().tabs];
@@ -737,3 +786,32 @@ export const useEditor = create<EditorState>((set, get) => {
     say: (message) => set({ message }),
   };
 });
+
+/** Every open tab worth keeping (not empty, not the untouched startup sample), for saving the session. */
+export function sessionSnapshot(): Session {
+  const s = useEditor.getState();
+  const tabs: SessionTab[] = [];
+  let active = 0;
+  for (const t of s.tabs) {
+    const shown = t.id === s.activeTab;
+    const d = shown ? null : docs.get(t.id);
+    if (!shown && !d) continue;
+    const h = shown ? history : d!.history;
+    const log = shown ? s.log : d!.log;
+    const keep = !!log || (h.present.atoms.length > 0 && !((shown ? scratch : d!.scratch) && !h.canUndo));
+    if (!keep) continue;
+    const sv = shown ? saved : d!.saved;
+    if (shown) active = tabs.length;
+    tabs.push({
+      fileName: shown ? s.fileName : d!.fileName,
+      mol: h.present,
+      saved: sv === h.present ? null : sv,
+      log,
+      frame: shown ? s.frame : d!.frame,
+      keyframes: shown ? s.keyframes : d!.keyframes,
+      selection: shown ? s.selection : d!.selection,
+      camera: shown ? (cameraBridge.get?.() ?? null) : d!.camera,
+    });
+  }
+  return { version: 1, active, tabs };
+}
