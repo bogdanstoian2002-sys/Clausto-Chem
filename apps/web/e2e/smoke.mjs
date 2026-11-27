@@ -752,6 +752,35 @@ check('closing tabs from code leaves the shown one', (await molTabs().count()) =
   check('+ opens an empty molecule in a new tab', fresh.n === 0 && fresh.tabs === 2 && /^untitled/.test(fresh.name), JSON.stringify(fresh));
   await page.evaluate(() => { const s = window.clausto.getState(); s.closeTab(s.activeTab); });
 }
+{
+  // copy and paste atoms between tabs, Shift+D duplicate, and pasting coordinates copied from another program
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(() => { const s = window.clausto.getState(); s.load({ ...s.mol, atoms: [{ element: 'O', position: [0, 0, 0] }, { element: 'H', position: [0.96, 0, 0] }, { element: 'H', position: [-0.24, 0.93, 0] }], bonds: [{ a: 0, b: 1, order: 1 }, { a: 0, b: 2, order: 1 }], groups: [] }, 'copy-from.gjf'); s.setSelection([0, 1]); document.activeElement?.blur?.(); });
+  await page.keyboard.press('Control+c');
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  check('Ctrl+C copies the selected atoms (as .xyz text for other programs too)', /^2\n/.test(copied) && /^O /m.test(copied), copied.split('\n').slice(0, 3).join(' | '));
+  await page.getByRole('button', { name: 'New tab' }).click();
+  await page.keyboard.press('Control+v');
+  let pasted = await page.evaluate(() => { const s = window.clausto.getState(); return { n: s.mol.atoms.length, bonds: s.mol.bonds.length, sel: s.selection.length, tab: s.fileName }; });
+  check('Ctrl+V pastes them into another tab, bond included', pasted.n === 2 && pasted.bonds === 1 && pasted.sel === 2 && /^untitled/.test(pasted.tab), JSON.stringify(pasted));
+  await page.keyboard.press('Control+v');
+  const apart = await page.evaluate(() => { const a = window.clausto.getState().mol.atoms; return Math.min(...[2, 3].flatMap((i) => [0, 1].map((j) => Math.hypot(...a[i].position.map((v, k) => v - a[j].position[k]))))); });
+  check('pasting again puts the copy beside, not on top', apart > 1.5, apart.toFixed(2));
+  const box = await page.locator('.stage canvas').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.evaluate(() => window.clausto.getState().setSelection([0]));
+  await page.keyboard.press('Shift+D');
+  const during = await page.evaluate(() => ({ n: window.clausto.getState().mol.atoms.length, moving: !!window.clausto.getState().transform }));
+  await page.keyboard.press('Escape');
+  const after = await page.evaluate(() => window.clausto.getState().mol.atoms.length);
+  check('Shift+D duplicates and moves the copy; Esc takes it back', during.n === 5 && during.moving && after === 4, JSON.stringify({ during, after }));
+  await page.evaluate(() => navigator.clipboard.writeText('C   0.000   0.000   5.000\nO   0.000   0.000   6.200\n'));
+  await page.keyboard.press('Control+v');
+  pasted = await page.evaluate(() => { const s = window.clausto.getState(); return { n: s.mol.atoms.length, last: s.mol.atoms.at(-1).element, bonded: s.mol.bonds.some((b) => b.a === 4 && b.b === 5) }; });
+  check('pastes coordinate lines copied from another program', pasted.n === 6 && pasted.last === 'O' && pasted.bonded, JSON.stringify(pasted));
+  await page.evaluate(() => { const s = window.clausto.getState(); for (const t of s.tabs) if (t.id !== s.activeTab) s.closeTab(t.id); });
+  await page.evaluate(() => { const s = window.clausto.getState(); s.load({ ...s.mol, atoms: [{ element: 'O', position: [0, 0, 0] }, { element: 'H', position: [0.96, 0, 0] }, { element: 'H', position: [-0.24, 0.93, 0] }], bonds: [{ a: 0, b: 1, order: 1 }, { a: 0, b: 2, order: 1 }], groups: [] }, 'again.mol', { replace: true }); });
+}
 for (const [key, style] of [['3', 'tube'], ['4', 'wireframe'], ['1', 'ballstick']]) {
   await page.keyboard.press(key);
 }

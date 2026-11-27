@@ -57,6 +57,8 @@ interface ActiveTransform {
   /** accumulated rotation angle (radians) for smooth unwrapping */
   angle: number;
   lastAngle: number;
+  /** Shift+D started this move: cancelling it also takes the duplicate back. */
+  undoOnCancel?: boolean;
 }
 
 const AXIS_COLORS: Record<Axis, string> = { x: '#ff3352', y: '#8bdc00', z: '#2890ff' };
@@ -317,7 +319,7 @@ export function Controller() {
     st.setTransform({ mode: t.mode, text: statusText(t, value), hint: hintText(t) });
   };
 
-  const start = (mode: Mode) => {
+  const start = (mode: Mode, undoOnCancel = false) => {
     const st = useEditor.getState();
     if (!st.selection.length) {
       st.say('Select atoms first (click, Shift+click, A for all, or B for box select)');
@@ -355,6 +357,7 @@ export function Controller() {
       numeric: '',
       angle: 0,
       lastAngle: a0,
+      undoOnCancel,
     };
     setGuide(null);
     update();
@@ -406,7 +409,13 @@ export function Controller() {
     setGuide(null);
     st.setTransform(null);
     if (confirm && st.mol !== t.startMol) st.commit(st.mol, `${MODE_LABEL[t.mode]} applied`);
-    else st.revert();
+    else {
+      st.revert();
+      if (t.undoOnCancel) {
+        st.undo();
+        st.say('Duplicate cancelled');
+      }
+    }
   };
 
   const setAxis = (axis: Axis, plane: boolean) => {
@@ -465,7 +474,7 @@ export function Controller() {
           active.current = null;
           st.preview(t.startMol);
           setGuide(null);
-          start(mode);
+          start(mode, t.undoOnCancel);
         }
         return;
       }
@@ -507,6 +516,10 @@ export function Controller() {
       switch (k) {
         case 'g':
           return start('grab');
+        case 'd':
+          // Shift+D (Blender): duplicate the selection and move the copy (it is bonded to nothing, so only it moves)
+          if (e.shiftKey && st.duplicateSelected()) start('grab', true);
+          return;
         case 'r':
           return start('rotate');
         case 's':

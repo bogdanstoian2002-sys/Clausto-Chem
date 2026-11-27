@@ -36,6 +36,9 @@ import {
   setInternalCoordinate,
   endAtoms,
   moveAtomsToGroup,
+  appendMolecule,
+  extractAtoms,
+  pasteOffset,
 } from '@clausto/core';
 import { useMoveOptions } from './moveOptions';
 
@@ -136,6 +139,13 @@ export interface EditorState {
   revealAll: () => void;
   /** Put atoms into a group (outliner drag and drop), or out of every group with -1. */
   moveToGroup: (indices: number[], groupIndex: number) => void;
+  /**
+   * Add atoms (copied here or in another tab, or read from pasted text) to the shown molecule and select them:
+   * where they were, unless that would put them on top of atoms already there.
+   */
+  pasteAtoms: (piece: Molecule, opts?: { inPlace?: boolean; message?: string }) => number[];
+  /** Shift+D: copy the selection on top of itself and select the copy (the viewport then moves it). */
+  duplicateSelected: () => boolean;
   /** Set the distance (2 atoms), angle (3) or dihedral (4) of the selection, in pick order; each end moves as the move options say. */
   setInternal: (value: number) => void;
   /** Insert a library fragment: replaces a selected terminal atom when it is a substituent, otherwise places it beside the molecule. */
@@ -683,6 +693,24 @@ export const useEditor = create<EditorState>((set, get) => {
       } finally {
         set({ busy: false });
       }
+    },
+    pasteAtoms: (piece, opts) => {
+      if (!piece.atoms.length) return [];
+      const mol = history.present;
+      const r = appendMolecule(mol, piece, opts?.inPlace ? [0, 0, 0] : pasteOffset(mol, piece));
+      const n = r.indices.length;
+      sync(history.push(r.mol), { selection: r.indices, message: opts?.message ?? `Pasted ${n} atom${n === 1 ? '' : 's'} (selected: G moves them)` });
+      return r.indices;
+    },
+    duplicateSelected: () => {
+      const { selection } = get();
+      if (!selection.length) {
+        get().say('Select atoms to duplicate first');
+        return false;
+      }
+      const n = selection.length;
+      get().pasteAtoms(extractAtoms(history.present, selection), { inPlace: true, message: `Duplicated ${n} atom${n === 1 ? '' : 's'}: move the copy (Esc takes it back)` });
+      return true;
     },
     groupSelected: (name) => {
       const { mol, selection } = get();

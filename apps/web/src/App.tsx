@@ -11,6 +11,7 @@ import {
   dihedralDeg,
   distance,
   endAtoms,
+  extractAtoms,
   findBond,
   bondOrderName,
   formula,
@@ -33,6 +34,7 @@ import { ClaudeActivityPill, ClaudeButton } from './ai/ClaudePanel';
 import { initClaude } from './ai/bridge';
 import { watchUnsaved } from './unsaved';
 import { TabBar, requestCloseTab } from './TabBar';
+import { copyAtoms, pasteAtoms, watchCopyPaste } from './copyPaste';
 import { CalcGuide, openCalcGuide } from './calc/CalcGuide';
 import { copy } from './clipboard';
 import { isDesktop, showInFolder } from './desktop';
@@ -44,6 +46,9 @@ import { Toaster, toast } from 'sonner';
 import NumberFlow from '@number-flow/react';
 import {
   ActivityIcon,
+  ClipboardPasteIcon,
+  CopyIcon,
+  CopyPlusIcon,
   BookOpenIcon,
   FilePlusIcon,
   XIcon,
@@ -421,6 +426,20 @@ function StageMenu() {
         <span aria-hidden className="pointer-events-none absolute size-0" style={{ left: at?.x ?? 0, top: at?.y ?? 0 }} />
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-60" aria-label="View menu">
+        {s.mol.atoms.length > 0 && (
+          <>
+            <DropdownMenuItem onSelect={() => void copyAtoms()}>
+              <CopyIcon /> {s.selection.length ? `Copy ${s.selection.length} selected` : 'Copy all atoms'} <DropdownMenuShortcut>Ctrl C</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!s.selection.length} onSelect={() => s.pasteAtoms(extractAtoms(s.mol, s.selection), { message: 'Duplicated beside the molecule (selected: G moves it)' })}>
+              <CopyPlusIcon /> Duplicate selection <DropdownMenuShortcut>Shift D</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          </>
+        )}
+        <DropdownMenuItem onSelect={() => void pasteAtoms()}>
+          <ClipboardPasteIcon /> Paste atoms <DropdownMenuShortcut>Ctrl V</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuLabel>Show</DropdownMenuLabel>
         <ViewToggles />
         <DropdownMenuSeparator />
@@ -822,6 +841,7 @@ const HOW_TO: [string, string][] = [
   ['Work on one part', 'Group atoms with Ctrl+G, then hide groups or atoms with the eye in the Outliner (or H, Alt+H shows all).'],
   ['Label atoms like GaussView', 'Right-click the view: Symbols (C), Numbers (11), or both (C11).'],
   ['Set up a Gaussian calculation', 'Build tab > Gaussian job > Calculation guide: pick optimization, frequencies, a scan, UV-Vis… and a method, read what each does and a rough time, then put the line in the .gjf.'],
+  ['Bring a molecule into another', 'Select atoms, Ctrl+C, switch tab, Ctrl+V. Pasting .xyz or Gaussian input text copied from another program works too.'],
   ['Work on several molecules', 'Each file you open gets its own tab above the 3D view, with its own undo. + starts a new molecule; middle-click or × closes a tab; drag tabs to reorder.'],
 ];
 
@@ -847,6 +867,8 @@ const SHORTCUTS: [string, string][] = [
   ['H / Shift+H / Alt+H', 'Hide the selection / hide everything else / show all again'],
   ['Tab (mouse over the view)', 'Object mode (pick whole groups) / Edit mode (pick single atoms)'],
   ['Ctrl+G', 'Group the selection'],
+  ['Ctrl+C / Ctrl+X / Ctrl+V', 'Copy / cut / paste atoms: also into another tab, and as .xyz text to and from other programs'],
+  ['Shift+D', 'Duplicate the selection and move the copy (Esc takes it back)'],
   ['F', 'With 2 atoms selected: create a bond, then cycle single, double, triple, aromatic, dative, none'],
   ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'],
   ['Ctrl+P / Ctrl+Shift+P', 'Save a picture (.png) / with a transparent background'],
@@ -970,6 +992,7 @@ function FullApp() {
   const fileInput = useRef<HTMLInputElement>(null);
   useEffect(() => initClaude(), []);
   useEffect(() => watchUnsaved(), []);
+  useEffect(() => watchCopyPaste(), []);
   useEffect(() => {
     const open = () => fileInput.current?.click();
     window.addEventListener('clausto:open', open);

@@ -6,6 +6,7 @@ import { parseMolfile, writeMolfile, writeSdf } from './molfile';
 export * from './xyz';
 export * from './gaussian-input';
 export * from './molfile';
+export * from './paste';
 
 export const SUPPORTED_EXTENSIONS = ['.xyz', '.gjf', '.com', '.mol', '.sdf'] as const;
 
