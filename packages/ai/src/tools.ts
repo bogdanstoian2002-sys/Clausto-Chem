@@ -123,8 +123,8 @@ export const TOOLS: ToolDef[] = [
     description: 'Create, change or remove the bond between two atoms. Hydrogens are not adjusted: call hydrogens afterwards if valences changed.',
     inputSchema: {
       type: 'object',
-      properties: { a: { type: 'integer', minimum: 1 }, b: { type: 'integer', minimum: 1 }, order: { type: 'string', enum: BOND_ORDERS } },
-      required: ['a', 'b', 'order'],
+      properties: { atoms: { ...atoms('The two atoms, e.g. [1, 2]'), minItems: 2, maxItems: 2 }, order: { type: 'string', enum: BOND_ORDERS } },
+      required: ['atoms', 'order'],
     },
   },
   {

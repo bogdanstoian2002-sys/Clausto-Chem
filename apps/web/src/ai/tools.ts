@@ -48,6 +48,7 @@ const baseName = (f: string) => f.replace(/\.[^.]+$/, '') || 'molecule';
 
 /** 1-based atom number from Claude -> index, with a readable error. */
 function idx(mol: Molecule, n: unknown): number {
+  if (n === undefined || n === null) throw new Error('An atom number is missing (atoms are numbered from 1, as in get_scene).');
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > mol.atoms.length)
     throw new Error(`There is no atom ${String(n)}: the molecule has ${mol.atoms.length} atoms (numbered from 1). Call get_scene for the current numbering.`);
   return n - 1;
@@ -250,7 +251,10 @@ export const HANDLERS: Record<string, Handler> = {
 
   set_bond: (a) => {
     const mol = st().mol;
-    const [i, j] = [idx(mol, a.a), idx(mol, a.b)];
+    // the two atoms as atoms: [a, b] (like the other tools) or as a and b
+    const pair = Array.isArray(a.atoms) ? a.atoms : [a.a, a.b];
+    if (pair.length !== 2) throw new Error('Give exactly two atoms, e.g. atoms: [1, 2]');
+    const [i, j] = [idx(mol, pair[0]), idx(mol, pair[1])];
     if (i === j) throw new Error('Pick two different atoms');
     const o = str(a.order);
     if (!(o in ORDER)) throw new Error(`order must be one of ${Object.keys(ORDER).join(', ')}`);
@@ -316,7 +320,7 @@ export const HANDLERS: Record<string, Handler> = {
     else throw new Error('action must be add or remove');
     const after = st().mol.atoms.length;
     if (str(a.action) === 'add') st().setSelection(keep);
-    return `${st().message}. The molecule has ${after} atoms (was ${before}).`;
+    return `${st().message.replace(/\.$/, '')}. The molecule has ${after} atoms (was ${before}).`;
   },
 
   clean_geometry: async (a) => {
