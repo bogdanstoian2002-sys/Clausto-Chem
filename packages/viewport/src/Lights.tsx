@@ -25,7 +25,7 @@ export function Lights() {
 
   const env = useMemo(() => {
     const pm = new THREE.PMREMGenerator(gl);
-    const tex = pm.fromScene(new RoomEnvironment(), 0.12).texture;
+    const tex = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     pm.dispose();
     return tex;
   }, [gl]);
