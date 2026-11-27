@@ -60,7 +60,9 @@ The service worker only registers in production builds on a top-level page, neve
 
 `apps/desktop/src-tauri` wraps the same web build in a native window (Windows, macOS, Linux). The Rust side is
 small: it hands the page any file the app was opened with (double-clicking a `.gjf`, `.log`, `.xyz`, `.mol` or `.sdf`
-once Clausto is the handler) and saves exports straight into the Downloads folder without overwriting anything. The
+once Clausto is the handler) and saves exports straight into the Downloads folder without overwriting anything (the
+save toast has *Show in folder*). It also asks before closing a window with unsaved edits (the page reports them
+with `set_document`, which also sets the window title) and reopens the window where it was left. The
 page talks to it through `window.__TAURI__` (see `apps/web/src/desktop.ts`); in a browser that code does nothing.
 
 **Python scripts:** in the desktop app, *Open folder* uses the system dialog, so the folder panel knows the real
