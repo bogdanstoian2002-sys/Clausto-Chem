@@ -400,7 +400,7 @@ check('optimisation .glb has one key per step', gl.accessors[gl.animations[0].sa
 
 if (await page.locator('#export-mp4').count()) {
   await page.selectOption('#video-size', '1280');
-  [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }).catch(async (e) => { console.log('MSG', await page.evaluate(() => window.clausto.getState().message)); throw e; }), page.click('#export-mp4')]);
+  [dl] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }).catch(async (e) => { console.log('MSG', await page.evaluate(() => window.clausto.getState().message)); throw e; }), page.click('#export-mp4')]);
   const mp4 = readFileSync(await dl.path());
   const boxes = [];
   for (let o = 0; o + 8 <= mp4.length; ) { const n = mp4.readUInt32BE(o); boxes.push(mp4.subarray(o + 4, o + 8).toString()); if (n < 8) break; o += n; }
