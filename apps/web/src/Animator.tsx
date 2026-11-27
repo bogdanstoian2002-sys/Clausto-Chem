@@ -65,6 +65,7 @@ export function Animator() {
   const { addKeyframe, removeKeyframe, setKeyframeTime, clearKeyframes, goToKeyframe, play, say } = useEditor.getState();
   const hasModes = !!log?.modes.length;
   const hasSteps = (log?.frames.length ?? 0) > 1;
+  const lastEnergy = log?.frames.map((x) => x.energy).filter((e) => e !== undefined).at(-1);
   const [source, setSource] = useState<AnimSource>(defaultSource);
   const [secondsPerStep, setSecondsPerStep] = useState(0.25);
   const [skipSteps, setSkipSteps] = useState<Set<number>>(new Set());
@@ -224,7 +225,7 @@ export function Animator() {
           <div className="mode-table" id="anim-modes">
             <table>
               <thead>
-                <tr><th></th><th>#</th><th>cm⁻¹</th><th>Sym.</th><th>IR</th></tr>
+                <tr><th><span className="sr-only">Pick</span></th><th>#</th><th>cm⁻¹</th><th>Sym.</th><th>IR</th></tr>
               </thead>
               <tbody>
                 {log.modes.map((m, i) => (
@@ -260,11 +261,10 @@ export function Animator() {
           <div className="mode-table" id="anim-steps">
             <table>
               <thead>
-                <tr><th></th><th>{log.irc ? 'Point' : 'Step'}</th><th>ΔE kcal/mol</th><th></th></tr>
+                <tr><th><span className="sr-only">Include</span></th><th>{log.irc ? 'Point' : 'Step'}</th><th>ΔE kcal/mol</th><th><span className="sr-only">Note</span></th></tr>
               </thead>
               <tbody>
                 {log.frames.map((f, k) => {
-                  const last = log.frames.map((x) => x.energy).filter((e) => e !== undefined).at(-1);
                   const on = !skipSteps.has(k);
                   const toggle = () => setSkipSteps((prev) => {
                     const next = new Set(prev);
@@ -274,9 +274,9 @@ export function Animator() {
                   });
                   return (
                     <tr key={k} className={on ? '' : 'off'} onClick={toggle}>
-                      <td><input type="checkbox" checked={on} onChange={toggle} onClick={(e) => e.stopPropagation()} aria-label={`Include step ${k + 1}`} /></td>
+                      <td><input type="checkbox" checked={on} onChange={toggle} onClick={(e) => e.stopPropagation()} aria-label={`Include ${log.irc ? 'point' : 'step'} ${k + 1}`} /></td>
                       <td>{k + 1}</td>
-                      <td>{f.energy !== undefined && last !== undefined ? ((f.energy - last) * HARTREE_TO_KCAL).toFixed(2) : ''}</td>
+                      <td>{f.energy !== undefined && lastEnergy !== undefined ? ((f.energy - lastEnergy) * HARTREE_TO_KCAL).toFixed(2) : ''}</td>
                       <td>{f.optimized ? <span className="tag">optimised</span> : ''}</td>
                     </tr>
                   );
