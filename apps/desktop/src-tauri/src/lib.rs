@@ -2,7 +2,7 @@
 //! `window.__TAURI__`: files the app was opened with (double-click in Explorer/Finder), saving to Downloads,
 //! opening a real folder, running ClaustoAPI Python scripts over it with the user's own Python, and
 //! installing the Clausto connector in the Claude desktop app. It also asks before closing a window
-//! whose molecule has unsaved edits.
+//! whose molecule has unsaved edits, and reopens the window where it was left.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -334,6 +334,16 @@ pub fn run() {
     let from_args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).filter(|p| is_chemistry_file(p)).collect();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // reopen the window where it was, at the same size (or maximized)
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         .manage(Opened(Mutex::new(from_args)))
         .manage(Unsaved::default())
         .on_window_event(|window, event| {
