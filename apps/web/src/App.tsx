@@ -33,6 +33,7 @@ import { ClaudeActivityPill, ClaudeButton } from './ai/ClaudePanel';
 import { initClaude } from './ai/bridge';
 import { watchUnsaved } from './unsaved';
 import { TabBar, requestCloseTab } from './TabBar';
+import { CalcGuide, openCalcGuide } from './calc/CalcGuide';
 import { copy } from './clipboard';
 import { isDesktop, showInFolder } from './desktop';
 import { FolderPanel, useFolder, useFolderPicker } from './Folder';
@@ -43,6 +44,7 @@ import { Toaster, toast } from 'sonner';
 import NumberFlow from '@number-flow/react';
 import {
   ActivityIcon,
+  BookOpenIcon,
   FilePlusIcon,
   XIcon,
   BoxesIcon,
@@ -776,6 +778,9 @@ function JobPanel() {
           Copy input
         </button>
       </h2>
+      <button type="button" id="open-calc-guide" className="mb-3 w-full justify-start! border border-primary/35! bg-primary/10! text-primary! hover:bg-primary/20!" onClick={openCalcGuide} title="Pick the calculation, read what it does and how long it takes, and put its line in the .gjf">
+        <BookOpenIcon className="size-4" /> Calculation guide: what should Gaussian run?
+      </button>
       <label>
         Link 0
         <textarea rows={2} defaultValue={job.link0.join('\n')} key={'l' + job.link0.join()} onBlur={(e) => setJob({ link0: e.target.value.split('\n').map((l) => l.trim()).filter(Boolean) })} />
@@ -816,6 +821,7 @@ const HOW_TO: [string, string][] = [
   ['Move a whole piece', 'While moving, press M to take along only the atoms, their group, or everything attached to them.'],
   ['Work on one part', 'Group atoms with Ctrl+G, then hide groups or atoms with the eye in the Outliner (or H, Alt+H shows all).'],
   ['Label atoms like GaussView', 'Right-click the view: Symbols (C), Numbers (11), or both (C11).'],
+  ['Set up a Gaussian calculation', 'Build tab > Gaussian job > Calculation guide: pick optimization, frequencies, a scan, UV-Vis… and a method, read what each does and a rough time, then put the line in the .gjf.'],
   ['Work on several molecules', 'Each file you open gets its own tab above the 3D view, with its own undo. + starts a new molecule; middle-click or × closes a tab; drag tabs to reorder.'],
 ];
 
@@ -1088,6 +1094,7 @@ function FullApp() {
         />
         <ToolRail />
         <TabBar />
+        <CalcGuide />
         <main className="stage relative min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
           <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} />
           <ViewOverlay />

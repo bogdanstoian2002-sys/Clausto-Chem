@@ -6,6 +6,7 @@ What it does today:
 
 - **Build** molecules atom by atom or from fragments (periodic table, substituents, rings, solvents, ligands, ions), drag one atom onto another to bond them, and tidy the geometry with a force field.
 - **Edit like Blender, measure like GaussView**: G/R/S with axis locks, G then B to slide along a bond, click a bond and type its length (choose which end moves and what comes along), a Blender-style outliner with collections and per-atom hiding, and GaussView-style atom labels (C11).
+- **Calculation guide**: pick what Gaussian should run (optimization, frequencies, transition state, IRC, scan, UV-Vis, NMR, charges), an option and a method, read what each does and a rough time for your molecule, and Clausto writes the route line, Link 0 and scan lines into the .gjf.
 - **Tabs**: every molecule you open gets its own tab above the 3D view, keeping its own undo history, selection, keyframes, Gaussian output and camera.
 - **Gaussian**: write `.gjf` input, open `.log`/`.out` results (energies, steps, IRC paths, vibrations), and run Python reports over a folder of outputs (desktop app).
 - **Animate and export**: vibrations, optimisation steps and keyframe animations as `.mp4`, `.gif` or an animated `.glb` that PowerPoint plays; still pictures as `.png`.

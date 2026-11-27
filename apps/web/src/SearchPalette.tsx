@@ -3,6 +3,7 @@ import { Command } from 'cmdk';
 import { SearchIcon } from 'lucide-react';
 import { openTabs, useEditor } from '@clausto/viewport';
 import { requestCloseTab } from './TabBar';
+import { openCalcGuide } from './calc/CalcGuide';
 import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, components, formula, search, type Molecule } from '@clausto/core';
 import { parseXyz, writeByFormat } from '@clausto/io';
 import { copy } from './clipboard';
@@ -45,6 +46,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   cmd('New molecule (new tab)', 'Command', s.newTab, 'new tab empty blank workspace start');
   cmd(`Close tab (${s.fileName})`, 'Command', () => requestCloseTab(), 'close tab file document');
   for (const t of openTabs(s)) if (t.id !== s.activeTab) cmd(`Go to tab: ${t.fileName}${t.unsaved ? ' (unsaved)' : ''}`, 'Tab', () => useEditor.getState().switchTab(t.id), 'switch tab open molecule file');
+  cmd('Calculation guide: what should Gaussian run?', 'Command', openCalcGuide, 'gaussian job route opt freq optimization frequency ts transition irc scan td uv nmr nbo method basis level time estimate manual help');
   cmd('Undo', 'Ctrl+Z', s.undo);
   cmd('Redo', 'Ctrl+Shift+Z', s.redo);
   cmd('Clean up geometry (broom)', 'Command', () => void s.runBroom(), 'optimize optimise force field mmff minimize tidy');

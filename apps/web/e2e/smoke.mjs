@@ -321,6 +321,28 @@ check('shows normal termination', await page.getByText('Normal termination (2 jo
   const gjf = await page.evaluate(() => navigator.clipboard.readText());
   check('Copy input puts the whole .gjf on the clipboard', /^%nprocshared/m.test(gjf) && /^#p B3LYP/m.test(gjf) && /^0 1$/m.test(gjf) && /^ ?O /m.test(gjf), gjf.split('\n').slice(0, 3).join(' | '));
 }
+{
+  // the calculation guide writes the route, Link 0 and scan lines into the job
+  await page.locator('#open-calc-guide').click();
+  const dlg = page.getByRole('dialog', { name: 'Calculation guide' });
+  await dlg.waitFor();
+  await dlg.getByRole('radiogroup', { name: 'Calculation' }).getByRole('radio', { name: /UV-Vis/ }).click();
+  await dlg.getByLabel('Solvent', { exact: true }).selectOption('Water');
+  const est = await dlg.locator('#calc-estimate').innerText();
+  check('the guide recommends CAM-B3LYP for UV-Vis and gives a rough time', (await dlg.locator('#calc-route').innerText()) === '#p TD=(NStates=10) CAM-B3LYP/6-31+G(d,p) SCRF=(SMD,Solvent=Water)' && /Rough time: (about|under)/.test(est), est.slice(0, 60));
+  await dlg.getByRole('button', { name: 'Use for this molecule' }).click();
+  let job = await page.evaluate(() => window.clausto.getState().mol.job);
+  check('Use for this molecule puts the line in the .gjf (undoable)', job.route.startsWith('#p TD=(NStates=10) CAM-B3LYP') && job.link0[0] === '%nprocshared=4' && (await page.evaluate(() => window.clausto.getState().canUndo)), job.route);
+  await page.locator('#open-calc-guide').click();
+  const reopened = await Promise.all([dlg.getByRole('radiogroup', { name: 'Calculation' }).getByRole('radio', { name: /UV-Vis/ }), dlg.getByRole('radiogroup', { name: 'Method and basis set' }).getByRole('radio', { name: /^CAM-B3LYP/ }), dlg.getByLabel('Solvent', { exact: true })].map((l, i) => (i < 2 ? l.getAttribute('aria-checked') : l.inputValue())));
+  check('the guide opens on the job that is set', reopened.join() === 'true,true,Water', reopened.join());
+  await dlg.getByRole('radiogroup', { name: 'Calculation' }).getByRole('radio', { name: /Scan a bond/ }).click();
+  await dlg.getByLabel('Atom numbers to scan or freeze').fill('1 2');
+  await dlg.getByRole('button', { name: 'Use for this molecule' }).click();
+  job = await page.evaluate(() => window.clausto.getState().mol.job);
+  check('a scan adds opt=modredundant and the B 1 2 S line after the geometry', /opt=modredundant/.test(job.route) && job.trailing === 'B 1 2 S 10 0.100', `${job.route} | ${job.trailing}`);
+  await page.evaluate(() => { const s = window.clausto.getState(); s.undo(); s.undo(); });
+}
 await tab(page, 'Results');
 await page.locator('#step-slider').fill('0');
 const z0 = await page.evaluate(() => window.clausto.getState().mol.atoms[0].position[2]);
