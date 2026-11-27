@@ -209,7 +209,10 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
             </Button>
           </Tip>
         )}
-        <ClaudeButton />
+        {/* the connector runs beside the Claude desktop app, so phones don't get the button */}
+        <div className="contents max-sm:hidden">
+          <ClaudeButton />
+        </div>
         <Tip label="Keyboard shortcuts" shortcut="?" side="bottom">
           <Button variant="ghost" size="icon-sm" onClick={onHelp} aria-label="Keyboard shortcuts">
             <KeyboardIcon />
