@@ -363,6 +363,10 @@ function StageMenu() {
         <DropdownMenuItem onSelect={() => s.selectAll()}>
           <MousePointer2Icon /> Select all <DropdownMenuShortcut>A</DropdownMenuShortcut>
         </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={!s.mol.atoms.length} onSelect={() => void savePicture(false)}>
+          <ImageIcon /> Save picture <DropdownMenuShortcut>Ctrl P</DropdownMenuShortcut>
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -659,6 +663,7 @@ function JobPanel() {
 
 const SHORTCUTS: [string, string][] = [
   ['Left drag / right drag / wheel', 'Orbit / pan / zoom'],
+  ['Right-click (no drag)', 'View menu: background, display, frame, save a picture'],
   ['Click, Shift+click', 'Select, add to selection'],
   ['Ctrl+F', 'Search everything: commands, fragments, elements, atoms, groups'],
   ['I', 'Insert an animation keyframe of the current pose'],
