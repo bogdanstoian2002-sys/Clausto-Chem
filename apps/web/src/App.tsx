@@ -989,7 +989,7 @@ function FullApp() {
             </div>
           </DialogContent>
         </Dialog>
-        <Toaster position="bottom-right" theme="system" offset={{ bottom: 40, right: 16 }} toastOptions={{ classNames: { toast: '!bg-popover !border-border !text-popover-foreground', description: '!text-muted-foreground', actionButton: '!bg-primary !text-primary-foreground !font-medium' } }} />
+        <Toaster position="bottom-right" theme="system" offset={{ bottom: 40, right: 16 }} mobileOffset={{ bottom: 88, left: 12, right: 12 }} toastOptions={{ classNames: { toast: '!bg-popover !border-border !text-popover-foreground', description: '!text-muted-foreground', actionButton: '!bg-primary !text-primary-foreground !font-medium' } }} />
       </div>
     </TooltipProvider>
   );
