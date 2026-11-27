@@ -107,6 +107,34 @@ fn install_claude_connector(app: tauri::AppHandle, data: Vec<u8>) -> Result<Inst
     Ok(Installed { path, opened })
 }
 
+/// Show a file Clausto saved in the system file manager (Explorer, Finder, ...), selected where possible.
+/// Only files directly in the Downloads folder, so the page cannot use this to open anything else.
+#[tauri::command]
+fn show_in_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let dir = app.path().download_dir().map_err(|e| format!("No Downloads folder: {e}"))?;
+    let dir = dir.canonicalize().map_err(|e| e.to_string())?;
+    let file = Path::new(&path).canonicalize().map_err(|_| format!("{path} is not there any more"))?;
+    if !file.is_file() || file.parent() != Some(dir.as_path()) {
+        return Err("Only files saved in Downloads can be shown".into());
+    }
+    #[cfg(target_os = "windows")]
+    let started = {
+        use std::os::windows::process::CommandExt;
+        // explorer wants /select,"C:\path" as one raw argument
+        let shown = file.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+        command("explorer").raw_arg(format!("/select,\"{shown}\"")).spawn().is_ok()
+    };
+    #[cfg(target_os = "macos")]
+    let started = command("open").arg("-R").arg(&file).spawn().is_ok();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let started = command("xdg-open").arg(&dir).spawn().is_ok();
+    if started {
+        Ok(())
+    } else {
+        Err("Could not open the file manager".into())
+    }
+}
+
 /// Hand a file to the app the system uses for its type.
 fn open_with_default_app(p: &Path) -> bool {
     #[cfg(target_os = "windows")]
@@ -329,7 +357,7 @@ pub fn run() {
                     });
             }
         })
-        .invoke_handler(tauri::generate_handler![set_document, take_opened_files, save_file, install_claude_connector, open_folder, reread_folder, pick_script, python_info, run_script])
+        .invoke_handler(tauri::generate_handler![set_document, show_in_folder, take_opened_files, save_file, install_claude_connector, open_folder, reread_folder, pick_script, python_info, run_script])
         .build(tauri::generate_context!())
         .expect("error while starting Clausto")
         .run(|_app, _event| {

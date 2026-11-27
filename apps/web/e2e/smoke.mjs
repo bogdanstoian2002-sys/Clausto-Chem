@@ -645,13 +645,13 @@ await desk.addInitScript(() => {
   window.__TAURI__ = {
     core: {
       invoke: async (cmd, args) => {
-        calls.push({ cmd, name: args?.name, size: args?.data?.length, title: args?.title, unsaved: args?.unsaved });
+        calls.push({ cmd, name: args?.name, size: args?.data?.length, title: args?.title, unsaved: args?.unsaved, path: args?.path });
         if (cmd === 'take_opened_files') return calls.filter((c) => c.cmd === cmd).length === 1 ? [{ name: 'opened.xyz', text: '3\nwater\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n' }] : [];
         if (cmd === 'save_file') return `/home/me/Downloads/${args.name}`;
         if (cmd === 'open_folder' || cmd === 'reread_folder') return window.__deskNative('folder');
         if (cmd === 'python_info') return { version: 'Python 3 (test)', templates: await window.__deskNative('templates') };
         if (cmd === 'run_script') return window.__deskNative('run', args.script);
-        if (cmd === 'set_document') return null;
+        if (cmd === 'set_document' || cmd === 'show_in_folder') return null;
         throw new Error(`unknown ${cmd}`);
       },
     },
@@ -669,6 +669,10 @@ await saveAs(desk, 'xyz');
 await desk.waitForFunction(() => window.__deskCalls.some((c) => c.cmd === 'save_file'));
 const deskSave = await desk.evaluate(() => ({ call: window.__deskCalls.find((c) => c.cmd === 'save_file'), msg: document.querySelector('.status')?.textContent ?? '', sw: navigator.serviceWorker?.controller ? 'yes' : 'no', install: !!document.querySelector('button[title*="Install"]') }));
 check('desktop: saves straight to Downloads, no service worker or install button', deskSave.call.name === 'opened.xyz' && deskSave.call.size > 20 && deskSave.msg.includes('Saved to /home/me/Downloads/opened.xyz') && !deskSave.install, JSON.stringify(deskSave));
+await desk.getByRole('button', { name: 'Show in folder' }).click();
+await desk.waitForFunction(() => window.__deskCalls.some((c) => c.cmd === 'show_in_folder'));
+const shown = await desk.evaluate(() => window.__deskCalls.find((c) => c.cmd === 'show_in_folder').path);
+check('desktop: the save toast shows the file in its folder', shown === '/home/me/Downloads/opened.xyz', shown);
 await desk.getByRole('button', { name: 'Open folder' }).first().click();
 await desk.waitForSelector('#run-script:not([disabled])');
 const scripts = await desk.$$eval('#script-choice option', (o) => o.map((x) => x.value));

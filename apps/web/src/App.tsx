@@ -11,6 +11,7 @@ import { renderPicture } from './video';
 import { ClaudeActivityPill, ClaudeButton } from './ai/ClaudePanel';
 import { initClaude } from './ai/bridge';
 import { watchUnsaved } from './unsaved';
+import { isDesktop, showInFolder } from './desktop';
 import { FolderPanel, useFolder, useFolderPicker } from './Folder';
 import { fullAppUrl, parseEmbedOptions } from './embed';
 import { useInstall } from './install';
@@ -833,7 +834,13 @@ function FullApp() {
   useEffect(() => void (folderName && setTab('results')), [folderName]);
   // short, important messages also show as a toast
   useEffect(() => {
-    if (message && IMPORTANT.test(message) && !/^Opened|Rendering/.test(message)) toast(message, { id: 'status' });
+    if (!message || !IMPORTANT.test(message) || /^Opened|Rendering/.test(message)) return;
+    // the desktop app saves into Downloads: offer to show the file there
+    const saved = isDesktop() && /^Saved to (.+?\.[A-Za-z0-9]{2,5})(?=$|[ :(])/.exec(message)?.[1];
+    toast(message, {
+      id: 'status',
+      action: saved ? { label: 'Show in folder', onClick: () => void showInFolder(saved).catch((e) => useEditor.getState().say(String(e))) } : undefined,
+    });
   }, [message]);
   // opening a file over unsaved edits sets them aside: offer them back
   const previous = useEditor((s) => s.previous);
