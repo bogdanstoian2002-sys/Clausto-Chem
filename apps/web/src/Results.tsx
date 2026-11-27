@@ -58,7 +58,7 @@ export function Results() {
   const t = log.thermo;
   return (
     <section className="results">
-      <h3>Gaussian output</h3>
+      <h2>Gaussian output</h2>
       <p className={`status-pill ${ok ? 'good' : 'bad'}`}>
         {ok ? `Normal termination${log.terminations.length > 1 ? ` (${log.terminations.length} jobs)` : ''}` : log.terminations.length ? 'Error termination' : 'No termination line'}
       </p>

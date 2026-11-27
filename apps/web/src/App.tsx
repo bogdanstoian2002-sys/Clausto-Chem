@@ -114,7 +114,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
     <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-card/80 px-2.5 backdrop-blur [grid-area:tb]">
       <div className="mr-1 flex items-center gap-2 pl-1 font-semibold tracking-tight text-primary">
         <Logo />
-        <span className="text-foreground">Clausto</span>
+        <h1 className="text-foreground">Clausto</h1>
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -269,7 +269,7 @@ function ToolRail() {
             </button>
           </PopoverTrigger>
         </Tip>
-        <PopoverContent side="right" align="start" className="p-3">
+        <PopoverContent side="right" align="start" className="p-3" aria-label="Builder: elements, geometries and fragments">
           <BuilderPanel />
         </PopoverContent>
       </Popover>
@@ -471,7 +471,7 @@ function ViewOverlay() {
                 </Button>
               </PopoverTrigger>
             </Tip>
-            <PopoverContent side="top" align="center" className="max-h-[80vh] overflow-y-auto">
+            <PopoverContent side="top" align="center" className="max-h-[80vh] overflow-y-auto" aria-label="Display settings">
               <DisplayPanel />
             </PopoverContent>
           </Popover>
@@ -537,12 +537,12 @@ function Measurements() {
   const shown = kind ? value.toFixed(kind === 'Distance' ? 4 : 2) : '';
   return (
     <section>
-      <h3>
+      <h2>
         Selection
         <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-[11px] font-normal text-muted-foreground">
           {sel.length ? `${sel.length} of ${mol.atoms.length} atoms` : `${mol.atoms.length} atoms`}
         </span>
-      </h3>
+      </h2>
       <MoleculeInfo />
       {kind ? (
         <label className="measure-edit rounded-lg border border-border bg-background/50 p-3">
@@ -623,7 +623,7 @@ function JobPanel() {
   const spin = useEditor((s) => spinMismatch(s.mol));
   return (
     <section>
-      <h3>Gaussian job</h3>
+      <h2>Gaussian job</h2>
       <label>
         Link 0
         <textarea rows={2} defaultValue={job.link0.join('\n')} key={'l' + job.link0.join()} onBlur={(e) => setJob({ link0: e.target.value.split('\n').map((l) => l.trim()).filter(Boolean) })} />

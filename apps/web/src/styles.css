@@ -138,7 +138,7 @@
   .panel input[type=range] { accent-color: var(--primary); }
   .panel section { padding: 14px 16px; border-bottom: 1px solid var(--border); }
   .panel section:last-child { border-bottom: none; }
-  .panel h3 { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: .01em; color: var(--foreground); margin: 0 0 10px; text-transform: none; }
+  .panel h2 { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: .01em; color: var(--foreground); margin: 0 0 10px; text-transform: none; }
   .panel p { margin: 0 0 8px; }
 }
 
@@ -237,7 +237,7 @@ button.broom { font-weight: 600; }
 .embed-bar select { background: color-mix(in srgb, var(--panel) 85%, transparent); font-size: 12px; padding: 3px 6px; }
 .embed-open { margin-left: auto; font-size: 12px; color: var(--primary); text-decoration: none; background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
 .script-runner { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
-.script-runner h4 { margin: 0 0 4px; font-size: 12px; }
+.script-runner h3 { margin: 0 0 4px; font-size: 12px; }
 .script-output { max-height: 220px; overflow: auto; font-size: 11px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 6px; white-space: pre; }
 .script-output.bad { border-color: #c0504d; }
 .mode-table tr.off td { opacity: .45; }

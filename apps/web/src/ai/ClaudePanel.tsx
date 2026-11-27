@@ -70,7 +70,7 @@ export function ClaudeButton() {
           </Button>
         </PopoverTrigger>
       </Tip>
-      <PopoverContent align="end" className="w-[min(380px,calc(100vw-1.5rem))] p-0">
+      <PopoverContent align="end" className="w-[min(380px,calc(100vw-1.5rem))] p-0" aria-label="Work with Claude">
         <div className="flex items-start gap-3 border-b border-border p-3.5">
           <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
             <SparklesIcon className="size-4.5" />
@@ -110,7 +110,7 @@ export function ClaudeButton() {
                 <Step n={2} />
                 <span className="flex-1">
                   Turn on <b className="font-medium">Let Claude use Clausto</b> above and keep this {desktop ? 'window' : 'tab'} open.
-                  {!desktop && ' Use Chrome or Edge (Safari blocks it), and allow it if the browser asks to connect to devices on your network.'}
+                  {!desktop && ' Use Chrome or Edge (Safari may block it). If the browser asks to connect to devices on your local network, click Allow.'}
                 </span>
               </li>
               <li className="flex gap-2.5">

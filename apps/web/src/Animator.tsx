@@ -173,7 +173,7 @@ export function Animator() {
 
   return (
     <section>
-      <h3>Animate and export</h3>
+      <h2>Animate and export</h2>
       <label>
         Animation
         <select id="anim-source" value={effective} onChange={(e) => setSource(e.target.value as AnimSource)} style={{ display: 'block', width: '100%', marginTop: 3 }}>

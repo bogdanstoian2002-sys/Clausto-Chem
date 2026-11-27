@@ -22,7 +22,7 @@ export { TOOLS };
 const VERSION = '0.1.0';
 const log = (...a: unknown[]) => console.error('[clausto]', ...a); // stdout belongs to the MCP protocol
 
-const NOT_CONNECTED = `Clausto is not connected yet. Ask the user to open Clausto (the desktop app, or the Clausto website in Chrome or Edge), click the Claude button in the top bar and turn on "Let Claude use Clausto". Then try again.`;
+const NOT_CONNECTED = `Clausto is not connected yet. Ask the user to open Clausto (the desktop app, or the Clausto website in Chrome or Edge), click the Claude button in the top bar and turn on "Let Claude use Clausto". On the website the browser may ask to connect to devices on the local network: they should click Allow. Then try again.`;
 
 type Pending = { resolve: (r: { content: ToolContent[]; isError?: boolean }) => void; timer: NodeJS.Timeout };
 

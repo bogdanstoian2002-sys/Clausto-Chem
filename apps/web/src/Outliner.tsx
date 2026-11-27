@@ -57,7 +57,7 @@ export function Outliner() {
 
   return (
     <section onClick={() => setMenu(null)}>
-      <h3>Outliner</h3>
+      <h2>Outliner</h2>
       {rows.length === 0 ? (
         <p className="muted small">No groups yet. Select atoms and press Ctrl+G to make one; in Object mode it then moves as one piece. Separate molecules (for example an added water or ion) also show up here.</p>
       ) : (

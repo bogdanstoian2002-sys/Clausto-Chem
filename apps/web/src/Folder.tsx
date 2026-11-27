@@ -201,10 +201,10 @@ export function FolderPanel() {
 
   return (
     <section className="folder">
-      <h3>
+      <h2>
         Folder: {name}
         <button className="link" style={{ float: 'right' }} onClick={close} title="Close the folder">Close</button>
-      </h3>
+      </h2>
       <p className="muted small">
         {outputs.length} outputs{inputs.length ? `, ${inputs.length} inputs` : ''}
         {loading > 0 ? ` · reading ${loading}…` : ''}. Click a row to open it.
@@ -297,7 +297,7 @@ function ScriptRunner({ dir, name, busy }: { dir: string; name: string; busy: bo
   };
   return (
     <div className="script-runner">
-      <h4>Run a Python script on this folder</h4>
+      <h3>Run a Python script on this folder</h3>
       {info.version ? (
         <p className="muted small">Using {info.version}. Reports are saved into the folder (.xlsx with openpyxl, otherwise .csv).</p>
       ) : (
