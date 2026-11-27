@@ -116,7 +116,7 @@
 
 /* Panels: plain controls inside the sidebar get the shadcn look without rewriting every element. */
 @layer components {
-  .panel select, .panel input:not([type=range]):not([type=checkbox]), .panel textarea {
+  .panel select, .panel input:not([type=range]):not([type=checkbox]):not([type=radio]), .panel textarea {
     display: block; width: 100%; height: 2rem; margin-top: 4px; padding: 0 0.6rem; border-radius: var(--radius-md);
     background: var(--background); border: 1px solid var(--input); font-size: 12.5px; outline: none; transition: border-color .15s, box-shadow .15s;
   }
@@ -181,6 +181,7 @@ button.broom { font-weight: 600; }
 .chart .line { fill: none; stroke: var(--primary); stroke-width: 2; }
 .chart .grid { stroke: var(--line); stroke-dasharray: 3 3; }
 .chart .tick { fill: var(--muted-foreground); font-size: 10px; font-family: system-ui, sans-serif; }
+.chart .halo { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
 .chart .dot { fill: var(--panel); stroke: var(--primary); stroke-width: 1.5; cursor: pointer; }
 .chart .dot.on { fill: var(--primary); }
 .chart .cursor { stroke: var(--muted-foreground); stroke-width: 1; opacity: 0.5; }

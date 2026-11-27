@@ -25,7 +25,6 @@ function EnergyChart({ log, frame, onPick }: { log: GaussianLog; frame: number; 
       <line x1={L} x2={W - 6} y1={y(0)} y2={y(0)} className="grid" />
       <text x={L - 4} y={y(maxD) + 4} className="tick" textAnchor="end">{maxD.toFixed(maxD < 10 ? 1 : 0)}</text>
       <text x={L - 4} y={y(0) + 4} className="tick" textAnchor="end">0</text>
-      <text x={W - 6} y={T + 8} className="tick" textAnchor="end">ΔE, kcal/mol</text>
       <text x={L} y={H - 4} className="tick">step 1</text>
       <text x={W - 6} y={H - 4} className="tick" textAnchor="end">{log.frames.length}</text>
       <path d={path} className="line" />
@@ -35,6 +34,7 @@ function EnergyChart({ log, frame, onPick }: { log: GaussianLog; frame: number; 
         </circle>
       ))}
       {cur && <line x1={x(cur.i)} x2={x(cur.i)} y1={T} y2={H - B} className="cursor" />}
+      <text x={W - 6} y={T + 8} className="tick halo" textAnchor="end">ΔE, kcal/mol</text>
     </svg>
   );
 }

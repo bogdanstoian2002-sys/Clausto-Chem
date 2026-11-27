@@ -23,6 +23,13 @@ export function rigidGroups(mol: Molecule, bonds: Bond[] = mol.bonds): number[][
   return [...mol.groups.map((g) => g.atoms), ...rest];
 }
 
+/** What to animate when the tab opens or a file loads: your keyframes if any, else what the open output has. */
+function defaultSource(): AnimSource {
+  const { keyframes, log } = useEditor.getState();
+  if (keyframes.length || !log) return 'keyframes';
+  return log.modes.length ? 'vibration' : log.frames.length > 1 ? 'optimisation' : 'keyframes';
+}
+
 /** Build the animation for a source from the current editor state (throws with a readable message when it can't). */
 export function animationFor(source: AnimSource, opts: { secondsPerStep: number; modeIndex: number | null; skipSteps?: Set<number> }): AtomAnimation | null {
   const s = useEditor.getState();
@@ -58,10 +65,13 @@ export function Animator() {
   const { addKeyframe, removeKeyframe, setKeyframeTime, clearKeyframes, goToKeyframe, play, say } = useEditor.getState();
   const hasModes = !!log?.modes.length;
   const hasSteps = (log?.frames.length ?? 0) > 1;
-  const [source, setSource] = useState<AnimSource>('keyframes');
+  const [source, setSource] = useState<AnimSource>(defaultSource);
   const [secondsPerStep, setSecondsPerStep] = useState(0.25);
   const [skipSteps, setSkipSteps] = useState<Set<number>>(new Set());
-  useEffect(() => setSkipSteps(new Set()), [log]);
+  useEffect(() => {
+    setSkipSteps(new Set());
+    setSource(defaultSource());
+  }, [log]);
   const display = useDisplay();
   const present = useElementsPresent();
   // elements left out of exports: starts as whatever is hidden in the view
@@ -232,6 +242,7 @@ export function Animator() {
           <label className="row-inline small">
             Amplitude
             <input type="range" min={0.1} max={1.5} step={0.05} value={amp} onChange={(e) => useEditor.getState().setModeAmplitude(+e.target.value)} />
+            <span className="mono w-11 shrink-0 whitespace-nowrap text-right tabular-nums">{amp.toFixed(2)}×</span>
           </label>
         </>
       )}

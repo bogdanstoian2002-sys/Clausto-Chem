@@ -36,7 +36,7 @@ For a molecule you know well (drugs, natural products), writing a good xyz and c
 ## Animations
 Three sources:
 - keyframes: your own poses. Group pieces that should move rigidly (group_atoms), pose with transform_atoms (translate / rotate) and set_geometry, call keyframes add (time in seconds), pose again, add again. Between keyframes each group or separate molecule turns as one piece, so rotations don't squash. A simple approach-and-react animation: two molecules apart (keyframe at 0 s), moved together (1.5 s), bonded product (3 s).
-- vibration: a normal mode of an open Gaussian freq output (mode 1 is the lowest frequency; imaginary modes come first). amplitude 1 is standard; 1.5-2 reads better in slides.
+- vibration: a normal mode of an open Gaussian freq output (mode 1 is the lowest frequency; imaginary modes come first). amplitude 1 is standard; 1.2-1.5 reads better in slides.
 - optimisation: the geometry steps of an opt (or the points of an IRC, which play as a reaction path). skip_steps leaves noisy steps out; seconds_per_step sets the pace.
 
 play_animation previews it in the view. Then export:
