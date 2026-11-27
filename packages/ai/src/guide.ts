@@ -48,5 +48,5 @@ play_animation previews it in the view. Then export:
 set_display controls the view, pictures, videos and .glb: style (ballstick, spacefill, tube, wireframe), background, lighting (studio, soft, dramatic, flat), material (standard, glossy, matte, metallic, toon), quality (draft to ultra), opacity, atom_scale, bond_scale, labels (element / number), per-element colours and hidden elements (e.g. show only the Pt core: hidden_elements every other element). For slides: white background, soft lighting, glossy or standard, quality high. For a transparent picture: export png_transparent.
 
 ## Pictures
-export png (2560 px) or png_transparent saves a picture of the current view; view_image only shows it to you.
+export png (2560 px) or png_transparent saves a picture of the current view; view_image only shows it to you. view_image with a view (front, top, left...) also turns the user's camera, so pick the direction that way before exporting. The view re-frames by itself when you add or remove atoms; set_display frame: true frames the molecule any time.
 `;
