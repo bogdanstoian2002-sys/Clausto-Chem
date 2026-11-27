@@ -280,7 +280,7 @@ export function Animator() {
         <summary>Render settings</summary>
         <div className="look">
           <span>
-            Look: <b>{MATERIAL_LABEL[display.material]}</b> · {LIGHTING_LABEL[display.lighting]} light · {QUALITY_LABEL[display.quality]} · {Math.round(display.opacity * 100)}% opacity
+            Look: <b>{MATERIAL_LABEL[display.material]}</b> material · {LIGHTING_LABEL[display.lighting]} light · {QUALITY_LABEL[display.quality]} quality{display.opacity < 1 ? ` · ${Math.round(display.opacity * 100)}% opacity` : ''}
           </span>
           <button className="link small" onClick={() => window.dispatchEvent(new Event('clausto:display'))}>Change…</button>
         </div>
@@ -288,10 +288,10 @@ export function Animator() {
           <label>
             Video size
             <select id="video-size" value={videoWidth} onChange={(e) => setVideoWidth(+e.target.value)}>
-              <option value={1280}>720p (1280 wide)</option>
-              <option value={1920}>1080p (1920 wide)</option>
-              <option value={2560}>1440p (2560 wide)</option>
-              <option value={3840}>4K (3840 wide)</option>
+              <option value={1280}>720p</option>
+              <option value={1920}>1080p (Full HD)</option>
+              <option value={2560}>1440p (2K)</option>
+              <option value={3840}>2160p (4K)</option>
             </select>
           </label>
           <label>
@@ -358,7 +358,7 @@ export function Animator() {
           </>
         )}
       </div>
-      <p className="muted small">The .glb gives every atom its own bone, the kind of animation PowerPoint plays. In PowerPoint the motion appears as a Scene effect on the Animations tab; set Repeat under Timing to loop it.</p>
+      <p className="muted small mt-2.5">The .glb gives every atom its own bone, the kind of animation PowerPoint plays. In PowerPoint the motion appears as a Scene effect on the Animations tab; set Repeat under Timing to loop it.</p>
     </section>
   );
 }

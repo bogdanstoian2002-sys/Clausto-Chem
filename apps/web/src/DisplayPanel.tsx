@@ -74,7 +74,7 @@ export function ElementList({ checked, onToggle, onOnly, colors = true }: { chec
   const present = useElementsPresent();
   const d = useDisplay();
   return (
-    <ul className="grid max-h-56 gap-0.5 overflow-y-auto" aria-label="Elements">
+    <ul className="m-0 grid max-h-56 list-none gap-0.5 overflow-y-auto p-0" aria-label="Elements">
       {present.map(({ symbol, count }) => {
         const on = checked(symbol);
         const name = ELEMENT_NAMES[element(symbol)?.z ?? 0] ?? (symbol === 'X' ? 'Dummy' : symbol);
@@ -82,7 +82,7 @@ export function ElementList({ checked, onToggle, onOnly, colors = true }: { chec
           <li key={symbol} className="group flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-accent/60">
             <input type="checkbox" checked={on} onChange={() => onToggle(symbol)} aria-label={`Show ${name}`} className="size-3.5 cursor-pointer accent-[var(--primary)]" />
             {colors ? (
-              <label className="relative size-4 shrink-0 cursor-pointer rounded-full ring-1 ring-black/30" style={{ background: d.colors[symbol] ?? defaultAtomColor(symbol) }} title={`Colour of ${name}`}>
+              <label className="relative m-0 size-4 shrink-0 cursor-pointer rounded-full ring-1 ring-black/30" style={{ background: d.colors[symbol] ?? defaultAtomColor(symbol) }} title={`Colour of ${name}`}>
                 <input type="color" value={d.colors[symbol] ?? defaultAtomColor(symbol)} onChange={(e) => d.setColor(symbol, e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" aria-label={`Colour of ${name}`} />
               </label>
             ) : (
@@ -93,12 +93,12 @@ export function ElementList({ checked, onToggle, onOnly, colors = true }: { chec
             </span>
             <span className="font-mono text-[11px] text-muted-foreground">{count}</span>
             {colors && d.colors[symbol] && (
-              <button type="button" className="cursor-pointer text-muted-foreground hover:text-foreground" title="Back to the standard colour" onClick={() => d.setColor(symbol, null)}>
+              <button type="button" className="h-auto cursor-pointer bg-transparent p-0 text-muted-foreground hover:text-foreground" title="Back to the standard colour" onClick={() => d.setColor(symbol, null)}>
                 <RotateCcwIcon className="size-3.5" />
               </button>
             )}
             {onOnly && (
-              <button type="button" className="cursor-pointer rounded px-1.5 text-[11px] text-primary opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => onOnly(symbol)}>
+              <button type="button" className="h-auto cursor-pointer rounded bg-transparent px-1.5 py-0.5 text-[11px] text-primary opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => onOnly(symbol)}>
                 only
               </button>
             )}

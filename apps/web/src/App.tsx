@@ -222,7 +222,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
 function RailButton({ label, shortcut, on, onClick, disabled, children, id }: { label: string; shortcut?: string; on?: boolean; onClick: () => void; disabled?: boolean; children: React.ReactNode; id?: string }) {
   return (
     <Tip label={label} shortcut={shortcut}>
-      <Button id={id} variant={on ? 'active' : 'ghost'} size="icon" onClick={onClick} disabled={disabled} aria-label={label} aria-pressed={on}>
+      <Button id={id} variant={on ? 'active' : 'ghost'} size="icon" className="shrink-0" onClick={onClick} disabled={disabled} aria-label={label} aria-pressed={on}>
         {children}
       </Button>
     </Tip>
@@ -254,7 +254,7 @@ function ToolRail() {
               aria-label="Element and fragment builder"
               onClick={() => s.setTool('add')}
               className={cn(
-                'relative flex size-10 cursor-pointer flex-col items-center justify-center rounded-lg border text-[15px] font-bold leading-none transition-colors',
+                'relative flex size-10 shrink-0 cursor-pointer flex-col items-center justify-center rounded-lg border text-[15px] font-bold leading-none transition-colors',
                 s.tool === 'add' ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-secondary hover:border-primary/60',
               )}
             >
@@ -272,7 +272,7 @@ function ToolRail() {
       <RailButton label="Bond: click two atoms; F cycles single, double, triple, aromatic, dative, none" on={s.tool === 'bond'} onClick={() => s.setTool('bond')}>
         <Link2Icon />
       </RailButton>
-      <div className="my-1 h-px w-6 bg-border max-md:h-6 max-md:w-px" />
+      <div className="my-1 h-px w-6 shrink-0 bg-border max-md:mx-1 max-md:my-0 max-md:h-6 max-md:w-px" />
       <RailButton label="Move (then X/Y/Z to lock an axis)" shortcut="G" onClick={() => startTransform('grab')}>
         <MoveIcon />
       </RailButton>
@@ -285,9 +285,9 @@ function ToolRail() {
       <RailButton label="Delete selected" shortcut="X" onClick={s.deleteSelected} disabled={!s.selection.length}>
         <Trash2Icon />
       </RailButton>
-      <div className="my-1 h-px w-6 bg-border max-md:h-6 max-md:w-px" />
+      <div className="my-1 h-px w-6 shrink-0 bg-border max-md:mx-1 max-md:my-0 max-md:h-6 max-md:w-px" />
       <Tip label="Broom: clean up the geometry with a force field (MMFF94s / UFF). Frozen atoms stay put.">
-        <Button size="icon" aria-label="Clean (broom)" className={cn('bg-primary/15 text-primary hover:bg-primary/25', s.busy && 'animate-pulse')} onClick={() => s.runBroom()} disabled={s.busy || s.mol.atoms.length < 2}>
+        <Button size="icon" aria-label="Clean (broom)" className={cn('shrink-0 bg-primary/15 text-primary hover:bg-primary/25', s.busy && 'animate-pulse')} onClick={() => s.runBroom()} disabled={s.busy || s.mol.atoms.length < 2}>
           <WandSparklesIcon />
         </Button>
       </Tip>
@@ -451,11 +451,15 @@ function MoleculeInfo() {
           <Formula text={f} />
         </span>
       )}
+      {f && <span aria-hidden>·</span>}
       <span>{mass.toFixed(2)} g/mol</span>
       {!sel.length && (
-        <span>
-          · {charge === 0 ? 'neutral' : `charge ${charge > 0 ? '+' : ''}${charge}`}, {spinName(multiplicity)}
-        </span>
+        <>
+          <span aria-hidden>·</span>
+          <span>
+            {charge === 0 ? 'neutral' : `charge ${charge > 0 ? '+' : ''}${charge}`}, {spinName(multiplicity)}
+          </span>
+        </>
       )}
     </div>
   );

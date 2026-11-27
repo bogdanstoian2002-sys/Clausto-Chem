@@ -1,4 +1,4 @@
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, GizmoHelper, GizmoViewport } from '@react-three/drei';
 import { MoleculeView } from './MoleculeView';
 import { Controller } from './Controller';
@@ -30,10 +30,18 @@ export function Viewport({ background: forced, autoRotate = false, gizmo = true 
       <AnimationPlayer />
       <OrbitControls makeDefault enableDamping={false} autoRotate={autoRotate && !recording} autoRotateSpeed={1.2} />
       {gizmo && !recording && (
-        <GizmoHelper alignment="bottom-left" margin={[64, 64]}>
-          <GizmoViewport axisColors={['#ff3352', '#8bdc00', '#2890ff']} labelColor="#111" />
-        </GizmoHelper>
+        <AxisGizmo />
       )}
     </Canvas>
+  );
+}
+
+/** Axis gizmo: bottom-left, or top-right on narrow views where the bottom toolbar would cover it. */
+function AxisGizmo() {
+  const narrow = useThree((s) => s.size.width < 640);
+  return (
+    <GizmoHelper alignment={narrow ? 'top-right' : 'bottom-left'} margin={narrow ? [44, 44] : [64, 64]}>
+      <GizmoViewport axisColors={['#ff3352', '#8bdc00', '#2890ff']} labelColor="#111" />
+    </GizmoHelper>
   );
 }
