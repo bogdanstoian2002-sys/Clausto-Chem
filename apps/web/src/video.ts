@@ -2,6 +2,7 @@ import { useDisplay, useEditor } from '@clausto/viewport';
 import { animationDuration, poseAt, type AtomAnimation } from '@clausto/core';
 import { encodeGif, type GifFrame } from './gif';
 import { muxMp4, type Mp4Sample } from './mp4';
+import { nextFrame } from './frames';
 
 /** Seconds the preview player holds at the end of each loop (kept in step with AnimationPlayer). */
 const LOOP_HOLD = 0.4;
@@ -133,7 +134,6 @@ export function withWebmDuration(input: Uint8Array, durationMs: number): Uint8Ar
   return input;
 }
 
-const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
 /** Render the viewport at enough pixels for `width` (temporarily raising the pixel ratio), then put it back. */
 async function atResolution<T>(width: number | undefined, job: (canvas: HTMLCanvasElement) => Promise<T>): Promise<T> {

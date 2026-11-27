@@ -129,6 +129,16 @@ function schedule(port: number) {
   retry.set(port, { wait, timer: setTimeout(() => connect(port), wait) });
 }
 
+/** Coming back to Clausto: try the waiting ports now (timers run slowly while the page is hidden). */
+function retryNow() {
+  if (!running) return;
+  for (const [port, r] of [...retry]) {
+    clearTimeout(r.timer);
+    retry.delete(port);
+    connect(port);
+  }
+}
+
 function start() {
   if (running) return;
   running = true;
@@ -148,4 +158,6 @@ function stop() {
 /** Reconnect on page load when the user turned it on before. */
 export function initClaude() {
   if (readEnabled()) useClaude.getState().setEnabled(true);
+  document.addEventListener('visibilitychange', () => !document.hidden && retryNow());
+  window.addEventListener('focus', retryNow);
 }

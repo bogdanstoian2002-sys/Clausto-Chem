@@ -94,6 +94,7 @@ check('set_display changes the look', disp === '#ffffff soft glossy element', di
 r = await call('view_image', { width: 640, view: 'front' });
 check('view_image returns a PNG', r.image?.mimeType === 'image/png' && r.image.data.length > 5000, `${r.image?.data.length ?? 0} base64 chars`);
 if (outDir && r.image) await writeFile(join(outDir, 'claude-view.png'), Buffer.from(r.image.data, 'base64'));
+const frontView = r.image?.data;
 r = await call('gaussian_job', { route: '#p B3LYP/def2SVP opt freq', multiplicity: 2 });
 check('gaussian_job returns the .gjf and warns about the multiplicity', /#p B3LYP\/def2SVP opt freq/.test(r.text) && /cannot be a doublet/.test(r.text), r.text.split('\n')[0]);
 await call('gaussian_job', { multiplicity: 1 });
@@ -106,6 +107,24 @@ r = await call('play_animation', { source: 'keyframes' });
 check('play_animation plays it', /Playing the keyframes animation/.test(r.text), r.text);
 const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), call('export', { kind: 'mp4', source: 'keyframes', width: 640 })]);
 check('export mp4 saves a video', dl.suggestedFilename() === 'propanol-keyframes.mp4', dl.suggestedFilename());
+// Clausto behind the Claude app: the page counts as hidden and the browser stops animation frames
+await page.evaluate(() => {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+  window.__raf = window.requestAnimationFrame;
+  window.requestAnimationFrame = () => 0;
+});
+await page.waitForTimeout(300);
+let t0 = Date.now();
+r = await call('view_image', { width: 640, view: 'top' });
+check('view_image works while Clausto is hidden, and shows the new view', r.image?.data.length > 5000 && r.image.data !== frontView && Date.now() - t0 < 15000, `${Date.now() - t0} ms`);
+if (outDir && r.image) await writeFile(join(outDir, 'claude-view-hidden.png'), Buffer.from(r.image.data, 'base64'));
+t0 = Date.now();
+const [gif] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), call('export', { kind: 'gif', source: 'keyframes', width: 320 })]);
+check('export gif works while Clausto is hidden', gif.suggestedFilename().endsWith('.gif') && Date.now() - t0 < 60000, `${gif.suggestedFilename()} in ${Date.now() - t0} ms`);
+await page.evaluate(() => {
+  delete document.hidden;
+  window.requestAnimationFrame = window.__raf;
+});
 r = await call('select_atoms', { atoms: [99] });
 check('bad atom numbers come back as a readable error', r.isError && /There is no atom 99/.test(r.text), r.text.slice(0, 60));
 check('no page errors', errors.length === 0, errors.join(' | '));

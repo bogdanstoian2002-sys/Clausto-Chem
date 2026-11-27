@@ -36,6 +36,7 @@ import { animationFor, type AnimSource } from '../Animator';
 import { renderGif, renderMp4, renderPicture } from '../video';
 import { saveFile } from '../save';
 import { SAMPLES } from '../samples';
+import { nextFrame } from '../frames';
 
 type Args = Record<string, unknown>;
 type Handler = (a: Args) => Promise<ToolContent[] | string> | ToolContent[] | string;
@@ -74,7 +75,6 @@ function commit(mol: Molecule, message: string, selection?: number[]) {
   if (selection) s.setSelection(selection);
 }
 
-const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
 async function blobToBase64(b: Blob): Promise<string> {
   const url = await new Promise<string>((resolve, reject) => {
