@@ -1,13 +1,26 @@
 //! Clausto desktop: the web app in a native window, plus a few commands the page calls through
 //! `window.__TAURI__`: files the app was opened with (double-click in Explorer/Finder), saving to Downloads,
 //! opening a real folder, running ClaustoAPI Python scripts over it with the user's own Python, and
-//! installing the Clausto connector in the Claude desktop app.
+//! installing the Clausto connector in the Claude desktop app. It also asks before closing a window
+//! whose molecule has unsaved edits.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use tauri::Manager;
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+/// The page has edits that are not saved to a file yet.
+#[derive(Default)]
+struct Unsaved(AtomicBool);
+
+/// The page reports its title (the open file) and whether it has unsaved edits.
+#[tauri::command]
+fn set_document(window: tauri::WebviewWindow, state: tauri::State<'_, Unsaved>, title: String, unsaved: bool) {
+    state.0.store(unsaved, Ordering::Relaxed);
+    let _ = window.set_title(&title);
+}
 
 /// Files waiting to be opened by the page (from the command line, or from Finder on macOS).
 #[derive(Default)]
@@ -294,7 +307,29 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Opened(Mutex::new(from_args)))
-        .invoke_handler(tauri::generate_handler![take_opened_files, save_file, install_claude_connector, open_folder, reread_folder, pick_script, python_info, run_script])
+        .manage(Unsaved::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if !window.state::<Unsaved>().0.load(Ordering::Relaxed) {
+                    return;
+                }
+                api.prevent_close();
+                let w = window.clone();
+                window
+                    .dialog()
+                    .message("The molecule has changes that are not saved. Close Clausto anyway?")
+                    .title("Unsaved changes")
+                    .kind(MessageDialogKind::Warning)
+                    .buttons(MessageDialogButtons::OkCancelCustom("Close without saving".into(), "Cancel".into()))
+                    .parent(window)
+                    .show(move |close| {
+                        if close {
+                            let _ = w.destroy();
+                        }
+                    });
+            }
+        })
+        .invoke_handler(tauri::generate_handler![set_document, take_opened_files, save_file, install_claude_connector, open_folder, reread_folder, pick_script, python_info, run_script])
         .build(tauri::generate_context!())
         .expect("error while starting Clausto")
         .run(|_app, _event| {

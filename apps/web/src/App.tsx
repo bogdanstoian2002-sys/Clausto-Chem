@@ -1,15 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Viewport, useDisplay, useEditor } from '@clausto/viewport';
 import { ELEMENTS, FRAGMENTS, angleDeg, dihedralDeg, distance, findBond, bondOrderName, formula, massAndElectrons, spinMismatch, spinName, type BondOrder } from '@clausto/core';
-import { parseByName, parseXyz, writeByFormat, parseGaussianLog, type WriteFormat } from '@clausto/io';
+import { parseByName, parseXyz, parseGaussianLog, type WriteFormat } from '@clausto/io';
 import { Results } from './Results';
 import { Outliner } from './Outliner';
 import { SearchPalette } from './SearchPalette';
 import { Animator } from './Animator';
-import { saveFile } from './save';
+import { baseName, saveFile, saveMolecule } from './save';
 import { renderPicture } from './video';
 import { ClaudeActivityPill, ClaudeButton } from './ai/ClaudePanel';
 import { initClaude } from './ai/bridge';
+import { watchUnsaved } from './unsaved';
 import { FolderPanel, useFolder, useFolderPicker } from './Folder';
 import { fullAppUrl, parseEmbedOptions } from './embed';
 import { useInstall } from './install';
@@ -76,11 +77,9 @@ import { SAMPLES } from './samples';
 
 const QUICK_ELEMENTS = ['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', 'X'];
 
-function download(name: string, text: string) {
-  void saveFile(name, text).then((note) => useEditor.getState().say(note));
+function saveAs(fmt: WriteFormat) {
+  void saveMolecule(fmt).then((note) => useEditor.getState().say(note));
 }
-
-const baseName = (f: string) => f.replace(/\.[^.]+$/, '') || 'molecule';
 
 /** Save the view as a PNG (2560 px wide, or transparent for slides). */
 export async function savePicture(transparent = false) {
@@ -109,7 +108,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
   const s = useEditor();
   const { canInstall, install } = useInstall();
   const hasAtoms = !!s.mol.atoms.length;
-  const save = (fmt: WriteFormat) => download(`${baseName(s.fileName)}.${fmt}`, writeByFormat(s.mol, fmt));
+  const save = saveAs;
   return (
     <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-card/80 px-2.5 backdrop-blur [grid-area:tb]">
       <div className="mr-1 flex items-center gap-2 pl-1 font-semibold tracking-tight text-primary">
@@ -803,6 +802,7 @@ const IMPORTANT = /saved|exported|export failed|failed|cleaned|could not|error|i
 function FullApp() {
   const fileInput = useRef<HTMLInputElement>(null);
   useEffect(() => initClaude(), []);
+  useEffect(() => watchUnsaved(), []);
   useEffect(() => {
     const open = () => fileInput.current?.click();
     window.addEventListener('clausto:open', open);
@@ -865,8 +865,7 @@ function FullApp() {
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        const s = useEditor.getState();
-        download(`${baseName(s.fileName)}.gjf`, writeByFormat(s.mol, 'gjf'));
+        saveAs('gjf');
       }
       if (!typing && e.key === '?') setHelp((h) => !h);
       if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'i' && !useEditor.getState().transform) useEditor.getState().addKeyframe();
@@ -900,10 +899,7 @@ function FullApp() {
           onClose={() => setPalette(false)}
           hooks={{
             onOpen: () => fileInput.current?.click(),
-            onSave: (fmt) => {
-              const s = useEditor.getState();
-              download(`${baseName(s.fileName)}.${fmt}`, writeByFormat(s.mol, fmt));
-            },
+            onSave: saveAs,
             onHelp: () => setHelp(true),
             onFolder: folderPicker.pick,
             onPicture: (t) => void savePicture(t),

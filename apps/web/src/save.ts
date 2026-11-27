@@ -1,3 +1,5 @@
+import { useEditor } from '@clausto/viewport';
+import { writeByFormat, type WriteFormat } from '@clausto/io';
 import { isDesktop, saveToDownloads } from './desktop';
 
 /**
@@ -108,4 +110,16 @@ export async function saveFile(name: string, data: string | ArrayBuffer): Promis
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
   return `Saved ${name}`;
+}
+
+/** The open file's name without its extension. */
+export const baseName = (f: string) => f.replace(/\.[^.]+$/, '') || 'molecule';
+
+/** Save the molecule as a structure file named after the open file; after that it counts as saved. */
+export async function saveMolecule(fmt: WriteFormat): Promise<string> {
+  const s = useEditor.getState();
+  const mol = s.mol;
+  const note = await saveFile(`${baseName(s.fileName)}.${fmt}`, writeByFormat(mol, fmt));
+  if (note.startsWith('Saved')) useEditor.getState().markSaved(mol);
+  return note;
 }

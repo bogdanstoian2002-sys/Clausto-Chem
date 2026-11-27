@@ -34,7 +34,7 @@ import { HARTREE_TO_EV, HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, parseByNa
 import type { ToolContent } from '@clausto/ai';
 import { animationFor, type AnimSource } from '../Animator';
 import { renderGif, renderMp4, renderPicture } from '../video';
-import { saveFile } from '../save';
+import { baseName, saveFile, saveMolecule } from '../save';
 import { SAMPLES } from '../samples';
 import { nextFrame } from '../frames';
 
@@ -44,7 +44,6 @@ type Handler = (a: Args) => Promise<ToolContent[] | string> | ToolContent[] | st
 const st = () => useEditor.getState();
 const label = (mol: Molecule, i: number) => `${mol.atoms[i]?.element}${i + 1}`;
 const f3 = (v: number) => (Math.abs(v) < 5e-5 ? '0.0000' : v.toFixed(4));
-const baseName = (f: string) => f.replace(/\.[^.]+$/, '') || 'molecule';
 
 /** 1-based atom number from Claude -> index, with a readable error. */
 function idx(mol: Molecule, n: unknown): number {
@@ -497,7 +496,7 @@ export const HANDLERS: Record<string, Handler> = {
     const exclude = Array.isArray(a.exclude_elements) ? (a.exclude_elements as string[]).map((x) => normalizeSymbol(String(x))) : undefined;
     const w = num(a.width);
     const width = w === undefined ? undefined : Math.min(3840, Math.max(320, w));
-    if (['gjf', 'xyz', 'mol', 'sdf'].includes(kind)) return saveFile(`${base}.${kind}`, writeByFormat(s.mol, kind as WriteFormat));
+    if (['gjf', 'xyz', 'mol', 'sdf'].includes(kind)) return saveMolecule(kind as WriteFormat);
     if (kind === 'png' || kind === 'png_transparent') {
       const t = kind === 'png_transparent';
       return withHidden(exclude, async () => {

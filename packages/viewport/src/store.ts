@@ -74,6 +74,10 @@ export interface EditorState {
   /** Direction to look from on the next framing (camera sits at target + dir), then cleared. */
   viewDir: Vec3 | null;
   fileName: string;
+  /** The molecule changed since it was opened or last saved as a structure file. */
+  unsaved: boolean;
+  /** Call after writing `mol` (default: the current molecule) to a structure file. */
+  markSaved: (mol?: Molecule) => void;
   message: string;
   /** Box-select rectangle in canvas pixels while dragging. */
   box: { x0: number; y0: number; x1: number; y1: number } | null;
@@ -158,6 +162,8 @@ export interface EditorState {
 }
 
 let history = new History<Molecule>(emptyMolecule());
+/** The molecule as it was last opened or saved; `unsaved` compares against it. */
+let saved = history.present;
 
 const ALIAS_KEY = 'clausto.aliases';
 function readAliases(): Record<string, string> {
@@ -188,7 +194,7 @@ function loadChemistry(): Promise<ChemEngine> {
 
 export const useEditor = create<EditorState>((set, get) => {
   const sync = (mol: Molecule, extra: Partial<EditorState> = {}) =>
-    set({ mol, canUndo: history.canUndo, canRedo: history.canRedo, playing: null, ...extra });
+    set({ mol, canUndo: history.canUndo, canRedo: history.canRedo, unsaved: history.present !== saved, playing: null, ...extra });
   const validSelection = (sel: number[], mol: Molecule) => sel.filter((i) => i < mol.atoms.length);
 
   return {
@@ -254,6 +260,11 @@ export const useEditor = create<EditorState>((set, get) => {
     frameRequest: 0,
     viewDir: null,
     fileName: 'untitled.gjf',
+    unsaved: false,
+    markSaved: (mol) => {
+      saved = mol ?? history.present;
+      set({ unsaved: history.present !== saved });
+    },
     message: '',
     box: null,
 
@@ -262,12 +273,14 @@ export const useEditor = create<EditorState>((set, get) => {
     revert: () => set({ mol: history.present }),
     load: (mol, fileName) => {
       history = new History(mol);
+      saved = mol;
       sync(mol, { log: null, mode: null, keyframes: [], playing: null, selection: [], fileName, frameRequest: get().frameRequest + 1, message: `Opened ${fileName}: ${mol.atoms.length} atoms` });
     },
     loadLog: (log, fileName) => {
       const frame = log.frames.length - 1;
       const mol = moleculeFromLog(log, frame);
       history = new History(mol);
+      saved = mol;
       const jobs = log.terminations.length;
       const ok = jobs > 0 && log.terminations.every(Boolean);
       sync(mol, {
@@ -288,6 +301,8 @@ export const useEditor = create<EditorState>((set, get) => {
       const fresh = moleculeFromLog(log, i);
       // keep the user's job settings and groups when stepping through the geometries
       const next = { ...fresh, job: mol.job, groups: mol.atoms.length === fresh.atoms.length ? mol.groups : [] };
+      // looking at another step is not an edit
+      if (history.present === saved) saved = next;
       history.replace(next);
       sync(next, { frame: i, mode: null });
     },

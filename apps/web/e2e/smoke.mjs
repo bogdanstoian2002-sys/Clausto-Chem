@@ -572,6 +572,22 @@ await page.evaluate(() => { delete window.claude; });
 await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'again.mol', mimeType: 'text/plain', buffer: Buffer.from(molText) });
 await page.waitForFunction(() => window.clausto.getState().fileName === 'again.mol');
 check('opens the .mol it saved', (await page.evaluate(() => window.clausto.getState().mol.atoms.length)) === 3);
+{
+  const title0 = await page.title();
+  const closing = () => page.evaluate(() => {
+    const e = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(e);
+    return { title: document.title, asks: e.defaultPrevented };
+  });
+  await page.evaluate(() => window.clausto.getState().setJob({ title: 'edited' }));
+  const edited = await closing();
+  const dl = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  await dl;
+  await page.waitForFunction(() => !window.clausto.getState().unsaved);
+  const saved = await closing();
+  check('title shows the file (• while unsaved); closing asks only with unsaved edits', title0 === 'again.mol – Clausto' && edited.title === '• again.mol – Clausto' && edited.asks && saved.title === title0 && !saved.asks, JSON.stringify({ title0, edited, saved }));
+}
 for (const [key, style] of [['3', 'tube'], ['4', 'wireframe'], ['1', 'ballstick']]) {
   await page.keyboard.press(key);
 }
@@ -620,12 +636,13 @@ await desk.addInitScript(() => {
   window.__TAURI__ = {
     core: {
       invoke: async (cmd, args) => {
-        calls.push({ cmd, name: args?.name, size: args?.data?.length });
+        calls.push({ cmd, name: args?.name, size: args?.data?.length, title: args?.title, unsaved: args?.unsaved });
         if (cmd === 'take_opened_files') return calls.filter((c) => c.cmd === cmd).length === 1 ? [{ name: 'opened.xyz', text: '3\nwater\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n' }] : [];
         if (cmd === 'save_file') return `/home/me/Downloads/${args.name}`;
         if (cmd === 'open_folder' || cmd === 'reread_folder') return window.__deskNative('folder');
         if (cmd === 'python_info') return { version: 'Python 3 (test)', templates: await window.__deskNative('templates') };
         if (cmd === 'run_script') return window.__deskNative('run', args.script);
+        if (cmd === 'set_document') return null;
         throw new Error(`unknown ${cmd}`);
       },
     },
@@ -635,6 +652,10 @@ await desk.addInitScript(() => {
 await desk.goto(`http://localhost:${port}/`);
 await desk.waitForFunction(() => window.clausto?.getState().fileName === 'opened.xyz');
 check('desktop: opens the file the app was started with', (await desk.evaluate(() => window.clausto.getState().mol.atoms.length)) === 3);
+await desk.evaluate(() => window.clausto.getState().setJob({ title: 'edited' }));
+await desk.waitForFunction(() => window.__deskCalls.some((c) => c.cmd === 'set_document' && c.unsaved));
+const docCalls = await desk.evaluate(() => window.__deskCalls.filter((c) => c.cmd === 'set_document').map((c) => `${c.title}|${c.unsaved}`));
+check('desktop: tells the window its title and when there are unsaved edits', docCalls.includes('opened.xyz – Clausto|false') && docCalls.at(-1) === '• opened.xyz – Clausto|true', docCalls.join(', '));
 await saveAs(desk, 'xyz');
 await desk.waitForFunction(() => window.__deskCalls.some((c) => c.cmd === 'save_file'));
 const deskSave = await desk.evaluate(() => ({ call: window.__deskCalls.find((c) => c.cmd === 'save_file'), msg: document.querySelector('.status')?.textContent ?? '', sw: navigator.serviceWorker?.controller ? 'yes' : 'no', install: !!document.querySelector('button[title*="Install"]') }));
