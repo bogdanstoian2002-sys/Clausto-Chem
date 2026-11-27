@@ -60,6 +60,15 @@ await page.keyboard.press('Control+z');
 await page.keyboard.press('Control+z');
 check('undo brings back the original hydrogens', (await state()).n === 21);
 
+// Molecule info: formula and molar mass; a multiplicity that can't fit the electron count is flagged
+const info = await page.getByLabel('Molecule', { exact: true }).innerText();
+check('shows the formula and molar mass', /C9H8O4/.test(info.replace(/\s/g, '')) && info.includes('180.16 g/mol') && info.includes('neutral, singlet'), info);
+await page.getByLabel('Multiplicity').fill('2');
+const warn = await page.locator('#spin-warning').innerText().catch(() => '');
+await page.getByLabel('Multiplicity').fill('1');
+await page.evaluate(() => document.activeElement?.blur());
+check('warns that 94 electrons cannot be a doublet', /94 electrons cannot be a doublet/.test(warn) && !(await page.locator('#spin-warning').count()), warn);
+
 // click on the centre of the canvas should pick an atom or clear the selection without errors
 const canvas = page.locator('canvas').first();
 const box = await canvas.boundingBox();

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Viewport, useDisplay, useEditor } from '@clausto/viewport';
-import { ELEMENTS, FRAGMENTS, angleDeg, dihedralDeg, distance, findBond, bondOrderName, type BondOrder } from '@clausto/core';
+import { ELEMENTS, FRAGMENTS, angleDeg, dihedralDeg, distance, findBond, bondOrderName, formula, massAndElectrons, spinMismatch, spinName, type BondOrder } from '@clausto/core';
 import { parseByName, parseXyz, writeByFormat, parseGaussianLog, type WriteFormat } from '@clausto/io';
 import { Results } from './Results';
 import { Outliner } from './Outliner';
@@ -43,6 +43,7 @@ import {
   WandSparklesIcon,
   PaletteIcon,
   ImageIcon,
+  TriangleAlertIcon,
   EyeIcon,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
@@ -429,6 +430,37 @@ function ViewOverlay() {
 }
 
 
+/** C9H8O4 with real subscripts. */
+function Formula({ text }: { text: string }) {
+  return <>{text.split(/(\d+)/).map((p, i) => (/^\d+$/.test(p) ? <sub key={i}>{p}</sub> : p))}</>;
+}
+
+/** Formula and molar mass of the selection (or the whole molecule), plus charge and spin. */
+function MoleculeInfo() {
+  const mol = useEditor((s) => s.mol);
+  const sel = useEditor((s) => s.selection);
+  if (!mol.atoms.length) return null;
+  const idx = sel.length ? sel.filter((i) => i < mol.atoms.length) : mol.atoms.map((_, i) => i);
+  const f = formula(mol, idx);
+  const { mass } = massAndElectrons(mol, idx);
+  const { charge, multiplicity } = mol.job;
+  return (
+    <div className="mb-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-muted-foreground" aria-label={sel.length ? 'Selected atoms' : 'Molecule'}>
+      {f && (
+        <span className="text-[13px] font-semibold text-foreground [&_sub]:text-[0.72em]">
+          <Formula text={f} />
+        </span>
+      )}
+      <span>{mass.toFixed(2)} g/mol</span>
+      {!sel.length && (
+        <span>
+          · {charge === 0 ? 'neutral' : `charge ${charge > 0 ? '+' : ''}${charge}`}, {spinName(multiplicity)}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function Measurements() {
   const mol = useEditor((s) => s.mol);
   const sel = useEditor((s) => s.selection);
@@ -450,6 +482,7 @@ function Measurements() {
           {sel.length ? `${sel.length} of ${mol.atoms.length} atoms` : `${mol.atoms.length} atoms`}
         </span>
       </h3>
+      <MoleculeInfo />
       {kind ? (
         <label className="measure-edit rounded-lg border border-border bg-background/50 p-3">
           <span className="flex items-baseline justify-between gap-2">
@@ -526,6 +559,7 @@ function SelectionActions() {
 function JobPanel() {
   const job = useEditor((s) => s.mol.job);
   const setJob = useEditor((s) => s.setJob);
+  const spin = useEditor((s) => spinMismatch(s.mol));
   return (
     <section>
       <h3>Gaussian job</h3>
@@ -551,6 +585,12 @@ function JobPanel() {
           <input type="number" min={1} value={job.multiplicity} onChange={(e) => setJob({ multiplicity: Math.max(1, Number.parseInt(e.target.value || '1', 10)) })} />
         </label>
       </div>
+      {spin && (
+        <p role="alert" className="mt-2 flex gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning" id="spin-warning">
+          <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
+          {spin}
+        </p>
+      )}
     </section>
   );
 }

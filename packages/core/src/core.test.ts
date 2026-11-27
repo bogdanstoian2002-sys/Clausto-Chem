@@ -113,3 +113,20 @@ describe('localAxes', () => {
     expect(dot(g.x, g.x)).toBeCloseTo(1, 9);
   });
 });
+
+describe('mass, electrons and spin', () => {
+  it('weighs water and checks the multiplicity against the electron count', async () => {
+    const { massAndElectrons, spinMismatch } = await import('./molecule');
+    const w = parseWaterLike();
+    expect(massAndElectrons(w).mass).toBeCloseTo(18.015, 2);
+    expect(massAndElectrons(w).electrons).toBe(10);
+    expect(spinMismatch(w)).toBeNull();
+    expect(spinMismatch({ ...w, job: { ...w.job, multiplicity: 2 } })).toMatch(/10 electrons cannot be a doublet/);
+    expect(spinMismatch({ ...w, job: { ...w.job, charge: 1, multiplicity: 2 } })).toBeNull();
+  });
+});
+
+function parseWaterLike() {
+  const m = emptyMolecule();
+  return { ...m, atoms: [{ element: 'O', position: [0, 0, 0] as [number, number, number] }, { element: 'H', position: [0.96, 0, 0] as [number, number, number] }, { element: 'H', position: [-0.24, 0.93, 0] as [number, number, number] }] };
+}

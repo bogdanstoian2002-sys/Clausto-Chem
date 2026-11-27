@@ -196,3 +196,32 @@ export function formula(mol: Molecule, indices: number[]): string {
   });
   return keys.map((k) => k + (count.get(k)! > 1 ? count.get(k) : '')).join('');
 }
+
+/** Molar mass (g/mol, average isotopic masses) and electron count of the neutral atoms; dummies count zero. */
+export function massAndElectrons(mol: Molecule, indices?: number[]): { mass: number; electrons: number } {
+  let mass = 0;
+  let electrons = 0;
+  for (const i of indices ?? mol.atoms.keys()) {
+    const e = mol.atoms[i]?.element;
+    if (!e || isDummySymbol(e)) continue;
+    const info = element(e);
+    mass += info?.mass ?? 0;
+    electrons += info?.z ?? 0;
+  }
+  return { mass, electrons };
+}
+
+/** Gaussian refuses a multiplicity whose parity does not match the electron count (e.g. a singlet with an odd count). */
+export function spinMismatch(mol: Molecule): string | null {
+  if (!mol.atoms.length) return null;
+  const n = massAndElectrons(mol).electrons - mol.job.charge;
+  const m = mol.job.multiplicity;
+  if (n < 0) return `A charge of ${mol.job.charge} leaves no electrons`;
+  if (m - 1 > n) return `Multiplicity ${m} needs at least ${m - 1} unpaired electrons, but there are only ${n} electrons`;
+  if ((n % 2 === 0) !== (m % 2 === 1)) return `${n} electrons cannot be a ${spinName(m)}: use multiplicity ${n % 2 ? '2 (doublet)' : '1 (singlet)'} or change the charge`;
+  return null;
+}
+
+export function spinName(m: number): string {
+  return ['', 'singlet', 'doublet', 'triplet', 'quartet', 'quintet', 'sextet', 'septet', 'octet'][m] ?? `multiplicity ${m}`;
+}
