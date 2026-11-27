@@ -45,6 +45,7 @@ import {
   ImageIcon,
   TriangleAlertIcon,
   EyeIcon,
+  AtomIcon,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
 import { Tip, TooltipProvider } from './components/ui/tooltip';
@@ -119,7 +120,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
             File <ChevronDownIcon className="size-3.5! opacity-60" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent className="w-60">
+        <DropdownMenuContent className="w-72">
           <DropdownMenuItem onSelect={onOpen}>
             <FileUpIcon /> Open file… <DropdownMenuShortcut>Ctrl O</DropdownMenuShortcut>
           </DropdownMenuItem>
@@ -159,7 +160,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
             <ImageIcon /> Save picture (.png) <DropdownMenuShortcut>Ctrl P</DropdownMenuShortcut>
           </DropdownMenuItem>
           <DropdownMenuItem disabled={!hasAtoms} onSelect={() => void savePicture(true)}>
-            <ImageIcon /> Save picture, transparent background
+            <ImageIcon /> Save picture, transparent <DropdownMenuShortcut>Ctrl Shift P</DropdownMenuShortcut>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -365,6 +366,58 @@ function StageMenu() {
 }
 
 /** Floating controls over the 3D view: current fragment (like GaussView), display style, object/edit mode. */
+/** Shown on an empty workspace: the three ways to get started. */
+function EmptyState() {
+  const s = useEditor();
+  const cur = currentFragmentLabel(s.addType);
+  if (s.mol.atoms.length) return null;
+  const pickSample = (name: string) => {
+    const sm = SAMPLES.find((x) => x.name === name);
+    if (sm) s.load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`);
+  };
+  return (
+    <div className="pointer-events-none absolute inset-0 grid place-items-center p-6">
+      <div className="pointer-events-auto w-full max-w-sm rounded-2xl border border-border bg-card/85 p-5 text-center shadow-xl backdrop-blur" role="region" aria-label="Get started">
+        <div className="mx-auto mb-3 grid size-10 place-items-center rounded-xl bg-primary/15 text-primary">
+          <AtomIcon className="size-5" />
+        </div>
+        <h2 className="text-sm font-semibold">Empty workspace</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {s.tool === 'add' ? (
+            <>
+              Click anywhere to place <b className="font-medium text-foreground">{cur.name}</b> ({cur.detail.toLowerCase()}), then drag from an atom to grow the next one.
+            </>
+          ) : (
+            'Build a molecule atom by atom, or open a structure or a Gaussian output.'
+          )}
+        </p>
+        <div className="mt-4 grid gap-2 sm:grid-cols-2">
+          <Button
+            variant="default"
+            onClick={() => {
+              s.setTool('add');
+              window.dispatchEvent(new Event('clausto:builder'));
+            }}
+          >
+            <AtomIcon /> Pick an element
+          </Button>
+          <Button variant="outline" onClick={() => window.dispatchEvent(new Event('clausto:open'))}>
+            <FolderOpenIcon /> Open a file
+          </Button>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <span>Or try</span>
+          {['Water', 'Benzene', 'Caffeine'].map((n) => (
+            <button key={n} className="cursor-pointer text-primary hover:underline" onClick={() => pickSample(n)}>
+              {n}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ViewOverlay() {
   const s = useEditor();
   const cur = currentFragmentLabel(s.addType);
@@ -377,6 +430,7 @@ function ViewOverlay() {
   }, []);
   return (
     <>
+      <EmptyState />
       {s.tool === 'add' && (
         <button
           onClick={() => window.dispatchEvent(new Event('clausto:builder'))}
@@ -736,6 +790,11 @@ const IMPORTANT = /saved|exported|export failed|failed|cleaned|could not|error|i
 
 function FullApp() {
   const fileInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const open = () => fileInput.current?.click();
+    window.addEventListener('clausto:open', open);
+    return () => window.removeEventListener('clausto:open', open);
+  }, []);
   const message = useEditor((s) => s.message);
   const transform = useEditor((s) => s.transform);
   const box = useEditor((s) => s.box);

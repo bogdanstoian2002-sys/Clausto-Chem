@@ -42,7 +42,7 @@ export function broom(OCL: OCLModule, input: Molecule, opts: BroomOptions = {}):
   if (frozenCount > 0 || isMetal.some(Boolean)) {
     const guessedLite = assignBondOrders(input);
     const why = isMetal.some(Boolean) ? 'metal atoms' : 'frozen atoms';
-    const frozenNote = frozenCount ? `, ${frozenCount} atom(s) frozen` : '';
+    const frozenNote = frozenCount ? `, ${frozenCount} atom${frozenCount === 1 ? '' : 's'} frozen` : '';
     const u = uffClean({ ...input, bonds: guessedLite.bonds }, held);
     const r = u ?? liteClean(mol, held);
     return {
@@ -125,7 +125,7 @@ export function broom(OCL: OCLModule, input: Molecule, opts: BroomOptions = {}):
   // keep the user's bond orders; only fill in guessed double/triple bonds where they had singles
   const guessed = assignBondOrders(input);
   const out: Molecule = { ...input, bonds: guessed.bonds, atoms: input.atoms.map((a, i) => ({ ...a, position: pos[i] })) };
-  const heldNote = held.size ? `, ${held.size} dummy atom(s) left in place` : '';
+  const heldNote = held.size ? `, ${held.size} dummy atom${held.size === 1 ? '' : 's'} left in place` : '';
   return {
     mol: out,
     energyBefore,

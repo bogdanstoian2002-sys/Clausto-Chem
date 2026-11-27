@@ -413,7 +413,7 @@ export function Controller() {
         st.setSelection(inside, e.shiftKey);
         st.setBoxSelecting(false);
         useEditor.setState({ box: null });
-        st.say(`Selected ${inside.length} atom(s)`);
+        st.say(`Selected ${inside.length} atom${inside.length === 1 ? '' : 's'}`);
         return;
       }
       if (e.target !== el) return; // released over a panel or popup, not a click in the scene

@@ -121,7 +121,7 @@ export function SearchPalette({ open, onClose, hooks }: { open: boolean; onClose
   const aliases = useEditor((s) => s.aliases);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const items = useMemo(() => (open ? buildItems(hooks) : []), [open, mol, log, aliases]);
-  const { matches, suggestions } = useMemo(() => search(items, query, (i) => `${i.label} ${i.keywords ?? ''}`, 40), [items, query]);
+  const { matches, suggestions } = useMemo(() => search(items, query, (i) => `${i.label} ${i.keywords ?? ''}`, 40, (i) => i.label), [items, query]);
   const list = (query.trim() ? matches : matches.slice(0, 12)).map((r) => r.item);
 
   useEffect(() => {

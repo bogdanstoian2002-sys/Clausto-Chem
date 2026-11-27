@@ -319,7 +319,7 @@ export const useEditor = create<EditorState>((set, get) => {
     deleteSelected: () => {
       const { selection, mol } = get();
       if (!selection.length) return;
-      sync(history.push(deleteAtoms(mol, selection)), { selection: [], message: `Deleted ${selection.length} atom(s)` });
+      sync(history.push(deleteAtoms(mol, selection)), { selection: [], message: `Deleted ${selection.length} atom${selection.length === 1 ? '' : 's'}` });
     },
     addAtomNear: (bondTo) => {
       const { mol, addType } = get();
@@ -430,7 +430,7 @@ export const useEditor = create<EditorState>((set, get) => {
       if (!selection.length) return set({ message: 'Select atoms to freeze first' });
       const sel = new Set(selection);
       const atoms = mol.atoms.map((a, i) => (sel.has(i) ? (frozen ? { ...a, frozen: true } : (({ frozen: _f, ...rest }) => rest)(a)) : a));
-      sync(history.push({ ...mol, atoms }), { message: `${frozen ? 'Froze' : 'Unfroze'} ${selection.length} atom(s)${frozen ? '; the broom will not move them' : ''}` });
+      sync(history.push({ ...mol, atoms }), { message: `${frozen ? 'Froze' : 'Unfroze'} ${selection.length} atom${selection.length === 1 ? '' : 's'}${frozen ? '; the broom will not move them' : ''}` });
     },
     addHydrogens: () => {
       const { mol, selection } = get();
