@@ -99,8 +99,9 @@ export function ClaudeButton() {
           </Button>
         </PopoverTrigger>
       </Tip>
-      <PopoverContent align="end" className="w-[min(380px,calc(100vw-1.5rem))] p-0" aria-label="Work with Claude">
-        <div className="flex items-start gap-3 border-b border-border p-3.5">
+      {/* header, switch and footer stay put; the steps scroll when the window is short */}
+      <PopoverContent align="end" className="flex w-[min(380px,calc(100vw-1.5rem))] flex-col overflow-hidden p-0" aria-label="Work with Claude">
+        <div className="flex shrink-0 items-start gap-3 border-b border-border p-3.5">
           <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
             <SparklesIcon className="size-4.5" />
           </div>
@@ -109,7 +110,7 @@ export function ClaudeButton() {
             <p className="mt-0.5 text-xs text-muted-foreground">Ask Claude in the Claude app to build, animate and export here. You see every change and can undo it.</p>
           </div>
         </div>
-        <label className="flex cursor-pointer items-center justify-between gap-3 border-b border-border px-3.5 py-3">
+        <label className="flex shrink-0 cursor-pointer items-center justify-between gap-3 border-b border-border px-3.5 py-3">
           <span>
             <span className="block text-[13px] font-medium">Let Claude use Clausto</span>
             <span className={cn('flex items-center gap-1.5 text-xs', status === 'connected' ? 'text-success' : 'text-muted-foreground')}>
@@ -121,16 +122,16 @@ export function ClaudeButton() {
           <Switch checked={enabled} onCheckedChange={setEnabled} aria-label="Let Claude use Clausto" />
         </label>
         {foreignSite && (
-          <p className="m-0 flex gap-2 border-b border-border bg-warning/10 px-3.5 py-2.5 text-xs text-warning">
-            <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
-            <span>
-              The connector only accepts the Clausto desktop app, your own computer (localhost) and the Clausto website. To use it on {location.host}, add{' '}
-              <span className="font-mono">{location.origin}</span> in the Clausto extension's settings in the Claude app.
-            </span>
-          </p>
+          <div className="grid shrink-0 gap-1.5 border-b border-border bg-warning/10 px-3.5 py-2.5 text-xs text-warning">
+            <p className="m-0 flex gap-2">
+              <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
+              <span>The connector does not accept this address yet. Use the Clausto desktop app or website, or add this address under Other Clausto websites in the Clausto extension's settings:</span>
+            </p>
+            <Copyable text={location.origin} className="break-all font-mono text-[11px] text-foreground" />
+          </div>
         )}
 
-        <div className="max-h-[min(60vh,460px)] overflow-y-auto p-3.5 text-xs">
+        <div className="min-h-0 flex-1 overflow-y-auto p-3.5 text-xs">
           {status !== 'connected' ? (
             <ol className="grid list-none gap-3 p-0">
               <li className="flex gap-2.5">
@@ -207,7 +208,7 @@ export function ClaudeButton() {
             </div>
           )}
         </div>
-        <p className="border-t border-border px-3.5 py-2.5 text-[11px] text-muted-foreground">
+        <p className="shrink-0 border-t border-border px-3.5 py-2.5 text-[11px] text-muted-foreground">
           The connection stays on this computer. Claude sees only what it asks Clausto for: the molecule, results and pictures of the view.
         </p>
       </PopoverContent>
