@@ -33,6 +33,8 @@ import {
   attachFragment,
   freeSpot,
   neighbors,
+  addHydrogens,
+  removeHydrogens,
 } from '@clausto/core';
 
 export type RenderStyle = 'ballstick' | 'spacefill' | 'tube' | 'wireframe';
@@ -109,6 +111,10 @@ export interface EditorState {
   freezeSelected: (frozen: boolean) => void;
   /** Run the broom (force-field clean-up). Loads the chemistry engine on first use. */
   runBroom: () => Promise<void>;
+  /** Fill missing valences with H (the selected atoms, or all). */
+  addHydrogens: () => void;
+  /** Delete hydrogens (on the selected atoms, or all). */
+  removeHydrogens: () => void;
   busy: boolean;
   /** Parsed Gaussian output, when a .log/.out file is open. */
   log: GaussianLog | null;
@@ -425,6 +431,18 @@ export const useEditor = create<EditorState>((set, get) => {
       const sel = new Set(selection);
       const atoms = mol.atoms.map((a, i) => (sel.has(i) ? (frozen ? { ...a, frozen: true } : (({ frozen: _f, ...rest }) => rest)(a)) : a));
       sync(history.push({ ...mol, atoms }), { message: `${frozen ? 'Froze' : 'Unfroze'} ${selection.length} atom(s)${frozen ? '; the broom will not move them' : ''}` });
+    },
+    addHydrogens: () => {
+      const { mol, selection } = get();
+      const r = addHydrogens(mol, selection);
+      if (!r.added) return set({ message: selection.length ? 'The selected atoms already have all their bonds' : 'No hydrogens missing: every atom already has its usual number of bonds' });
+      sync(history.push(r.mol), { message: `Added ${r.added} hydrogen${r.added === 1 ? '' : 's'}${selection.length ? ' to the selected atoms' : ''}. The broom tidies the geometry.` });
+    },
+    removeHydrogens: () => {
+      const { mol, selection } = get();
+      const r = removeHydrogens(mol, selection);
+      if (!r.removed) return set({ message: 'No hydrogens to remove' });
+      sync(history.push(r.mol), { selection: [], message: `Removed ${r.removed} hydrogen${r.removed === 1 ? '' : 's'}${selection.length ? ' around the selection' : ''}` });
     },
     runBroom: async () => {
       if (get().busy) return;

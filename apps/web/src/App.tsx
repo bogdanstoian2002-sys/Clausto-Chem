@@ -290,6 +290,12 @@ function ToolRail() {
           <WandSparklesIcon />
         </Button>
       </Tip>
+      <RailButton label={s.selection.length ? 'Add hydrogens to the selected atoms' : 'Add missing hydrogens'} onClick={s.addHydrogens} disabled={!s.mol.atoms.length}>
+        <span className="text-[13px] font-semibold tracking-tight">+H</span>
+      </RailButton>
+      <RailButton label={s.selection.length ? 'Remove hydrogens around the selection' : 'Remove all hydrogens'} onClick={s.removeHydrogens} disabled={!s.mol.atoms.some((a) => a.element === 'H')}>
+        <span className="text-[13px] font-semibold tracking-tight">−H</span>
+      </RailButton>
     </nav>
   );
 }

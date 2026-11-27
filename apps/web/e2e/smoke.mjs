@@ -50,6 +50,16 @@ let s = await state();
 check('loads the aspirin sample', s.n === 21, `${s.n} atoms`);
 if (outDir) await page.screenshot({ path: join(outDir, 'clausto-start.png') });
 
+// +H / −H on the rail: strip all hydrogens, then put back the same number
+await page.getByRole('button', { name: 'Remove all hydrogens' }).click();
+const stripped = await page.evaluate(() => window.clausto.getState().mol.atoms.length);
+await page.getByRole('button', { name: 'Add missing hydrogens' }).click();
+const refilled = await page.evaluate(() => window.clausto.getState().mol.atoms.filter((a) => a.element === 'H').length);
+check('−H removes all 8 H of aspirin and +H puts 8 back', stripped === 13 && refilled === 8, `${stripped} heavy, ${refilled} H`);
+await page.keyboard.press('Control+z');
+await page.keyboard.press('Control+z');
+check('undo brings back the original hydrogens', (await state()).n === 21);
+
 // click on the centre of the canvas should pick an atom or clear the selection without errors
 const canvas = page.locator('canvas').first();
 const box = await canvas.boundingBox();

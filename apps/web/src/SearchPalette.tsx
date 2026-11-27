@@ -41,6 +41,8 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   cmd('Undo', 'Ctrl+Z', s.undo);
   cmd('Redo', 'Ctrl+Shift+Z', s.redo);
   cmd('Clean up geometry (broom)', 'Command', () => void s.runBroom(), 'optimize optimise force field mmff minimize tidy');
+  cmd('Add hydrogens', 'Command', () => s.addHydrogens(), 'add h fill valence saturate protonate hydrogen');
+  cmd('Remove hydrogens', 'Command', () => s.removeHydrogens(), 'delete strip h hydrogen');
   cmd('Select all atoms', 'A', s.selectAll);
   cmd('Deselect all', 'Alt+A', s.clearSelection, 'clear selection none');
   cmd('Box select', 'B', () => s.setBoxSelecting(true), 'rectangle marquee');

@@ -11,3 +11,4 @@ export * from './bondorders';
 export * from './search';
 export * from './animation';
 export * from './atomtypes';
+export * from './hydrogens';
