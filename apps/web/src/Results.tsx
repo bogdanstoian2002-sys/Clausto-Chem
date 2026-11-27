@@ -1,4 +1,5 @@
 import { useEditor } from '@clausto/viewport';
+import { SkipBackIcon, SkipForwardIcon } from 'lucide-react';
 import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, type GaussianLog } from '@clausto/io';
 
 const fmtE = (v?: number) => (v === undefined ? '—' : v.toFixed(6));
@@ -150,9 +151,9 @@ export function Results() {
             {f?.optimized && <span className="tag">optimised</span>}
           </label>
           <div className="row-inline">
-            <button onClick={() => setFrame(0)} title="First step">⏮</button>
+            <button onClick={() => setFrame(0)} title={log.irc ? 'First point' : 'First step'} aria-label={log.irc ? 'First point' : 'First step'}><SkipBackIcon className="size-3.5" /></button>
             <input id="step-slider" type="range" min={0} max={log.frames.length - 1} value={frame} onChange={(e) => setFrame(+e.target.value)} />
-            <button onClick={() => setFrame(log.frames.length - 1)} title="Final geometry">⏭</button>
+            <button onClick={() => setFrame(log.frames.length - 1)} title={log.irc ? 'Last point' : 'Final geometry'} aria-label={log.irc ? 'Last point' : 'Final geometry'}><SkipForwardIcon className="size-3.5" /></button>
           </div>
           <EnergyChart log={log} frame={frame} onPick={setFrame} />
           {crit && (

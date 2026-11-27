@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react';
+import { PlayIcon, SquareIcon } from 'lucide-react';
 import { LIGHTING_LABEL, MATERIAL_LABEL, QUALITY_LABEL, useDisplay } from '@clausto/viewport';
 import { ElementList, useElementsPresent } from './DisplayPanel';
 import { HARTREE_TO_KCAL } from '@clausto/io';
 import { exportGlb, exportStill, useEditor } from '@clausto/viewport';
 import { canRecordVideo, canSaveMp4, recordAnimation, renderGif, renderMp4 } from './video';
-import { saveFile } from './save';
+import { baseName, saveFile } from './save';
 import { components, keyframeBonds, rigidKeyframeAnimation, trajectoryAnimation, vibrationAnimation, type AtomAnimation, type Bond, type Molecule } from '@clausto/core';
 
 export type AnimSource = 'keyframes' | 'vibration' | 'optimisation' | 'still';
-
-const baseName = (f: string) => f.replace(/\.[^.]+$/, '') || 'molecule';
 
 /**
  * Pieces that should turn as one between keyframes: your groups, then each remaining separate molecule.
@@ -340,7 +339,7 @@ export function Animator() {
 
       <div className="row-inline" style={{ marginTop: 8 }}>
         {effective !== 'still' && (
-          <button id="anim-play" onClick={() => (playing ? play(null) : build()?.anim && play(build()!.anim))}>{playing ? '■ Stop' : '▶ Preview'}</button>
+          <button id="anim-play" onClick={() => (playing ? play(null) : build()?.anim && play(build()!.anim))}>{playing ? <><SquareIcon className="size-3 fill-current" /> Stop</> : <><PlayIcon className="size-3 fill-current" /> Preview</>}</button>
         )}
         <button id="export-glb" className="broom" onClick={onExport} disabled={busy}>
           Export .glb for PowerPoint
