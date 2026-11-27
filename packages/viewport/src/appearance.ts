@@ -1,10 +1,15 @@
 import { element, isDummySymbol, type Molecule, type Vec3, perpendicular, normalize, sub, cross, neighbors } from '@clausto/core';
 import type { RenderStyle } from './store';
+import { useDisplay } from './display';
 
 /** Single-bond tube radius (Å) per style; multiple bonds scale from it. */
 export const BOND_SCALE: Record<RenderStyle, number> = { ballstick: 1, spacefill: 1, tube: 1.4, wireframe: 0.3 };
 
 export function atomRadius(symbol: string, style: RenderStyle): number {
+  return baseAtomRadius(symbol, style) * (style === 'tube' || style === 'wireframe' ? useDisplay.getState().bondScale : useDisplay.getState().atomScale);
+}
+
+function baseAtomRadius(symbol: string, style: RenderStyle): number {
   if (style === 'tube') return 0.11 * BOND_SCALE.tube;
   if (style === 'wireframe') return isDummySymbol(symbol) ? 0.08 : 0.045;
   if (isDummySymbol(symbol)) return style === 'spacefill' ? 0.35 : 0.18;
@@ -15,6 +20,10 @@ export function atomRadius(symbol: string, style: RenderStyle): number {
 export const showsBonds = (style: RenderStyle) => style !== 'spacefill';
 
 export function atomColor(symbol: string): string {
+  return useDisplay.getState().colors[symbol] ?? defaultAtomColor(symbol);
+}
+
+export function defaultAtomColor(symbol: string): string {
   return element(symbol)?.color ?? '#ff1493';
 }
 
@@ -31,7 +40,7 @@ export interface Segment {
 
 /** Split each bond into two half-cylinders coloured by atom, with parallel tubes for double/triple bonds. */
 export function bondSegments(mol: Molecule, style: RenderStyle = 'ballstick'): Segment[] {
-  const scale = BOND_SCALE[style];
+  const scale = BOND_SCALE[style] * useDisplay.getState().bondScale;
   const out: Segment[] = [];
   mol.bonds.forEach((b, bond) => {
     const A = mol.atoms[b.a];

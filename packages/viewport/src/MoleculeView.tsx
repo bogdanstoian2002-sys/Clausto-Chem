@@ -5,14 +5,50 @@ import { atomColor, atomRadius, bondSegments, showsBonds } from './appearance';
 
 export { atomColor, atomRadius, bondSegments };
 import { pickTargets } from './pick';
+import { MATERIAL_PBR, QUALITY_DETAIL, useDisplay } from './display';
+
+const geoCache = new Map<string, THREE.BufferGeometry>();
+function sphereFor(q: keyof typeof QUALITY_DETAIL) {
+  const k = `s${q}`;
+  if (!geoCache.has(k)) geoCache.set(k, new THREE.SphereGeometry(1, ...QUALITY_DETAIL[q].sphere));
+  return geoCache.get(k)!;
+}
+function cylinderFor(q: keyof typeof QUALITY_DETAIL) {
+  const k = `c${q}`;
+  if (!geoCache.has(k)) geoCache.set(k, new THREE.CylinderGeometry(1, 1, 1, QUALITY_DETAIL[q].cylinder, 1, true));
+  return geoCache.get(k)!;
+}
+
+let toonRamp: THREE.DataTexture | null = null;
+function ramp() {
+  if (!toonRamp) {
+    toonRamp = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255, 170, 170, 170, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat);
+    toonRamp.minFilter = toonRamp.magFilter = THREE.NearestFilter;
+    toonRamp.needsUpdate = true;
+  }
+  return toonRamp;
+}
+
+/** The atom/bond material for the chosen look. */
+function LookMaterial({ bond = false }: { bond?: boolean }) {
+  const material = useDisplay((s) => s.material);
+  const opacity = useDisplay((s) => s.opacity);
+  const transparent = opacity < 0.995;
+  const common = { transparent, opacity, depthWrite: !transparent || opacity > 0.6 };
+  const pbr = MATERIAL_PBR[material];
+  if (material === 'toon') return <meshToonMaterial key="toon" gradientMap={ramp()} {...common} />;
+  if (material === 'glossy') return <meshPhysicalMaterial key="glossy" roughness={pbr.roughness} metalness={pbr.metalness} clearcoat={1} clearcoatRoughness={0.06} {...common} />;
+  return <meshStandardMaterial key={material} roughness={bond ? Math.min(1, pbr.roughness + 0.05) : pbr.roughness} metalness={pbr.metalness} {...common} />;
+}
+
 
 const sphereGeo = new THREE.SphereGeometry(1, 32, 24);
-const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1, true);
 const UP = new THREE.Vector3(0, 1, 0);
 
 function Atoms() {
   const mol = useEditor((s) => s.mol);
   const style = useEditor((s) => s.style);
+  const { hidden, colors, atomScale, bondScale, quality } = useDisplay();
   const ref = useRef<THREE.InstancedMesh>(null!);
   const n = mol.atoms.length;
   useLayoutEffect(() => {
@@ -20,7 +56,7 @@ function Atoms() {
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     mol.atoms.forEach((a, i) => {
-      const r = atomRadius(a.element, style);
+      const r = hidden.includes(a.element) ? 0 : atomRadius(a.element, style);
       m.makeScale(r, r, r).setPosition(a.position[0], a.position[1], a.position[2]);
       mesh.setMatrixAt(i, m);
       mesh.setColorAt(i, c.set(atomColor(a.element)));
@@ -30,10 +66,10 @@ function Atoms() {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
     pickTargets.atoms = mesh;
-  }, [mol, style, n]);
+  }, [mol, style, n, hidden, colors, atomScale, bondScale, quality]);
   return (
-    <instancedMesh key={Math.max(16, 2 ** Math.ceil(Math.log2(n + 1)))} ref={ref} args={[sphereGeo, undefined, Math.max(16, 2 ** Math.ceil(Math.log2(n + 1)))]} frustumCulled={false}>
-      <meshStandardMaterial roughness={0.32} metalness={0.05} />
+    <instancedMesh key={`${quality}-${Math.max(16, 2 ** Math.ceil(Math.log2(n + 1)))}`} ref={ref} args={[sphereFor(quality), undefined, Math.max(16, 2 ** Math.ceil(Math.log2(n + 1)))]} frustumCulled={false}>
+      <LookMaterial />
     </instancedMesh>
   );
 }
@@ -41,7 +77,12 @@ function Atoms() {
 function Bonds() {
   const mol = useEditor((s) => s.mol);
   const style = useEditor((s) => s.style);
-  const segs = useMemo(() => bondSegments(mol, style), [mol, style]);
+  const { hidden, colors, bondScale, quality } = useDisplay();
+  const segs = useMemo(
+    () => bondSegments(mol, style).filter((s) => !s.ends.flat().some((j) => hidden.includes(mol.atoms[j]?.element))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mol, style, hidden, colors, bondScale],
+  );
   const ref = useRef<THREE.InstancedMesh>(null!);
   const cap = Math.max(16, 2 ** Math.ceil(Math.log2(segs.length + 1)));
   useLayoutEffect(() => {
@@ -67,8 +108,8 @@ function Bonds() {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }, [segs]);
   return (
-    <instancedMesh key={cap} ref={ref} args={[cylGeo, undefined, cap]} frustumCulled={false} raycast={() => null}>
-      <meshStandardMaterial roughness={0.4} metalness={0.05} />
+    <instancedMesh key={`${quality}-${cap}`} ref={ref} args={[cylinderFor(quality), undefined, cap]} frustumCulled={false} raycast={() => null}>
+      <LookMaterial bond />
     </instancedMesh>
   );
 }

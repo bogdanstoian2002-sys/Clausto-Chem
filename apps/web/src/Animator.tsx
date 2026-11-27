@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { LIGHTING_LABEL, MATERIAL_LABEL, QUALITY_LABEL, useDisplay } from '@clausto/viewport';
+import { ElementList, useElementsPresent } from './DisplayPanel';
+import { HARTREE_TO_KCAL } from '@clausto/io';
 import { exportGlb, exportStill, useEditor } from '@clausto/viewport';
 import { canRecordVideo, canSaveMp4, recordAnimation, renderGif, renderMp4 } from './video';
 import { saveFile } from './save';
@@ -21,7 +24,7 @@ export function rigidGroups(mol: Molecule, bonds: Bond[] = mol.bonds): number[][
 }
 
 /** Build the animation for a source from the current editor state (throws with a readable message when it can't). */
-export function animationFor(source: AnimSource, opts: { secondsPerStep: number; modeIndex: number | null }): AtomAnimation | null {
+export function animationFor(source: AnimSource, opts: { secondsPerStep: number; modeIndex: number | null; skipSteps?: Set<number> }): AtomAnimation | null {
   const s = useEditor.getState();
   if (source === 'still') return null;
   if (source === 'keyframes') {
@@ -32,7 +35,9 @@ export function animationFor(source: AnimSource, opts: { secondsPerStep: number;
   if (!s.log) throw new Error('Open a Gaussian .log first');
   if (source === 'optimisation') {
     if (s.log.frames.length < 2) throw new Error('This .log has only one geometry');
-    return trajectoryAnimation(s.log.frames.map((f) => f.atoms.map((a) => a.position)), opts.secondsPerStep, s.log.irc ? 'Reaction path' : 'Optimisation');
+    const kept = s.log.frames.filter((_, k) => !opts.skipSteps?.has(k));
+    if (kept.length < 2) throw new Error('Tick at least two steps to animate');
+    return trajectoryAnimation(kept.map((f) => f.atoms.map((a) => a.position)), opts.secondsPerStep, s.log.irc ? 'Reaction path' : 'Optimisation');
   }
   const m = opts.modeIndex ?? s.mode ?? 0;
   const mode = s.log.modes[m];
@@ -49,11 +54,22 @@ export function Animator() {
   const mode = useEditor((s) => s.mode);
   const style = useEditor((s) => s.style);
   const busy = useEditor((s) => s.busy);
+  const amp = useEditor((s) => s.modeAmplitude);
   const { addKeyframe, removeKeyframe, setKeyframeTime, clearKeyframes, goToKeyframe, play, say } = useEditor.getState();
   const hasModes = !!log?.modes.length;
   const hasSteps = (log?.frames.length ?? 0) > 1;
   const [source, setSource] = useState<AnimSource>('keyframes');
   const [secondsPerStep, setSecondsPerStep] = useState(0.25);
+  const [skipSteps, setSkipSteps] = useState<Set<number>>(new Set());
+  useEffect(() => setSkipSteps(new Set()), [log]);
+  const display = useDisplay();
+  const present = useElementsPresent();
+  // elements left out of exports: starts as whatever is hidden in the view
+  const [exclude, setExclude] = useState<string[] | null>(null);
+  const excluded = exclude ?? display.hidden;
+  const [videoWidth, setVideoWidth] = useState(1920);
+  const [fps, setFps] = useState(30);
+  const [detail, setDetail] = useState<'auto' | 'low' | 'medium' | 'high' | 'ultra'>('auto');
   const effective: AnimSource = (source === 'vibration' && !hasModes) || (source === 'optimisation' && !hasSteps) ? 'keyframes' : source;
   const modeIndex = mode ?? 0;
   // file-name part: an IRC plays its reaction path through the same "steps" source
@@ -63,7 +79,7 @@ export function Animator() {
 
   const build = () => {
     try {
-      return { anim: animationFor(effective, { secondsPerStep, modeIndex }) };
+      return { anim: animationFor(effective, { secondsPerStep, modeIndex, skipSteps }) };
     } catch (e) {
       say((e as Error).message);
       return null;
@@ -78,7 +94,7 @@ export function Animator() {
       useEditor.setState({ busy: true });
       play(null);
       const mol = useEditor.getState().mol;
-      const data = await exportGlb(mol, r.anim, { style });
+      const data = await exportGlb(mol, r.anim, { style, exclude: excluded, detail: detail === 'auto' ? undefined : detail });
       const suffix = r.anim ? `-${tag}` : '';
       const note = await saveFile(`${baseName(st.fileName)}${suffix}.glb`, data);
       say(`${note}: ${(data.byteLength / 1024).toFixed(0)} KB .glb${r.anim ? ` with a ${r.anim.times[r.anim.times.length - 1].toFixed(2)} s animation` : ''}. In PowerPoint: Insert > 3D Models > This Device.`);
@@ -90,12 +106,15 @@ export function Animator() {
   };
 
   const run = async (label: string, job: () => Promise<string>) => {
+    const before = useDisplay.getState().hidden;
     try {
       useEditor.setState({ busy: true });
+      useDisplay.setState({ hidden: excluded });
       say(await job());
     } catch (e) {
       say(`${label} failed: ${(e as Error).message}`);
     } finally {
+      useDisplay.setState({ hidden: before });
       useEditor.setState({ busy: false });
     }
   };
@@ -117,7 +136,7 @@ export function Animator() {
     if (!r?.anim) return;
     const name = `${baseName(useEditor.getState().fileName)}-${tag}.mp4`;
     return run('Video', async () => {
-      const mp4 = await renderMp4(r.anim!, { onProgress: (f) => say(`Rendering ${name}… ${Math.round(f * 100)}%`) });
+      const mp4 = await renderMp4(r.anim!, { width: videoWidth, fps, onProgress: (f) => say(`Rendering ${name}… ${Math.round(f * 100)}%`) });
       const note = await saveFile(name, mp4.buffer.slice(mp4.byteOffset, mp4.byteOffset + mp4.byteLength) as ArrayBuffer);
       return `${note} (${(mp4.length / 1024 / 1024).toFixed(1)} MB). PowerPoint: Insert > Video > This Device, then Playback > Loop.`;
     });
@@ -128,7 +147,7 @@ export function Animator() {
     if (!r?.anim) return;
     const name = `${baseName(useEditor.getState().fileName)}-${tag}.gif`;
     return run('GIF', async () => {
-      const gif = await renderGif(r.anim!, { onProgress: (f) => say(`Rendering ${name}… ${Math.round(f * 100)}%`) });
+      const gif = await renderGif(r.anim!, { width: Math.min(videoWidth, 960), onProgress: (f) => say(`Rendering ${name}… ${Math.round(f * 100)}%`) });
       const note = await saveFile(name, gif.buffer.slice(gif.byteOffset, gif.byteOffset + gif.byteLength) as ArrayBuffer);
       return `${note} (${(gif.length / 1024).toFixed(0)} KB). Works in any PowerPoint or Google Slides: Insert > Pictures.`;
     });
@@ -137,7 +156,7 @@ export function Animator() {
   const onStill = (format: 'obj' | 'stl') =>
     run('Export', async () => {
       play(null);
-      const data = await exportStill(useEditor.getState().mol, format, { style });
+      const data = await exportStill(useEditor.getState().mol, format, { style, exclude: excluded });
       const note = await saveFile(`${baseName(useEditor.getState().fileName)}.${format}`, data);
       return format === 'stl' ? `${note}: shape only, STL has no colours (good for 3D printing)` : `${note}: one object per element`;
     });
@@ -189,7 +208,124 @@ export function Animator() {
           <input type="number" min={0.02} step={0.05} value={secondsPerStep} onChange={(e) => setSecondsPerStep(Math.max(0.02, Number.parseFloat(e.target.value) || 0.25))} />
         </label>
       )}
-      {effective === 'vibration' && <p className="muted small">Pick the mode in the Gaussian output list above; the amplitude slider there sets how far atoms move.</p>}
+      {effective === 'vibration' && log && (
+        <>
+          <p className="muted small">Pick the vibration to animate and export.</p>
+          <div className="mode-table" id="anim-modes">
+            <table>
+              <thead>
+                <tr><th></th><th>#</th><th>cm⁻¹</th><th>Sym.</th><th>IR</th></tr>
+              </thead>
+              <tbody>
+                {log.modes.map((m, i) => (
+                  <tr key={i} className={`${modeIndex === i ? 'on' : ''} ${m.frequency < 0 ? 'imag' : ''}`} onClick={() => useEditor.getState().setMode(i)}>
+                    <td><input type="radio" name="anim-mode" checked={modeIndex === i} onChange={() => useEditor.getState().setMode(i)} aria-label={`Vibration ${i + 1}`} /></td>
+                    <td>{i + 1}</td>
+                    <td>{m.frequency < 0 ? `${Math.abs(m.frequency).toFixed(1)}i` : m.frequency.toFixed(1)}</td>
+                    <td>{m.symmetry}</td>
+                    <td>{m.irIntensity?.toFixed(1) ?? ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <label className="row-inline small">
+            Amplitude
+            <input type="range" min={0.1} max={1.5} step={0.05} value={amp} onChange={(e) => useEditor.getState().setModeAmplitude(+e.target.value)} />
+          </label>
+        </>
+      )}
+      {effective === 'optimisation' && log && (
+        <>
+          <div className="row-inline small" style={{ justifyContent: 'space-between' }}>
+            <span className="muted">
+              {log.frames.length - skipSteps.size} of {log.frames.length} {log.irc ? 'points' : 'steps'} in the animation
+            </span>
+            <span className="row-inline">
+              <button className="link small" onClick={() => setSkipSteps(new Set())}>All</button>
+              <button className="link small" onClick={() => setSkipSteps(new Set(log.frames.map((_, k) => k).filter((k) => k !== 0 && k !== log.frames.length - 1)))}>First + last</button>
+            </span>
+          </div>
+          <div className="mode-table" id="anim-steps">
+            <table>
+              <thead>
+                <tr><th></th><th>{log.irc ? 'Point' : 'Step'}</th><th>ΔE kcal/mol</th><th></th></tr>
+              </thead>
+              <tbody>
+                {log.frames.map((f, k) => {
+                  const last = log.frames.map((x) => x.energy).filter((e) => e !== undefined).at(-1);
+                  const on = !skipSteps.has(k);
+                  const toggle = () => setSkipSteps((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(k)) next.delete(k);
+                    else next.add(k);
+                    return next;
+                  });
+                  return (
+                    <tr key={k} className={on ? '' : 'off'} onClick={toggle}>
+                      <td><input type="checkbox" checked={on} onChange={toggle} onClick={(e) => e.stopPropagation()} aria-label={`Include step ${k + 1}`} /></td>
+                      <td>{k + 1}</td>
+                      <td>{f.energy !== undefined && last !== undefined ? ((f.energy - last) * HARTREE_TO_KCAL).toFixed(2) : ''}</td>
+                      <td>{f.optimized ? <span className="tag">optimised</span> : ''}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      <details className="export-settings" open>
+        <summary>Render settings</summary>
+        <div className="look">
+          <span>
+            Look: <b>{MATERIAL_LABEL[display.material]}</b> · {LIGHTING_LABEL[display.lighting]} light · {QUALITY_LABEL[display.quality]} · {Math.round(display.opacity * 100)}% opacity
+          </span>
+          <button className="link small" onClick={() => window.dispatchEvent(new Event('clausto:display'))}>Change…</button>
+        </div>
+        <div className="row">
+          <label>
+            Video size
+            <select id="video-size" value={videoWidth} onChange={(e) => setVideoWidth(+e.target.value)}>
+              <option value={1280}>720p (1280 wide)</option>
+              <option value={1920}>1080p (1920 wide)</option>
+              <option value={2560}>1440p (2560 wide)</option>
+              <option value={3840}>4K (3840 wide)</option>
+            </select>
+          </label>
+          <label>
+            Frame rate
+            <select id="video-fps" value={fps} onChange={(e) => setFps(+e.target.value)}>
+              <option value={24}>24 fps</option>
+              <option value={30}>30 fps</option>
+              <option value={60}>60 fps</option>
+            </select>
+          </label>
+        </div>
+        <label>
+          .glb detail
+          <select id="glb-detail" value={detail} onChange={(e) => setDetail(e.target.value as typeof detail)}>
+            <option value="auto">Automatic (by molecule size)</option>
+            <option value="low">Low (small file)</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="ultra">Ultra (smoothest)</option>
+          </select>
+        </label>
+        <div className="small muted" style={{ marginBottom: 4 }}>
+          Elements in the export ({present.length - present.filter((p) => excluded.includes(p.symbol)).length} of {present.length})
+          {exclude && (
+            <button className="link small" style={{ marginLeft: 8 }} onClick={() => setExclude(null)}>Same as view</button>
+          )}
+        </div>
+        <ElementList
+          colors={false}
+          checked={(sym) => !excluded.includes(sym)}
+          onToggle={(sym) => setExclude(excluded.includes(sym) ? excluded.filter((x) => x !== sym) : [...excluded, sym])}
+          onOnly={(sym) => setExclude(present.map((p) => p.symbol).filter((p) => p !== sym))}
+        />
+      </details>
 
       <div className="row-inline" style={{ marginTop: 8 }}>
         {effective !== 'still' && (

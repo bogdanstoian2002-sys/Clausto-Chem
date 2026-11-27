@@ -116,3 +116,16 @@ describe('bonds that form or break in the .glb', () => {
     expect(Math.max(...xs) - shift).toBeCloseTo(3, 1);
   });
 });
+
+describe('export options', () => {
+  it('leaves out unticked elements (and their bonds), and uses the chosen look', () => {
+    const { scene } = buildSkinnedScene(water, null, { exclude: ['H'], material: 'metallic', opacity: 0.5 });
+    const meshes = scene.children.filter((c): c is THREE.SkinnedMesh => (c as THREE.SkinnedMesh).isSkinnedMesh);
+    expect(meshes.map((m) => m.name)).toEqual(['O']);
+    const mat = meshes[0].material as THREE.MeshStandardMaterial;
+    expect(mat.metalness).toBeGreaterThan(0.5);
+    expect(mat.transparent).toBe(true);
+    expect(mat.opacity).toBeCloseTo(0.5);
+    expect(() => buildSkinnedScene(water, null, { exclude: ['H', 'O'] })).toThrow(/unticked/);
+  });
+});

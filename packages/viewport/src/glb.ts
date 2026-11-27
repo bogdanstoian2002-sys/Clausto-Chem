@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { isDummySymbol, type AtomAnimation, type Molecule, type Vec3 } from '@clausto/core';
 import { atomColor, atomRadius, bondSegments, showsBonds } from './appearance';
 import type { RenderStyle } from './store';
+import { MATERIAL_PBR, useDisplay, type Material } from './display';
 
 /**
  * Animated glTF for PowerPoint.
@@ -18,12 +19,18 @@ export interface GlbOptions {
   /** Include bonds (ball and stick only). */
   bonds?: boolean;
   /** Sphere detail; lower it for big systems to keep the file small. */
-  detail?: 'low' | 'medium' | 'high';
+  detail?: 'low' | 'medium' | 'high' | 'ultra';
   /** Move the molecule's centre to the origin (PowerPoint rotates models around the origin). */
   center?: boolean;
+  /** Element symbols to leave out of the file (e.g. show only the metal). */
+  exclude?: string[];
+  /** Surface look; PowerPoint reads roughness/metalness. Defaults to the display settings. */
+  material?: Material;
+  /** 0.1 to 1; below 1 the materials are exported as transparent (alpha blend). */
+  opacity?: number;
 }
 
-const DETAIL = { low: [12, 8, 8], medium: [20, 14, 12], high: [32, 22, 16] } as const;
+const DETAIL = { low: [12, 8, 8], medium: [20, 14, 12], high: [32, 22, 16], ultra: [48, 32, 24] } as const;
 
 function skinned(geo: THREE.BufferGeometry, ends: (v: THREE.Vector3) => { joints: number[]; weights: number[] }) {
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
@@ -49,8 +56,9 @@ function skinned(geo: THREE.BufferGeometry, ends: (v: THREE.Vector3) => { joints
 export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opts: GlbOptions = {}): { scene: THREE.Scene; clip: THREE.AnimationClip | null } {
   const style = opts.style ?? 'ballstick';
   const detail = DETAIL[opts.detail ?? (mol.atoms.length > 150 ? 'low' : mol.atoms.length > 40 ? 'medium' : 'high')];
-  const real = mol.atoms.map((a, i) => (isDummySymbol(a.element) ? -1 : i)).filter((i) => i >= 0);
-  if (!real.length) throw new Error('Nothing to export: the molecule has no real atoms');
+  const skip = new Set(opts.exclude ?? []);
+  const real = mol.atoms.map((a, i) => (isDummySymbol(a.element) || skip.has(a.element) ? -1 : i)).filter((i) => i >= 0);
+  if (!real.length) throw new Error(skip.size ? 'Nothing to export: every element is unticked' : 'Nothing to export: the molecule has no real atoms');
   if (anim && anim.frames.some((f) => f.length !== mol.atoms.length)) throw new Error('The animation and the molecule have different atom counts');
 
   const first: Vec3[] = anim ? anim.frames[0] : mol.atoms.map((a) => a.position);
@@ -182,7 +190,9 @@ export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opt
     const geo = mergeGeometries(geos, false);
     geos.forEach((g) => g.dispose());
     if (!geo) continue;
-    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness: 0.35, metalness: 0 });
+    const look = MATERIAL_PBR[opts.material ?? useDisplay.getState().material];
+    const opacity = opts.opacity ?? useDisplay.getState().opacity;
+    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness: look.roughness, metalness: look.metalness, transparent: opacity < 0.995, opacity });
     const mesh = new THREE.SkinnedMesh(geo, mat);
     const sym = mol.atoms.find((a) => atomColor(a.element) === color)?.element ?? 'part';
     mesh.name = sym;

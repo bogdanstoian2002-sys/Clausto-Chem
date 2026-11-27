@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Viewport, useEditor } from '@clausto/viewport';
+import { Viewport, useDisplay, useEditor } from '@clausto/viewport';
 import { ELEMENTS, FRAGMENTS, angleDeg, dihedralDeg, distance, findBond, bondOrderName, type BondOrder } from '@clausto/core';
 import { parseByName, parseXyz, writeByFormat, parseGaussianLog, type WriteFormat } from '@clausto/io';
 import { Results } from './Results';
@@ -40,6 +40,8 @@ import {
   Trash2Icon,
   Undo2Icon,
   WandSparklesIcon,
+  PaletteIcon,
+  EyeIcon,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
 import { Tip, TooltipProvider } from './components/ui/tooltip';
@@ -60,6 +62,7 @@ import {
   DropdownMenuTrigger,
 } from './components/ui/dropdown-menu';
 import { BuilderPanel, currentFragmentLabel } from './Builder';
+import { DisplayPanel, Swatches } from './DisplayPanel';
 import { cn } from './lib/utils';
 
 const OPTIONS = parseEmbedOptions(typeof location === 'undefined' ? '' : location.search);
@@ -271,10 +274,78 @@ function ToolRail() {
 
 const atomTypeShort: Record<string, string> = { tetrahedral: 'sp³', pyramidal: 'sp³', bent: 'bent', trigonal: 'sp²', linear: 'sp', single: '1', square: 'sq', tbp: 'tbp', octahedral: 'oct', atom: '' };
 
+/** Right-click (without dragging) on the 3D view: background colour and quick display actions. */
+function StageMenu() {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const down = useRef<{ x: number; y: number; busy: boolean } | null>(null);
+  const d = useDisplay();
+  useEffect(() => {
+    const stage = document.querySelector('.stage');
+    if (!stage) return;
+    const onDown = (e: Event) => {
+      const p = e as PointerEvent;
+      if (p.button === 2) down.current = { x: p.clientX, y: p.clientY, busy: !!useEditor.getState().transform };
+    };
+    const onUp = (e: Event) => {
+      const p = e as PointerEvent;
+      const st = down.current;
+      down.current = null;
+      if (p.button !== 2 || !st || st.busy || Math.hypot(p.clientX - st.x, p.clientY - st.y) > 4) return;
+      const r = stage.getBoundingClientRect();
+      setAt({ x: p.clientX - r.left, y: p.clientY - r.top });
+    };
+    const noMenu = (e: Event) => e.preventDefault();
+    stage.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('pointerup', onUp, true);
+    stage.addEventListener('contextmenu', noMenu);
+    return () => {
+      stage.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointerup', onUp, true);
+      stage.removeEventListener('contextmenu', noMenu);
+    };
+  }, []);
+  const s = useEditor.getState();
+  return (
+    <DropdownMenu open={!!at} onOpenChange={(o) => !o && setAt(null)}>
+      <DropdownMenuTrigger asChild>
+        <span aria-hidden className="pointer-events-none absolute size-0" style={{ left: at?.x ?? 0, top: at?.y ?? 0 }} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent className="w-60" aria-label="View menu">
+        <DropdownMenuLabel>Background</DropdownMenuLabel>
+        <div className="px-2 pb-2">
+          <Swatches value={d.background} onPick={(c) => d.set({ background: c })} />
+        </div>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => window.dispatchEvent(new Event('clausto:display'))}>
+          <PaletteIcon /> Display settings…
+        </DropdownMenuItem>
+        {d.hidden.length > 0 && (
+          <DropdownMenuItem onSelect={() => d.showOnly([], [])}>
+            <EyeIcon /> Show all elements
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onSelect={() => s.requestFrame()}>
+          <FocusIcon /> Frame the molecule <DropdownMenuShortcut>Home</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => s.selectAll()}>
+          <MousePointer2Icon /> Select all <DropdownMenuShortcut>A</DropdownMenuShortcut>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 /** Floating controls over the 3D view: current fragment (like GaussView), display style, object/edit mode. */
 function ViewOverlay() {
   const s = useEditor();
   const cur = currentFragmentLabel(s.addType);
+  const hidden = useDisplay((d) => d.hidden);
+  const [displayOpen, setDisplayOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setDisplayOpen(true);
+    window.addEventListener('clausto:display', open);
+    return () => window.removeEventListener('clausto:display', open);
+  }, []);
   return (
     <>
       {s.tool === 'add' && (
@@ -305,6 +376,19 @@ function ViewOverlay() {
               <BoxesIcon /> {s.editMode === 'object' ? 'Object' : 'Edit'}<span className="max-sm:hidden"> mode</span>
             </Button>
           </Tip>
+          <Popover open={displayOpen} onOpenChange={setDisplayOpen}>
+            <Tip label="Display: background, lighting, material, colours, show/hide elements" side="top">
+              <PopoverTrigger asChild>
+                <Button variant="ghost" size="sm" aria-label="Display settings">
+                  <PaletteIcon /> <span className="max-sm:hidden">Display</span>
+                  {hidden.length > 0 && <span className="rounded bg-primary/20 px-1 text-[10px] text-primary">{hidden.length} hidden</span>}
+                </Button>
+              </PopoverTrigger>
+            </Tip>
+            <PopoverContent side="top" align="center" className="max-h-[80vh] overflow-y-auto">
+              <DisplayPanel />
+            </PopoverContent>
+          </Popover>
           <Tip label="Frame the molecule" shortcut="Home" side="top">
             <Button variant="ghost" size="icon-sm" onClick={s.requestFrame} aria-label="Frame">
               <FocusIcon />
@@ -689,6 +773,7 @@ function FullApp() {
         <main className="stage relative min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
           <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} />
           <ViewOverlay />
+          <StageMenu />
           {box && <div className="box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
           {transform && (
             <div className="hud">

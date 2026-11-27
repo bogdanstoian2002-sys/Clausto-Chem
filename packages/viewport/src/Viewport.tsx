@@ -4,20 +4,25 @@ import { MoleculeView } from './MoleculeView';
 import { Controller } from './Controller';
 import { ModeAnimator, AnimationPlayer } from './ModeAnimator';
 import { useEditor } from './store';
+import { Lights } from './Lights';
+import { QUALITY_DETAIL, useDisplay } from './display';
 
-export function Viewport({ background = '#14161b', autoRotate = false, gizmo = true }: { background?: string; autoRotate?: boolean; gizmo?: boolean }) {
+export function Viewport({ background: forced, autoRotate = false, gizmo = true }: { background?: string; autoRotate?: boolean; gizmo?: boolean }) {
   const recording = useEditor((s) => s.recording);
+  const chosen = useDisplay((s) => s.background);
+  const quality = useDisplay((s) => s.quality);
+  const renderDpr = useDisplay((s) => s.renderDpr);
+  const background = forced ?? chosen;
+  const maxDpr = Math.min(QUALITY_DETAIL[quality].dpr, typeof devicePixelRatio === 'number' ? Math.max(devicePixelRatio, quality === 'ultra' ? 2 : 1) : 2);
   return (
     <Canvas
       camera={{ position: [6, 4, 10], fov: 40, near: 0.05, far: 2000 }}
-      dpr={[1, 2]}
+      dpr={renderDpr ?? [1, maxDpr]}
       gl={{ antialias: true, preserveDrawingBuffer: true }}
       style={{ background }}
     >
       <color attach="background" args={[background]} />
-      <hemisphereLight args={['#ffffff', '#40444f', 1.1]} />
-      <directionalLight position={[5, 8, 10]} intensity={1.6} />
-      <directionalLight position={[-6, -3, -8]} intensity={0.5} />
+      <Lights />
       <MoleculeView />
       <Controller />
       <ModeAnimator />
