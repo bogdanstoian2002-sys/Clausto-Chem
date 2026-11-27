@@ -1,28 +1,9 @@
 import { useEditor } from '@clausto/viewport';
 import { SkipBackIcon, SkipForwardIcon } from 'lucide-react';
+import { copy } from './clipboard';
 import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, type GaussianLog } from '@clausto/io';
 
 const fmtE = (v?: number) => (v === undefined ? '—' : v.toFixed(6));
-
-/** Copy text; falls back to a hidden textarea where the clipboard API is blocked (some iframes). */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return ok;
-  }
-}
-
-const copy = (text: string, what: string) => void copyText(text).then((ok) => useEditor.getState().say(ok ? `Copied ${what}` : 'Could not copy here'));
 
 /** A result value that copies itself (full precision) when clicked. */
 function Value({ v, digits = 6, unit, label }: { v?: number; digits?: number; unit: string; label: string }) {

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Viewport, useDisplay, useEditor } from '@clausto/viewport';
 import { ELEMENTS, FRAGMENTS, angleDeg, dihedralDeg, distance, findBond, bondOrderName, formula, massAndElectrons, spinMismatch, spinName, type BondOrder } from '@clausto/core';
-import { parseByName, parseXyz, parseGaussianLog, type WriteFormat } from '@clausto/io';
+import { parseByName, parseXyz, parseGaussianLog, writeByFormat, type WriteFormat } from '@clausto/io';
 import { Results } from './Results';
 import { Outliner } from './Outliner';
 import { SearchPalette } from './SearchPalette';
@@ -11,6 +11,7 @@ import { renderPicture } from './video';
 import { ClaudeActivityPill, ClaudeButton } from './ai/ClaudePanel';
 import { initClaude } from './ai/bridge';
 import { watchUnsaved } from './unsaved';
+import { copy } from './clipboard';
 import { isDesktop, showInFolder } from './desktop';
 import { FolderPanel, useFolder, useFolderPicker } from './Folder';
 import { fullAppUrl, parseEmbedOptions } from './embed';
@@ -657,9 +658,21 @@ function JobPanel() {
   const job = useEditor((s) => s.mol.job);
   const setJob = useEditor((s) => s.setJob);
   const spin = useEditor((s) => spinMismatch(s.mol));
+  const hasAtoms = useEditor((s) => s.mol.atoms.length > 0);
   return (
     <section>
-      <h2>Gaussian job</h2>
+      <h2>
+        Gaussian job
+        <button
+          type="button"
+          className="link small ml-auto"
+          disabled={!hasAtoms}
+          onClick={() => copy(writeByFormat(useEditor.getState().mol, 'gjf'), 'the Gaussian input (paste it into a .gjf on the cluster)')}
+          title="Copy the whole .gjf input, to paste into a file on a cluster"
+        >
+          Copy input
+        </button>
+      </h2>
       <label>
         Link 0
         <textarea rows={2} defaultValue={job.link0.join('\n')} key={'l' + job.link0.join()} onBlur={(e) => setJob({ link0: e.target.value.split('\n').map((l) => l.trim()).filter(Boolean) })} />

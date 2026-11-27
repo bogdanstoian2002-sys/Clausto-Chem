@@ -316,6 +316,10 @@ check('shows normal termination', await page.getByText('Normal termination (2 jo
   await page.getByRole('button', { name: 'Copy all' }).click();
   const table = await page.evaluate(() => navigator.clipboard.readText());
   check('Copy all puts the results on the clipboard as a table for Excel', /^File\twater\.log/.test(table) && /Gibbs G\t-76\.405357\tHa/.test(table) && /Frequency 3 \(B2\)\t3849\.1257\tcm-1/.test(table), table.split('\n').slice(0, 4).join(' | '));
+  await tab(page, 'Build');
+  await page.getByRole('button', { name: 'Copy input' }).click();
+  const gjf = await page.evaluate(() => navigator.clipboard.readText());
+  check('Copy input puts the whole .gjf on the clipboard', /^%nprocshared/m.test(gjf) && /^#p B3LYP/m.test(gjf) && /^0 1$/m.test(gjf) && /^ ?O /m.test(gjf), gjf.split('\n').slice(0, 3).join(' | '));
 }
 await tab(page, 'Results');
 await page.locator('#step-slider').fill('0');
