@@ -252,8 +252,30 @@ function ToolRail() {
     window.addEventListener('clausto:builder', open);
     return () => window.removeEventListener('clausto:builder', open);
   }, []);
+  // on phones the rail is a row that scrolls sideways: fade its end while more tools are hidden there
+  const nav = useRef<HTMLElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const n = nav.current;
+    if (!n) return;
+    const check = () => setMore(n.scrollWidth - n.scrollLeft - n.clientWidth > 4);
+    check();
+    n.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('resize', check);
+    return () => {
+      n.removeEventListener('scroll', check);
+      window.removeEventListener('resize', check);
+    };
+  }, []);
   return (
-    <nav className="flex flex-col items-center gap-1 border-r border-border bg-card/60 px-1.5 py-2 [grid-area:rail] max-md:flex-row max-md:overflow-x-auto max-md:border-r-0 max-md:border-b" aria-label="Tools">
+    <nav
+      ref={nav}
+      className={cn(
+        'flex flex-col items-center gap-1 border-r border-border bg-card/60 px-1.5 py-2 [grid-area:rail] max-md:flex-row max-md:gap-0.5 max-md:overflow-x-auto max-md:border-r-0 max-md:border-b',
+        more && 'max-md:[mask-image:linear-gradient(to_right,#000_calc(100%-32px),transparent)]',
+      )}
+      aria-label="Tools"
+    >
       <RailButton label="Select" shortcut="Esc" on={s.tool === 'select' && !s.boxSelecting} onClick={() => s.setTool('select')}>
         <MousePointer2Icon />
       </RailButton>
