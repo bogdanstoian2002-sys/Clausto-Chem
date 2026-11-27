@@ -108,6 +108,9 @@ function connect(port: number) {
         const reply: BridgeReply = { type: 'result', id: msg.id, content: r.content, isError: r.isError };
         ws.send(JSON.stringify(reply));
       }
+    }).catch(() => {
+      // never let one failed call stop the calls queued after it
+      useClaude.setState({ working: null });
     });
   };
   ws.onclose = (ev) => {

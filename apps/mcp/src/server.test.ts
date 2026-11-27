@@ -80,6 +80,22 @@ describe('connector bridge', () => {
     expect((await b.call('get_scene', {}, 2000)).content[0]).toEqual({ type: 'text', text: 'second' });
   });
 
+  it('a call to a window that gets replaced fails at once instead of waiting', async () => {
+    const b = new Bridge();
+    open.push(b);
+    const port = await b.listen(PORTS);
+    app(port, undefined, () => null); // never answers
+    await until(() => b.connected);
+    const pending = b.call('export', {}, 5000);
+    await new Promise((r) => setTimeout(r, 50));
+    app(port); // a newer window connects
+    const t0 = Date.now();
+    const r = await pending;
+    expect(r.isError).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect((r.content[0] as { text: string }).text).toMatch(/replaced/);
+  });
+
   it('reports a timeout and a closed window as readable errors', async () => {
     const b = new Bridge();
     open.push(b);

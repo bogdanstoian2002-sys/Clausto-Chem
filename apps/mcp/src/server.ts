@@ -24,7 +24,7 @@ const log = (...a: unknown[]) => console.error('[clausto]', ...a); // stdout bel
 
 const NOT_CONNECTED = `Clausto is not connected yet. Ask the user to open Clausto (the desktop app, or the Clausto website in Chrome or Edge), click the Claude button in the top bar and turn on "Let Claude use Clausto". On the website the browser may ask to connect to devices on the local network: they should click Allow. Then try again.`;
 
-type Pending = { resolve: (r: { content: ToolContent[]; isError?: boolean }) => void; timer: NodeJS.Timeout };
+type Pending = { resolve: (r: { content: ToolContent[]; isError?: boolean }) => void; timer: NodeJS.Timeout; ws: WebSocket };
 
 export class Bridge {
   private wss: WebSocketServer | null = null;
@@ -91,14 +91,16 @@ export class Bridge {
       }
     });
     ws.on('close', () => {
+      // calls this window was running can't answer any more (also when a newer window took over)
+      for (const [id, p] of this.pending) {
+        if (p.ws !== ws) continue;
+        clearTimeout(p.timer);
+        p.resolve({ content: [{ type: 'text', text: 'Clausto disconnected before finishing (the window was closed, reloaded or replaced). Call get_scene to see the state.' }], isError: true });
+        this.pending.delete(id);
+      }
       if (this.app !== ws) return;
       this.app = null;
       this.platform = null;
-      for (const [id, p] of this.pending) {
-        clearTimeout(p.timer);
-        p.resolve({ content: [{ type: 'text', text: 'Clausto disconnected before finishing (the window was closed or reloaded).' }], isError: true });
-        this.pending.delete(id);
-      }
     });
   }
 
@@ -120,14 +122,16 @@ export class Bridge {
 
   async call(tool: string, args: Record<string, unknown>, timeoutMs: number): Promise<{ content: ToolContent[]; isError?: boolean }> {
     if (!(await this.waitForApp(8000))) return { content: [{ type: 'text', text: NOT_CONNECTED }], isError: true };
+    const app = this.app;
+    if (!app) return { content: [{ type: 'text', text: NOT_CONNECTED }], isError: true };
     const id = this.nextId++;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         resolve({ content: [{ type: 'text', text: `Clausto did not answer within ${Math.round(timeoutMs / 1000)} s. It may still be working (check the status bar); call get_scene to see the state.` }], isError: true });
       }, timeoutMs);
-      this.pending.set(id, { resolve, timer });
-      this.app!.send(JSON.stringify({ type: 'call', id, tool, args }));
+      this.pending.set(id, { resolve, timer, ws: app });
+      app.send(JSON.stringify({ type: 'call', id, tool, args }));
     });
   }
 
