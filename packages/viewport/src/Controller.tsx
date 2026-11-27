@@ -42,13 +42,18 @@ const MODE_LABEL: Record<Mode, string> = { grab: 'Move', rotate: 'Rotate', scale
 
 function isTyping(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null;
-  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+  if (!t) return false;
+  if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable) return true;
+  // letters typed in an open menu or popup (menu type-ahead, a focused switch) are not view shortcuts; Ctrl/Cmd ones still are
+  return !e.ctrlKey && !e.metaKey && !!t.closest?.('[role=menu], [role=dialog], [role=listbox], [role=alertdialog]');
 }
 
 /** Keyboard + mouse handling: picking, box select, add atoms, and Blender-style modal transforms. */
 export function Controller() {
   const { camera, gl, controls, size } = useThree();
   const pointer = useRef<[number, number]>([0, 0]);
+  /** The mouse is over the 3D view: Tab then switches Object/Edit mode instead of moving focus. */
+  const overView = useRef(false);
   const active = useRef<ActiveTransform | null>(null);
   const down = useRef<{ x: number; y: number; button: number } | null>(null);
   /** Add tool: pressed on an atom, dragging out a new bonded atom. */
@@ -300,6 +305,10 @@ export function Controller() {
         return st.clearSelection();
       }
       if (k === 'tab') {
+        // Blender-style mode switch only while the mouse is over the view and no control has focus;
+        // otherwise Tab moves between controls as usual, so the app works from the keyboard.
+        const focused = document.activeElement;
+        if (e.shiftKey || !overView.current || (focused && focused !== document.body && focused !== gl.domElement)) return;
         e.preventDefault();
         return st.toggleEditMode();
       }
@@ -344,6 +353,7 @@ export function Controller() {
   useEffect(() => {
     const el = gl.domElement;
     const onMove = (e: PointerEvent) => {
+      overView.current = true;
       pointer.current = relPx(e);
       if (active.current) update();
       const d = down.current;
@@ -445,12 +455,15 @@ export function Controller() {
         finish(false);
       }
     };
+    const onLeave = () => (overView.current = false);
     el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerleave', onLeave);
     el.addEventListener('pointerdown', onDown, { capture: true });
     window.addEventListener('pointerup', onUp);
     el.addEventListener('contextmenu', onContext);
     return () => {
       el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerleave', onLeave);
       el.removeEventListener('pointerdown', onDown, { capture: true });
       window.removeEventListener('pointerup', onUp);
       el.removeEventListener('contextmenu', onContext);

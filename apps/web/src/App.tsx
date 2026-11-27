@@ -670,7 +670,7 @@ const SHORTCUTS: [string, string][] = [
   ['…then type a number', 'Exact Å, degrees or factor (e.g. G Z 1.5 Enter)'],
   ['Enter or click / Esc or right-click', 'Confirm / cancel'],
   ['X or Delete', 'Delete selected atoms'],
-  ['Tab', 'Object mode (pick whole groups) / Edit mode (pick single atoms)'],
+  ['Tab (mouse over the view)', 'Object mode (pick whole groups) / Edit mode (pick single atoms)'],
   ['Ctrl+G', 'Group the selection'],
   ['F', 'With 2 atoms selected: create a bond, then cycle single, double, triple, aromatic, dative, none'],
   ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'],

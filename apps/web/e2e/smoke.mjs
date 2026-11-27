@@ -222,6 +222,9 @@ check('Ctrl+G groups the selection', g.length === 1 && g[0].atoms.join() === '0,
 await page.evaluate(() => window.clausto.getState().select(0, false));
 s = await state();
 check('Object mode: clicking a grouped atom selects the whole group', s.sel.length === 2);
+const canvasBox = await page.locator('canvas').first().boundingBox();
+await page.mouse.move(canvasBox.x + canvasBox.width / 2, canvasBox.y + canvasBox.height / 2);
+await page.evaluate(() => document.activeElement?.blur());
 await page.keyboard.press('Tab');
 await page.evaluate(() => window.clausto.getState().select(0, false));
 s = await state();

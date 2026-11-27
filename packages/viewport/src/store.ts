@@ -371,7 +371,10 @@ export const useEditor = create<EditorState>((set, get) => {
     setAddType: (id) => set({ addType: id, addElement: id.startsWith('frag:') ? get().addElement : atomType(id).element, tool: 'add' }),
     setJob: (job) => {
       const { mol } = get();
-      sync(history.push({ ...mol, job: { ...mol.job, ...job } }));
+      const next = { ...mol.job, ...job };
+      // leaving a field unchanged (e.g. tabbing through the form) adds no undo step
+      if (JSON.stringify(next) === JSON.stringify(mol.job)) return;
+      sync(history.push({ ...mol, job: next }));
     },
     setStyle: (style) => set({ style }),
     setTool: (tool) => set({ tool }),

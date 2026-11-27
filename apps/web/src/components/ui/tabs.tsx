@@ -17,4 +17,4 @@ export const TabsTrigger = ({ className, ...p }: React.ComponentProps<typeof Tab
     {...p}
   />
 );
-export const TabsContent = ({ className, ...p }: React.ComponentProps<typeof TabsPrimitive.Content>) => <TabsPrimitive.Content className={cn('outline-none', className)} {...p} />;
+export const TabsContent = ({ className, ...p }: React.ComponentProps<typeof TabsPrimitive.Content>) => <TabsPrimitive.Content className={cn('outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50', className)} {...p} />;
