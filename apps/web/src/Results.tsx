@@ -3,6 +3,39 @@ import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, type Gaus
 
 const fmtE = (v?: number) => (v === undefined ? '—' : v.toFixed(6));
 
+/** Copy text; falls back to a hidden textarea where the clipboard API is blocked (some iframes). */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  }
+}
+
+const copy = (text: string, what: string) => void copyText(text).then((ok) => useEditor.getState().say(ok ? `Copied ${what}` : 'Could not copy here'));
+
+/** A result value that copies itself (full precision) when clicked. */
+function Value({ v, digits = 6, unit, label }: { v?: number; digits?: number; unit: string; label: string }) {
+  if (v === undefined) return <dd>—</dd>;
+  const full = String(v);
+  return (
+    <dd>
+      <button type="button" className="copy" onClick={() => copy(full, `${label}: ${full} ${unit}`)} title={`Copy ${full}`}>
+        {v.toFixed(digits)} {unit}
+      </button>
+    </dd>
+  );
+}
+
 function EnergyChart({ log, frame, onPick }: { log: GaussianLog; frame: number; onPick: (i: number) => void }) {
   const pts = log.frames.map((f, i) => ({ i, e: f.energy })).filter((p): p is { i: number; e: number } => p.e !== undefined);
   if (pts.length < 2) return null;
@@ -56,9 +89,30 @@ export function Results() {
   const imag = log.modes.filter((m) => m.frequency < 0).length;
   const crit = f?.convergence;
   const t = log.thermo;
+  const scfLabel = `SCF energy${scfMethod ? ` (${scfMethod.replace(/^[RU]O?(?=[A-Z])/, '')})` : ''}`;
+  // the same values as rows for "Copy all" (full precision, tab-separated for spreadsheets)
+  const summaryRows: string[][] = [['File', useEditor.getState().fileName, ''], ['Route', log.routes[0] ?? '', ''], ['Termination', ok ? 'normal' : 'error', '']];
+  const addRow = (name: string, v: number | undefined, unit: string) => v !== undefined && summaryRows.push([name, String(v), unit]);
+  addRow(scfLabel, last, 'Ha');
+  if (best && best.energy !== last) addRow(`${best.method} energy`, best.energy, 'Ha');
+  addRow('E + ZPE', t.electronicPlusZPE, 'Ha');
+  addRow('Enthalpy H', t.electronicPlusEnthalpy, 'Ha');
+  addRow('Gibbs G', t.electronicPlusGibbs, 'Ha');
+  const ev = (h?: number) => (h === undefined ? undefined : Number((h * HARTREE_TO_EV).toFixed(4)));
+  addRow('HOMO', ev(fo.homo), 'eV');
+  addRow('LUMO', ev(fo.lumo), 'eV');
+  addRow('Gap', fo.gapEv !== undefined ? Number(fo.gapEv.toFixed(4)) : undefined, 'eV');
+  addRow('Dipole', log.dipole?.total, 'D');
+  if (log.modes.length) summaryRows.push(['Imaginary frequencies', String(imag), '']);
+  log.modes.forEach((m, i) => summaryRows.push([`Frequency ${i + 1} (${m.symmetry || '?'})`, String(m.frequency), 'cm-1']));
   return (
     <section className="results">
-      <h2>Gaussian output</h2>
+      <h2>
+        Gaussian output
+        <button type="button" className="link small ml-auto" onClick={() => copy(summaryRows.map((r) => r.join('\t')).join('\n'), 'the results (paste into Excel)')} title="Copy the values as a table (tab-separated, pastes into Excel)">
+          Copy all
+        </button>
+      </h2>
       <p className={`status-pill ${ok ? 'good' : 'bad'}`}>
         {ok ? `Normal termination${log.terminations.length > 1 ? ` (${log.terminations.length} jobs)` : ''}` : log.terminations.length ? 'Error termination' : 'No termination line'}
       </p>
@@ -68,12 +122,12 @@ export function Results() {
       <p className="mono small">{log.routes[0]}</p>
 
       <dl className="kv">
-        <dt>SCF energy{scfMethod ? ` (${scfMethod.replace(/^[RU]O?(?=[A-Z])/, '')})` : ''}</dt>
-        <dd>{fmtE(last)} Ha</dd>
-        {best && best.energy !== last && (<><dt>{best.method} energy</dt><dd>{fmtE(best.energy)} Ha</dd></>)}
-        {t.electronicPlusZPE !== undefined && (<><dt>E + ZPE</dt><dd>{fmtE(t.electronicPlusZPE)} Ha</dd></>)}
-        {t.electronicPlusEnthalpy !== undefined && (<><dt>Enthalpy H</dt><dd>{fmtE(t.electronicPlusEnthalpy)} Ha</dd></>)}
-        {t.electronicPlusGibbs !== undefined && (<><dt>Gibbs G</dt><dd>{fmtE(t.electronicPlusGibbs)} Ha</dd></>)}
+        <dt>{scfLabel}</dt>
+        <Value v={last} unit="Ha" label={scfLabel} />
+        {best && best.energy !== last && (<><dt>{best.method} energy</dt><Value v={best.energy} unit="Ha" label={`${best.method} energy`} /></>)}
+        {t.electronicPlusZPE !== undefined && (<><dt>E + ZPE</dt><Value v={t.electronicPlusZPE} unit="Ha" label="E + ZPE" /></>)}
+        {t.electronicPlusEnthalpy !== undefined && (<><dt>Enthalpy H</dt><Value v={t.electronicPlusEnthalpy} unit="Ha" label="Enthalpy H" /></>)}
+        {t.electronicPlusGibbs !== undefined && (<><dt>Gibbs G</dt><Value v={t.electronicPlusGibbs} unit="Ha" label="Gibbs G" /></>)}
         {fo.homo !== undefined && (<><dt>HOMO / LUMO</dt><dd>{(fo.homo * HARTREE_TO_EV).toFixed(2)} / {fo.lumo !== undefined ? (fo.lumo * HARTREE_TO_EV).toFixed(2) : '—'} eV</dd></>)}
         {fo.gapEv !== undefined && (<><dt>Gap</dt><dd>{fo.gapEv.toFixed(2)} eV</dd></>)}
         {log.dipole && (<><dt>Dipole</dt><dd>{log.dipole.total.toFixed(3)} D</dd></>)}

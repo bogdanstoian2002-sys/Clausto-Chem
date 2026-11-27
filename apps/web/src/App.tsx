@@ -827,7 +827,7 @@ function SidePanel({ tab, setTab }: { tab: string; setTab: (t: string) => void }
   );
 }
 
-const IMPORTANT = /saved|exported|export failed|failed|cleaned|could not|error|inserted|replaced|opened/i;
+const IMPORTANT = /saved|exported|export failed|failed|cleaned|could not|error|inserted|replaced|opened|copied/i;
 
 function FullApp() {
   const fileInput = useRef<HTMLInputElement>(null);

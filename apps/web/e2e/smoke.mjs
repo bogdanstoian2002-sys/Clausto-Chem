@@ -311,6 +311,12 @@ await page.waitForFunction(() => window.clausto.getState().fileName === 'water.l
 let L = await page.evaluate(() => { const s = window.clausto.getState(); return { frames: s.log?.frames.length, frame: s.frame, modes: s.log?.modes.length, n: s.mol.atoms.length }; });
 check('opens a Gaussian .log with its steps and modes', L.frames === 4 && L.frame === 3 && L.modes === 3 && L.n === 3, JSON.stringify(L));
 check('shows normal termination', await page.getByText('Normal termination (2 jobs)').isVisible());
+{
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'Copy all' }).click();
+  const table = await page.evaluate(() => navigator.clipboard.readText());
+  check('Copy all puts the results on the clipboard as a table for Excel', /^File\twater\.log/.test(table) && /Gibbs G\t-76\.405357\tHa/.test(table) && /Frequency 3 \(B2\)\t3849\.1257\tcm-1/.test(table), table.split('\n').slice(0, 4).join(' | '));
+}
 await tab(page, 'Results');
 await page.locator('#step-slider').fill('0');
 const z0 = await page.evaluate(() => window.clausto.getState().mol.atoms[0].position[2]);
