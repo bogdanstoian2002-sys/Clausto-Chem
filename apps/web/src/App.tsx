@@ -69,7 +69,7 @@ import {
 } from './components/ui/dropdown-menu';
 import { BuilderPanel, currentFragmentLabel } from './Builder';
 import { DisplayPanel, Swatches } from './DisplayPanel';
-import { cn } from './lib/utils';
+import { cn, keys } from './lib/utils';
 
 const OPTIONS = parseEmbedOptions(typeof location === 'undefined' ? '' : location.search);
 import { SAMPLES } from './samples';
@@ -193,9 +193,9 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
         className="searchbox mx-auto hidden h-8 w-full max-w-sm cursor-pointer items-center gap-2 rounded-lg border border-border bg-background/60 px-3 text-left text-[13px] text-muted-foreground transition-colors hover:border-ring/50 md:flex"
         title="Search everything (Ctrl+F)"
       >
-        <SearchIcon className="size-4" />
-        <span className="flex-1">Search commands, atoms, fragments…</span>
-        <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">Ctrl F</kbd>
+        <SearchIcon className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1 truncate">Search commands, atoms, fragments…</span>
+        <kbd className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">{keys('Ctrl F')}</kbd>
       </button>
 
       <div className="ml-auto flex items-center gap-1 md:ml-0">
@@ -954,7 +954,7 @@ function FullApp() {
             <div className="divide-y divide-border text-sm">
               {SHORTCUTS.map(([k, v]) => (
                 <div key={k} className="grid grid-cols-[minmax(0,13rem)_1fr] gap-3 py-1.5">
-                  <kbd className="text-[12px] text-primary">{k}</kbd>
+                  <kbd className="text-[12px] text-primary">{keys(k)}</kbd>
                   <span className="text-muted-foreground">{v}</span>
                 </div>
               ))}

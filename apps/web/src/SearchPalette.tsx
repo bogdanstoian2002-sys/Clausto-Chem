@@ -5,6 +5,7 @@ import { useEditor } from '@clausto/viewport';
 import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, components, formula, search, type Molecule } from '@clausto/core';
 import { parseXyz } from '@clausto/io';
 import { SAMPLES } from './samples';
+import { keys } from './lib/utils';
 import { useFolder } from './Folder';
 
 export interface PaletteItem {
@@ -168,7 +169,7 @@ export function SearchPalette({ open, onClose, hooks }: { open: boolean; onClose
             className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-2 text-[13px] data-[selected=true]:bg-accent"
           >
             <span className="truncate">{item.label}</span>
-            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground">{item.hint}</span>
+            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground">{keys(item.hint)}</span>
           </Command.Item>
         ))}
       </Command.List>

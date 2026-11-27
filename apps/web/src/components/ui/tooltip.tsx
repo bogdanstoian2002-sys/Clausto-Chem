@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Tooltip as T } from 'radix-ui';
-import { cn } from '../../lib/utils';
+import { cn, keys } from '../../lib/utils';
 
 // shadcn/ui Tooltip
 export const TooltipProvider = ({ delayDuration = 250, ...p }: React.ComponentProps<typeof T.Provider>) => <T.Provider delayDuration={delayDuration} {...p} />;
@@ -20,7 +20,7 @@ export function Tip({ label, shortcut, side = 'right', children }: { label: Reac
         >
           <span className="flex items-center gap-2">
             {label}
-            {shortcut && <kbd className="rounded border border-border bg-muted px-1 font-mono text-[10px] text-muted-foreground">{shortcut}</kbd>}
+            {shortcut && <kbd className="rounded border border-border bg-muted px-1 font-mono text-[10px] text-muted-foreground">{keys(shortcut)}</kbd>}
           </span>
         </T.Content>
       </T.Portal>
