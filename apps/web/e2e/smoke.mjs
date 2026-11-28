@@ -377,6 +377,38 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   m = await page.evaluate(() => window.clausto.getState().mode);
   check('Escape on the spectrum stops the vibration', m === null, String(m));
 }
+// TD-DFT, NMR and charges from the same kind of output: UV-Vis spectrum, shifts vs TMS, charges coloured on the atoms
+{
+  const extra = [
+    ' Excitation energies and oscillator strengths:', '',
+    ' Excited State   1:      Singlet-B1     7.1081 eV  174.43 nm  f=0.0164  <S**2>=0.000', '       5 ->   6         0.70322',
+    ' Excited State   2:      Singlet-A2     8.8941 eV  139.40 nm  f=0.0000  <S**2>=0.000', '       5 ->   7         0.70429',
+    ' Excited State   3:      Singlet-A1     9.4652 eV  130.99 nm  f=0.0815  <S**2>=0.000', '       4 ->   6         0.68991', '       5 ->   8        -0.11002',
+    ' SCF GIAO Magnetic shielding tensor (ppm):',
+    '      1  O    Isotropic =   325.1234   Anisotropy =    45.1234', '      2  H    Isotropic =    31.0450   Anisotropy =    19.1234', '      3  H    Isotropic =    31.0450   Anisotropy =    19.1234',
+    ' Mulliken charges:', '               1', '     1  O   -0.869512', '     2  H    0.434756', '     3  H    0.434756', ' Sum of Mulliken charges =   0.00000', '',
+  ].join('\n');
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water-td.log', mimeType: 'text/plain', buffer: Buffer.concat([logText, Buffer.from(extra)]) });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'water-td.log');
+  await tab(page, 'Results');
+  const uv = await page.locator('.uv-chart line.stick').count();
+  check('UV-Vis: a line for each excited state', uv === 3, String(uv));
+  await page.locator('.uvvis tbody tr').nth(2).click();
+  const detail = await page.locator('.uv-detail').textContent();
+  check('clicking a state names its orbital excitations (H-1→L 95%)', /State 3/.test(detail) && /H-1→L 95%/.test(detail), detail);
+  const nmrRow = await page.locator('.nmr tbody tr').first().textContent();
+  check('NMR: equivalent H grouped, shift from the TMS reference', /H2, H3/.test(nmrRow) && /0\.83/.test(nmrRow), nmrRow);
+  await page.locator('#tms-h').fill('32.05');
+  check('changing the TMS reference changes the shift', /1\.00/.test(await page.locator('.nmr tbody tr').first().textContent()));
+  await page.locator('.nmr tbody tr').first().click();
+  const sel = await page.evaluate(() => window.clausto.getState().selection.join());
+  check('clicking an NMR signal selects its atoms', sel === '1,2', sel);
+  await page.getByLabel('Colour atoms by charge').check();
+  const legend = await page.locator('.charge-legend').textContent();
+  check('charges colour the atoms, with a scale from −0.87 to +0.87', /−0\.87/.test(legend) && /\+0\.87/.test(legend), legend);
+  if (outDir) await page.screenshot({ path: join(outDir, 'clausto-charges.png') });
+  await page.getByLabel('Colour atoms by charge').uncheck();
+}
 // MP2 output: shows the correlated energy next to the SCF one, and orbitals from the MP2 table
 const mp2 = String(logText).split('\n').slice(0, 1).join('\n') + [
   '', ' ----------', ' #P MP2/STO-3G Density', ' ----------',

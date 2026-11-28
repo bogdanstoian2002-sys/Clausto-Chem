@@ -7,6 +7,7 @@ export { atomColor, atomRadius, bondSegments };
 import { pickTargets } from './pick';
 import { AtomLabels, CartesianAxes, MeasureOverlay } from './Labels';
 import { MATERIAL_PBR, QUALITY_DETAIL, useDisplay } from './display';
+import { useShownAnnotations } from './annotations';
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
 function sphereFor(q: keyof typeof QUALITY_DETAIL) {
@@ -50,6 +51,7 @@ function Atoms() {
   const mol = useEditor((s) => s.mol);
   const style = useEditor((s) => s.style);
   const { hidden, colors, atomScale, bondScale, quality } = useDisplay();
+  const tint = useShownAnnotations()?.colors;
   const ref = useRef<THREE.InstancedMesh>(null!);
   const n = mol.atoms.length;
   useLayoutEffect(() => {
@@ -60,14 +62,14 @@ function Atoms() {
       const r = a.hidden || hidden.includes(a.element) ? 0 : atomRadius(a.element, style);
       m.makeScale(r, r, r).setPosition(a.position[0], a.position[1], a.position[2]);
       mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, c.set(atomColor(a.element)));
+      mesh.setColorAt(i, c.set(tint?.[i] ?? atomColor(a.element)));
     });
     mesh.count = n;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
     pickTargets.atoms = mesh;
-  }, [mol, style, n, hidden, colors, atomScale, bondScale, quality]);
+  }, [mol, style, n, hidden, colors, atomScale, bondScale, quality, tint]);
   return (
     <instancedMesh key={`${quality}-${Math.max(16, 2 ** Math.ceil(Math.log2(n + 1)))}`} ref={ref} args={[sphereFor(quality), undefined, Math.max(16, 2 ** Math.ceil(Math.log2(n + 1)))]} frustumCulled={false}>
       <LookMaterial />
@@ -79,10 +81,11 @@ function Bonds() {
   const mol = useEditor((s) => s.mol);
   const style = useEditor((s) => s.style);
   const { hidden, colors, bondScale, quality } = useDisplay();
+  const tint = useShownAnnotations()?.colors;
   const segs = useMemo(
-    () => bondSegments(mol, style).filter((s) => !s.ends.flat().some((j) => mol.atoms[j]?.hidden || hidden.includes(mol.atoms[j]?.element))),
+    () => bondSegments(mol, style, tint).filter((s) => !s.ends.flat().some((j) => mol.atoms[j]?.hidden || hidden.includes(mol.atoms[j]?.element))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mol, style, hidden, colors, bondScale],
+    [mol, style, hidden, colors, bondScale, tint],
   );
   const ref = useRef<THREE.InstancedMesh>(null!);
   const cap = Math.max(16, 2 ** Math.ceil(Math.log2(segs.length + 1)));

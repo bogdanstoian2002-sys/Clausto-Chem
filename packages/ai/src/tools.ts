@@ -238,7 +238,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'get_results',
     title: 'Read the Gaussian results',
-    description: 'Summary of the open Gaussian output: termination, route, energies (SCF, ZPE, H, G), HOMO/LUMO, dipole, every step energy, and every vibration (frequency, symmetry, IR intensity).',
+    description: 'Summary of the open Gaussian output: termination, route, energies (SCF, ZPE, H, G), HOMO/LUMO, dipole, every step energy, and every vibration (frequency, symmetry, IR intensity), excited states (TD-DFT: nm, eV, f, orbital excitations), NMR shifts and atomic charges when the job printed them.',
     inputSchema: { type: 'object', properties: {} },
     readOnly: true,
   },

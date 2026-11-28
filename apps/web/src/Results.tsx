@@ -4,6 +4,7 @@ import { SkipBackIcon, SkipForwardIcon } from 'lucide-react';
 import { copy } from './clipboard';
 import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, type GaussianLog } from '@clausto/io';
 import { broadenIr, irPeaks, irRange, irTable, suggestedScale } from './irSpectrum';
+import { ChargesSection, NmrSection, UvVisSection } from './ResultsMore';
 
 const fmtE = (v?: number) => (v === undefined ? '—' : v.toFixed(6));
 
@@ -309,6 +310,9 @@ export function Results() {
           )}
         </div>
       )}
+      <UvVisSection log={log} />
+      <NmrSection log={log} />
+      <ChargesSection log={log} />
     </section>
   );
 }

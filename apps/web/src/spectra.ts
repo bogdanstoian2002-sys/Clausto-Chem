@@ -1,0 +1,102 @@
+import type { ExcitedState, GaussianLog, NmrShielding } from '@clausto/io';
+
+/* ---------- UV-Vis (TD-DFT) ---------- */
+
+export const EV_TO_WAVENUMBER = 8065.544;
+/** ε (L mol⁻¹ cm⁻¹) per unit oscillator strength, for Gaussian-shaped bands with ν̃ and σ in cm⁻¹ (Gaussian's UV-Vis white paper). */
+const EPS_PER_F = 1.3062974e8;
+
+/**
+ * The absorption spectrum ε(λ): each state a Gaussian band in energy of width `sigmaEv` (0.4 eV by default,
+ * GaussView's 0.333 eV half-width at half height), sampled evenly in wavelength from `from` to `to` nm.
+ */
+export function uvVisCurve(states: ExcitedState[], opts: { from: number; to: number; sigmaEv?: number; points?: number }): [number, number][] {
+  const sigma = (opts.sigmaEv ?? 0.4) * EV_TO_WAVENUMBER;
+  const n = opts.points ?? 400;
+  const out: [number, number][] = [];
+  for (let k = 0; k <= n; k++) {
+    const nm = opts.from + ((opts.to - opts.from) * k) / n;
+    const wn = 1e7 / nm;
+    let eps = 0;
+    for (const s of states) if (s.f > 0) eps += (EPS_PER_F * s.f) / sigma * Math.exp(-(((wn - s.energyEv * EV_TO_WAVENUMBER) / sigma) ** 2));
+    out.push([nm, eps]);
+  }
+  return out;
+}
+
+/** Wavelength window for the chart: the bright states and their bands, in 50 nm steps, at most 100–1500 nm. */
+export function uvVisRange(states: ExcitedState[], sigmaEv = 0.4): { from: number; to: number } {
+  const bright = states.filter((s) => s.f > 0);
+  const use = bright.length ? bright : states;
+  const lo = Math.max(...use.map((s) => s.energyEv)) + 2 * sigmaEv;
+  const hi = Math.min(...use.map((s) => s.energyEv)) - 2 * sigmaEv;
+  const nm = (ev: number) => 1239.84198 / ev;
+  const from = Math.max(100, Math.floor(nm(lo) / 50) * 50);
+  const to = Math.min(1500, hi > 0.83 ? Math.ceil(nm(hi) / 50) * 50 : 1500);
+  return { from, to: Math.max(to, from + 100) };
+}
+
+/** Name an orbital as GaussView does: H, H-1… for occupied, L, L+1… for virtual (needs the HOMO number). */
+export function orbitalName(n: number, homo: number): string {
+  if (!homo) return String(n);
+  if (n <= homo) return n === homo ? 'H' : `H-${homo - n}`;
+  return n === homo + 1 ? 'L' : `L+${n - homo - 1}`;
+}
+
+/** Each excitation of a state with its share in % (2c² closed shell, c² per spin for open shell), largest first. */
+export function excitations(state: ExcitedState, homo: number): { text: string; percent: number }[] {
+  // restricted (closed-shell) states are labelled Singlet-… / Triplet-…; unrestricted ones Doublet-… or <S**2>-like 3.000-A
+  const openShell = state.transitions.some((t) => t.beta) || !/^(Singlet|Triplet)-/.test(state.label);
+  return state.transitions
+    .filter((t) => !t.back)
+    .map((t) => ({ text: `${orbitalName(t.from, homo)}→${orbitalName(t.to, homo)}${openShell ? (t.beta ? ' β' : ' α') : ''}`, percent: (openShell ? 1 : 2) * t.coefficient ** 2 * 100 }))
+    .sort((a, b) => b.percent - a.percent);
+}
+
+/** Number of the HOMO (alpha), from the orbital energies the output printed; 0 when unknown. */
+export const homoNumber = (log: GaussianLog) => log.orbitals.alphaOccupied.length;
+
+/* ---------- NMR ---------- */
+
+/**
+ * Typical isotropic shieldings of TMS (ppm) at B3LYP/6-311+G(2d,p) GIAO, for turning shieldings into shifts.
+ * For accurate shifts compute TMS at the same level as the molecule and type its value.
+ */
+export const TMS_DEFAULT: Record<'H' | 'C', number> = { H: 31.88, C: 182.47 };
+
+export interface NmrPeak {
+  element: string;
+  /** Atoms in this signal (from 0). */
+  atoms: number[];
+  /** Mean isotropic shielding (ppm). */
+  shielding: number;
+  /** Chemical shift vs. the reference (ppm), when there is one for the element. */
+  shift?: number;
+}
+
+/**
+ * Group atoms of one element whose shieldings are within `tolerance` ppm (equivalent nuclei, like a methyl's
+ * three H), and give each group's shift from the reference. Sorted by shift (or shielding), downfield first.
+ */
+export function nmrPeaks(nmr: NmrShielding[], reference: Partial<Record<string, number>>, tolerance = 0.05): NmrPeak[] {
+  const byElement = new Map<string, NmrShielding[]>();
+  for (const s of nmr) byElement.set(s.element, [...(byElement.get(s.element) ?? []), s]);
+  const out: NmrPeak[] = [];
+  for (const [element, list] of byElement) {
+    const sorted = [...list].sort((a, b) => a.isotropic - b.isotropic);
+    let group: NmrShielding[] = [];
+    const flush = () => {
+      if (!group.length) return;
+      const shielding = group.reduce((s, g) => s + g.isotropic, 0) / group.length;
+      const ref = reference[element];
+      out.push({ element, atoms: group.map((g) => g.atom), shielding, ...(ref !== undefined ? { shift: ref - shielding } : {}) });
+      group = [];
+    };
+    for (const s of sorted) {
+      if (group.length && s.isotropic - group[group.length - 1].isotropic > tolerance) flush();
+      group.push(s);
+    }
+    flush();
+  }
+  return out.sort((a, b) => a.element.localeCompare(b.element) || (b.shift ?? -b.shielding) - (a.shift ?? -a.shielding));
+}

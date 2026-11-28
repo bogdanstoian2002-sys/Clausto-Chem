@@ -1,0 +1,280 @@
+import { type MouseEvent, useEffect, useMemo, useState } from 'react';
+import { divergingColor, useAnnotations, useEditor } from '@clausto/viewport';
+import type { ChargeScheme, GaussianLog } from '@clausto/io';
+import { copy } from './clipboard';
+import { TMS_DEFAULT, excitations, homoNumber, nmrPeaks, uvVisCurve, uvVisRange } from './spectra';
+
+const atomName = (log: GaussianLog, mol: { atoms: { element: string }[] }, i: number) => `${mol.atoms[i]?.element ?? log.nmr.find((s) => s.atom === i)?.element ?? '?'}${i + 1}`;
+
+/** Visible light, 380–750 nm, as a strip under the UV-Vis axis. */
+const RAINBOW: [number, string][] = [[380, '#7a00c4'], [440, '#2b2bff'], [490, '#00b3ff'], [510, '#00d35e'], [580, '#ffe500'], [645, '#ff3b00'], [750, '#a30000']];
+
+/**
+ * UV-Vis spectrum from a TD-DFT / CIS job: ε against wavelength, with each excited state as a line.
+ * Clicking a line (or a row) shows which orbital excitations make up that state.
+ */
+export function UvVisSection({ log }: { log: GaussianLog }) {
+  const states = log.excited ?? [];
+  const [pick, setPick] = useState<number | null>(null);
+  const [sigma, setSigma] = useState(0.4);
+  const range = useMemo(() => (states.length ? uvVisRange(states, sigma) : { from: 200, to: 400 }), [states, sigma]);
+  const curve = useMemo(() => uvVisCurve(states, { ...range, sigmaEv: sigma }), [states, range, sigma]);
+  useEffect(() => setPick(null), [log]);
+  if (!states.length) return null;
+  const homo = homoNumber(log);
+  const W = 250;
+  const H = 120;
+  const L = 6;
+  const R = 6;
+  const T = 16;
+  const B = 24;
+  const maxEps = Math.max(...curve.map((c) => c[1]), 1e-9);
+  const maxF = Math.max(...states.map((s) => s.f), 1e-9);
+  const x = (nm: number) => L + ((W - L - R) * (nm - range.from)) / (range.to - range.from);
+  const y = (frac: number) => H - B - (H - T - B) * frac;
+  const inView = states.map((s, i) => ({ s, i })).filter(({ s }) => s.wavelengthNm >= range.from && s.wavelengthNm <= range.to);
+  const path = curve.map(([nm, e], k) => `${k ? 'L' : 'M'}${x(nm).toFixed(1)},${y(e / maxEps).toFixed(1)}`).join(' ');
+  const span = range.to - range.from;
+  const step = span > 600 ? 200 : span > 250 ? 100 : 50;
+  const ticks: number[] = [];
+  for (let nm = Math.ceil(range.from / step) * step; nm <= range.to; nm += step) ticks.push(nm);
+  const brightest = states.reduce((a, b) => (b.f > a.f ? b : a));
+  const nearest = (e: MouseEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const vx = ((e.clientX - r.left) / r.width) * W;
+    let best: { i: number; d: number } | null = null;
+    for (const { s, i } of inView) {
+      const d = Math.abs(x(s.wavelengthNm) - vx);
+      if (d < 10 && (!best || d < best.d)) best = { i, d };
+    }
+    return best?.i ?? null;
+  };
+  const cur = pick !== null ? states[pick] : null;
+  const table = [`State\tLabel\tWavelength (nm)\tEnergy (eV)\tf\tMain excitations`, ...states.map((s) => `${s.state}\t${s.label}\t${s.wavelengthNm}\t${s.energyEv}\t${s.f}\t${excitations(s, homo).slice(0, 3).map((e) => `${e.text} ${e.percent.toFixed(0)}%`).join(', ')}`)];
+  return (
+    <div className="uvvis">
+      <h3 className="small">
+        UV-Vis: {states.length} excited state{states.length === 1 ? '' : 's'}
+        {brightest.f > 0 && <span className="muted"> · strongest at {brightest.wavelengthNm.toFixed(0)} nm (f = {brightest.f.toFixed(3)})</span>}
+      </h3>
+      <svg
+        className="chart ir-chart uv-chart"
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label={`Calculated UV-Vis spectrum, ${range.from} to ${range.to} nm: click a line to see its orbital excitations`}
+        onClick={(e) => {
+          const i = nearest(e);
+          if (i !== null) setPick(i === pick ? null : i);
+        }}
+      >
+        <defs>
+          <linearGradient id="uv-rainbow" x1={x(380)} x2={x(750)} gradientUnits="userSpaceOnUse">
+            {RAINBOW.map(([nm, c]) => (
+              <stop key={nm} offset={(nm - 380) / 370} stopColor={c} />
+            ))}
+          </linearGradient>
+        </defs>
+        {range.to > 380 && range.from < 750 && <rect x={x(Math.max(380, range.from))} width={x(Math.min(750, range.to)) - x(Math.max(380, range.from))} y={H - B + 1} height={3} fill="url(#uv-rainbow)" opacity={0.85} />}
+        <line x1={L} x2={W - R} y1={H - B} y2={H - B} className="axis" />
+        {ticks.map((nm) => (
+          <g key={nm}>
+            <line x1={x(nm)} x2={x(nm)} y1={H - B} y2={H - B + 5} className="axis" />
+            <text x={x(nm)} y={H - 6} className="tick" textAnchor={x(nm) < 14 ? 'start' : x(nm) > W - 14 ? 'end' : 'middle'}>{nm}</text>
+          </g>
+        ))}
+        {brightest.f > 0 && <path d={`${path} L${x(range.to).toFixed(1)},${H - B} L${x(range.from).toFixed(1)},${H - B} Z`} className="area" />}
+        {inView.map(({ s, i }) => (
+          <line key={i} x1={x(s.wavelengthNm)} x2={x(s.wavelengthNm)} y1={H - B} y2={y(Math.max(0.02, s.f / maxF))} className={`stick${pick === i ? ' on' : ''}${s.f === 0 ? ' dark' : ''}`} data-state={s.state}>
+            <title>{`State ${s.state} (${s.label}): ${s.wavelengthNm.toFixed(1)} nm, ${s.energyEv.toFixed(2)} eV, f = ${s.f}`}</title>
+          </line>
+        ))}
+        <text x={L} y={T - 5} className="tick">ε, calculated</text>
+        <text x={W - R} y={T - 5} className="tick" textAnchor="end">nm</text>
+      </svg>
+      {cur && (
+        <p className="small uv-detail">
+          <b>State {cur.state}</b> ({cur.label}) {cur.wavelengthNm.toFixed(1)} nm · {cur.energyEv.toFixed(3)} eV · f = {cur.f}
+          <br />
+          {excitations(cur, homo).map((e) => `${e.text} ${e.percent.toFixed(0)}%`).join(', ') || 'no excitations printed'}
+        </p>
+      )}
+      <div className="mode-table">
+        <table>
+          <thead>
+            <tr><th>#</th><th>nm</th><th>eV</th><th>f</th><th>Main</th></tr>
+          </thead>
+          <tbody>
+            {states.map((s, i) => {
+              const main = excitations(s, homo)[0];
+              return (
+                <tr key={i} className={pick === i ? 'on' : ''} onClick={() => setPick(pick === i ? null : i)} title={`${s.label}: click to see its excitations`}>
+                  <td>{s.state}</td>
+                  <td>{s.wavelengthNm.toFixed(1)}</td>
+                  <td>{s.energyEv.toFixed(2)}</td>
+                  <td>{s.f.toFixed(4)}</td>
+                  <td>{main ? `${main.text} ${main.percent.toFixed(0)}%` : ''}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="row-inline small ir-controls">
+        <label htmlFor="uv-sigma" title="Band width: σ of each Gaussian band in eV (0.4 eV is GaussView's 0.333 eV half-width at half height)">Width (eV)</label>
+        <input id="uv-sigma" type="number" min={0.05} max={1.5} step={0.05} value={sigma} onChange={(e) => setSigma(Math.min(1.5, Math.max(0.05, +e.target.value || 0.4)))} />
+        <button type="button" className="link small ml-auto" onClick={() => copy([...table, '', 'Wavelength (nm)\tEpsilon (L/mol/cm)', ...curve.map(([nm, e]) => `${nm.toFixed(1)}\t${e.toFixed(1)}`)].join('\n'), 'the excited states and UV-Vis spectrum (paste into Excel)')}>
+          Copy data
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Show per-atom values on the 3D view while this toggle is on; the same output's other toggle replaces them. */
+function useShowOnAtoms(log: GaussianLog, title: string, build: () => { text: (string | null)[]; colors?: (string | null)[] }) {
+  const current = useAnnotations((s) => s.current);
+  const on = !!current && current.log === log && current.title === title;
+  const show = useAnnotations((s) => s.show);
+  // refresh the labels when what they show changes (scheme, reference…)
+  useEffect(() => {
+    if (on) show({ title, log, ...build() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, build]);
+  return { on, toggle: () => show(on ? null : { title, log, ...build() }) };
+}
+
+/** NMR: shieldings and chemical shifts (vs. TMS), equivalent nuclei grouped; clicking a signal selects its atoms. */
+export function NmrSection({ log }: { log: GaussianLog }) {
+  const mol = useEditor((s) => s.mol);
+  const [ref, setRef] = useState<Record<'H' | 'C', number>>(TMS_DEFAULT);
+  const nmr = log.nmr ?? [];
+  const peaks = useMemo(() => nmrPeaks(nmr, ref), [nmr, ref]);
+  const build = useMemo(
+    () => () => {
+      const text: (string | null)[] = mol.atoms.map(() => null);
+      for (const p of peaks) for (const a of p.atoms) if (a < text.length) text[a] = p.shift !== undefined ? `${p.shift.toFixed(p.element === 'H' ? 2 : 1)}` : null;
+      return { text };
+    },
+    [peaks, mol.atoms],
+  );
+  const labels = useShowOnAtoms(log, 'NMR shifts', build);
+  if (!nmr.length) return null;
+  const select = (atoms: number[]) => useEditor.getState().setSelection(atoms);
+  const rows = ['Signal\tAtoms\tShielding (ppm)\tShift (ppm)', ...peaks.map((p) => `${p.element}\t${p.atoms.map((a) => atomName(log, mol, a)).join(' ')}\t${p.shielding.toFixed(4)}\t${p.shift?.toFixed(3) ?? ''}`)];
+  return (
+    <div className="nmr">
+      <h3 className="small">NMR: shifts vs. TMS</h3>
+      <div className="mode-table">
+        <table>
+          <thead>
+            <tr><th>Atoms</th><th>δ ppm</th><th>σ ppm</th></tr>
+          </thead>
+          <tbody>
+            {peaks.map((p, k) => (
+              <tr key={k} onClick={() => select(p.atoms)} title="Click to select these atoms">
+                <td>
+                  {p.atoms.map((a) => atomName(log, mol, a)).join(', ')}
+                  {p.atoms.length > 1 && <span className="muted"> ({p.atoms.length}{p.element})</span>}
+                </td>
+                <td>{p.shift !== undefined ? p.shift.toFixed(p.element === 'H' ? 2 : 1) : '—'}</td>
+                <td>{p.shielding.toFixed(2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="row-inline small ir-controls">
+        <span title="Shielding of TMS at your level of theory: compute TMS the same way for accurate shifts">TMS σ</span>
+        <label htmlFor="tms-h">H</label>
+        <input id="tms-h" type="number" step={0.01} value={ref.H} onChange={(e) => setRef({ ...ref, H: +e.target.value || TMS_DEFAULT.H })} />
+        <label htmlFor="tms-c">C</label>
+        <input id="tms-c" type="number" step={0.01} value={ref.C} onChange={(e) => setRef({ ...ref, C: +e.target.value || TMS_DEFAULT.C })} />
+      </div>
+      <div className="row-inline small ir-controls">
+        <label className="row-inline">
+          <input type="checkbox" checked={labels.on} onChange={labels.toggle} /> Shifts on the atoms
+        </label>
+        <button type="button" className="link small ml-auto" onClick={() => copy(rows.join('\n'), 'the NMR shifts (paste into Excel)')}>
+          Copy data
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const SCHEME_NOTE: Record<ChargeScheme, string> = {
+  Mulliken: 'Mulliken: always printed, but depends strongly on the basis set',
+  APT: 'APT: from the frequency job (dipole derivatives)',
+  ESP: 'ESP: fitted to the electrostatic potential (Pop=MK or CHelpG), good for force fields',
+  Hirshfeld: 'Hirshfeld: small values, little basis-set dependence (Pop=Hirshfeld)',
+  CM5: 'CM5: Hirshfeld scaled to reproduce dipoles (Pop=Hirshfeld)',
+  NBO: 'NBO natural charges: robust, the usual choice for discussing bonding (Pop=NBO)',
+};
+const SCHEME_ORDER: ChargeScheme[] = ['NBO', 'CM5', 'ESP', 'Hirshfeld', 'APT', 'Mulliken'];
+
+/** Atomic charges (Mulliken, ESP, NBO…): a table, and colours and values on the atoms in the 3D view. */
+export function ChargesSection({ log }: { log: GaussianLog }) {
+  const mol = useEditor((s) => s.mol);
+  const schemes = SCHEME_ORDER.filter((k) => log.charges?.[k]?.length);
+  const [scheme, setScheme] = useState<ChargeScheme | null>(null);
+  const use = scheme && schemes.includes(scheme) ? scheme : schemes[0];
+  const q = use ? log.charges[use]! : [];
+  const range = Math.max(0.1, ...q.map(Math.abs));
+  const build = useMemo(
+    () => () => ({ text: mol.atoms.map((_, i) => (q[i] !== undefined ? `${q[i] > 0 ? '+' : ''}${q[i].toFixed(2)}` : null)), colors: mol.atoms.map((_, i) => (q[i] !== undefined ? divergingColor(q[i], range) : null)) }),
+    [q, range, mol.atoms],
+  );
+  const labels = useShowOnAtoms(log, `${use} charges`, build);
+  if (!use) return null;
+  const rows = [`Atom\t${use} charge`, ...q.map((v, i) => `${atomName(log, mol, i)}\t${v}`)];
+  const total = q.reduce((s, v) => s + v, 0);
+  return (
+    <div className="charges">
+      <h3 className="small row-inline">
+        Atomic charges
+        {schemes.length > 1 ? (
+          <select aria-label="Charge scheme" className="ml-auto" value={use} onChange={(e) => setScheme(e.target.value as ChargeScheme)}>
+            {schemes.map((k) => (
+              <option key={k} value={k}>{k}</option>
+            ))}
+          </select>
+        ) : (
+          <span className="muted ml-auto">{use}</span>
+        )}
+      </h3>
+      <p className="small muted">{SCHEME_NOTE[use]}</p>
+      <div className="mode-table">
+        <table>
+          <thead>
+            <tr><th>Atom</th><th>Charge</th><th aria-hidden /></tr>
+          </thead>
+          <tbody>
+            {q.map((v, i) => (
+              <tr key={i} onClick={() => useEditor.getState().setSelection([i])} title="Click to select this atom">
+                <td>{atomName(log, mol, i)}</td>
+                <td>{v.toFixed(4)}</td>
+                <td><span className="charge-bar" style={{ background: divergingColor(v, range), width: `${Math.max(4, (Math.abs(v) / range) * 60)}px` }} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="row-inline small ir-controls">
+        <label className="row-inline">
+          <input type="checkbox" checked={labels.on} onChange={labels.toggle} /> Colour atoms by charge
+        </label>
+        <span className="muted" title="Sum of the charges">Σ {total.toFixed(3)}</span>
+        <button type="button" className="link small ml-auto" onClick={() => copy(rows.join('\n'), `the ${use} charges (paste into Excel)`)}>
+          Copy data
+        </button>
+      </div>
+      {labels.on && (
+        <div className="charge-legend small" aria-label={`Colour scale from −${range.toFixed(2)} (red) to +${range.toFixed(2)} (blue)`}>
+          <span>−{range.toFixed(2)}</span>
+          <span className="charge-ramp" style={{ background: `linear-gradient(90deg, ${divergingColor(-range, range)}, #ffffff, ${divergingColor(range, range)})` }} />
+          <span>+{range.toFixed(2)}</span>
+        </div>
+      )}
+    </div>
+  );
+}

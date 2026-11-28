@@ -222,7 +222,16 @@ button.broom { font-weight: 600; }
 .ir-chart .stick { stroke: var(--foreground); stroke-width: 1; opacity: .45; }
 .ir-chart .stick.on { stroke: var(--primary); stroke-width: 2.5; opacity: 1; }
 .ir-controls { flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-.ir-controls input[type=number] { width: 64px; padding: 1px 4px; }
+.ir-controls input[type=number] { flex: 0 0 64px; width: 64px; padding: 1px 4px; }
+.ir-controls input[type=checkbox] { flex: none; }
+.results h3 { margin: 14px 0 4px; font-weight: 600; }
+.uv-chart .stick { stroke-width: 1.5; opacity: .7; }
+.uv-chart .stick.dark { stroke-dasharray: 2 2; opacity: .35; }
+.uv-detail { margin: 4px 0; padding: 4px 6px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); }
+.charge-bar { display: inline-block; height: 8px; border-radius: 2px; border: 1px solid var(--line); vertical-align: middle; }
+.charge-legend { display: flex; align-items: center; gap: 6px; color: var(--muted-foreground); }
+.charge-ramp { flex: 1; height: 8px; border-radius: 4px; border: 1px solid var(--line); }
+.results select { font-size: 12px; padding: 1px 4px; }
 .crit { display: flex; flex-wrap: wrap; gap: 4px; }
 .crit span { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); }
 .crit .yes { color: var(--good); border-color: var(--good); }

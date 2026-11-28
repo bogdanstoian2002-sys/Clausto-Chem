@@ -5,3 +5,4 @@ export { buildSkinnedScene, exportGlb, exportStill, type GlbOptions } from './gl
 export * from './display';
 export { defaultAtomColor } from './appearance';
 export { useMoveOptions } from './moveOptions';
+export { useAnnotations, divergingColor, type AtomAnnotations } from './annotations';

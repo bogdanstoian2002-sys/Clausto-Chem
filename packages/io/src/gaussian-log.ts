@@ -55,6 +55,42 @@ export interface IrcPoint {
   energy?: number;
 }
 
+/** One orbital excitation inside an excited state: orbitals numbered from 1, as Gaussian prints them. */
+export interface OrbitalTransition {
+  from: number;
+  to: number;
+  /** CI coefficient; its square ×2 (closed shell) is the share of this excitation. */
+  coefficient: number;
+  /** Beta-spin orbitals (open-shell "5B -> 6B"). */
+  beta?: boolean;
+  /** A de-excitation line ("6 <- 5"). */
+  back?: boolean;
+}
+
+/** An excited state from a TD-DFT / CIS / TDA job ("Excited State 1: Singlet-A 4.12 eV 300.6 nm f=0.0123"). */
+export interface ExcitedState {
+  state: number;
+  /** "Singlet-A", "Triplet-B2"… */
+  label: string;
+  energyEv: number;
+  wavelengthNm: number;
+  /** Oscillator strength. */
+  f: number;
+  s2?: number;
+  transitions: OrbitalTransition[];
+}
+
+/** Isotropic NMR shielding of one atom (ppm), from an NMR job. */
+export interface NmrShielding {
+  /** Atom index from 0. */
+  atom: number;
+  element: string;
+  isotropic: number;
+  anisotropy?: number;
+}
+
+export type ChargeScheme = 'Mulliken' | 'APT' | 'ESP' | 'Hirshfeld' | 'CM5' | 'NBO';
+
 export interface GaussianLog {
   routes: string[];
   title: string;
@@ -73,6 +109,12 @@ export interface GaussianLog {
    * holds these same geometries (one per point) instead of every intermediate step in the file.
    */
   irc?: IrcPoint[];
+  /** Excited states of the last TD-DFT / CIS block. */
+  excited: ExcitedState[];
+  /** NMR shieldings of the last NMR block, one per atom. */
+  nmr: NmrShielding[];
+  /** Atomic charges by scheme (the last table of each), one per atom in file order. */
+  charges: Partial<Record<ChargeScheme, number[]>>;
 }
 
 function sameGeometry(a: Atom[], b: Atom[]): boolean {
@@ -97,6 +139,9 @@ export function parseGaussianLog(text: string): GaussianLog {
     thermo: {},
     terminations: [],
     errors: [],
+    excited: [],
+    nmr: [],
+    charges: {},
   };
   let job = 1;
   let sawStandard = false;
@@ -331,6 +376,90 @@ export function parseGaussianLog(text: string): GaussianLog {
         if (/^\s*$/.test(l) || /^ Frequencies --/.test(l)) break;
       }
       log.modes.push(...block);
+      i = k - 1;
+      continue;
+    }
+
+    // TD-DFT / CIS: a new block replaces the previous one (e.g. one per optimisation step)
+    if (/^ Excitation energies and oscillator strengths:/.test(line)) {
+      log.excited = [];
+      continue;
+    }
+    m = /^ Excited State\s+(\d+):\s+(\S+)\s+(-?\d+\.\d+) eV\s+(-?\d+\.\d+) nm\s+f=\s*(-?\d+\.\d+)(?:\s+<S\*\*2>=\s*(-?\d+\.\d+))?/.exec(line);
+    if (m) {
+      const st: ExcitedState = { state: +m[1], label: m[2], energyEv: num(m[3]), wavelengthNm: num(m[4]), f: num(m[5]), transitions: [] };
+      if (m[6] !== undefined) st.s2 = num(m[6]);
+      let k = i + 1;
+      for (; k < lines.length; k++) {
+        const t = /^\s+(\d+)([AB]?)\s*(->|<-)\s*(\d+)([AB]?)\s+(-?\d+\.\d+)\s*$/.exec(lines[k]);
+        if (!t) break;
+        const tr: OrbitalTransition = { from: +t[1], to: +t[4], coefficient: num(t[6]) };
+        if (t[2] === 'B') tr.beta = true;
+        if (t[3] === '<-') tr.back = true;
+        st.transitions.push(tr);
+      }
+      log.excited.push(st);
+      i = k - 1;
+      continue;
+    }
+
+    // NMR: "  1  C    Isotropic =   50.1234   Anisotropy =   30.1234"
+    if (/Magnetic shielding tensor \(ppm\):/.test(line)) {
+      log.nmr = [];
+      continue;
+    }
+    m = /^\s+(\d+)\s+([A-Z][a-z]?|X|Bq)\s+Isotropic =\s+(-?\d+\.\d+)(?:\s+Anisotropy =\s+(-?\d+\.\d+))?/.exec(line);
+    if (m) {
+      const sh: NmrShielding = { atom: +m[1] - 1, element: m[2], isotropic: num(m[3]) };
+      if (m[4] !== undefined) sh.anisotropy = num(m[4]);
+      log.nmr.push(sh);
+      continue;
+    }
+
+    // atomic charges: Mulliken / APT / ESP tables ("  1  O   -0.834567"), Hirshfeld + CM5, NBO summary
+    m = /^ (Mulliken|APT|ESP) (?:atomic )?charges(?: and spin densities)?:\s*$/.exec(line);
+    if (m) {
+      const values: number[] = [];
+      let k = i + 1;
+      if (/^\s+\d+(\s+\d+)?\s*$/.test(lines[k] ?? '')) k++; // the column-number header
+      for (; k < lines.length; k++) {
+        const c = /^\s+\d+\s+(?:[A-Z][a-z]?|X|Bq)\s+(-?\d+\.\d+)/.exec(lines[k]);
+        if (!c) break;
+        values.push(num(c[1]));
+      }
+      if (values.length) log.charges[m[1] as ChargeScheme] = values;
+      i = k - 1;
+      continue;
+    }
+    if (/^ Hirshfeld charges, spin densities, dipoles, and CM5 charges/.test(line)) {
+      const hirsh: number[] = [];
+      const cm5: number[] = [];
+      let k = i + 1;
+      if (/Q-H/.test(lines[k] ?? '')) k++;
+      for (; k < lines.length; k++) {
+        const c = /^\s+\d+\s+(?:[A-Z][a-z]?|X|Bq)((?:\s+-?\d+\.\d+){6})\s*$/.exec(lines[k]);
+        if (!c) break;
+        const v = c[1].trim().split(/\s+/).map(num);
+        hirsh.push(v[0]);
+        cm5.push(v[5]);
+      }
+      if (hirsh.length) {
+        log.charges.Hirshfeld = hirsh;
+        log.charges.CM5 = cm5;
+      }
+      i = k - 1;
+      continue;
+    }
+    if (/^ Summary of Natural Population Analysis:/.test(line)) {
+      const values: number[] = [];
+      let k = i + 1;
+      while (k < lines.length && k < i + 8 && !/^ -{20,}/.test(lines[k])) k++;
+      for (k = k + 1; k < lines.length; k++) {
+        const c = /^\s+(?:[A-Z][a-z]?|X|Bq)\s+\d+\s+(-?\d+\.\d+)/.exec(lines[k]);
+        if (!c) break;
+        values.push(num(c[1]));
+      }
+      if (values.length) log.charges.NBO = values;
       i = k - 1;
       continue;
     }

@@ -222,3 +222,83 @@ describe('freq=HPModes', () => {
     expect(log.modes[0].reducedMass).toBe(1.0078);
   });
 });
+
+describe('excited states, NMR and charges', () => {
+  const text = [
+    ' Excitation energies and oscillator strengths:',
+    '',
+    ' Excited State   1:      Singlet-A      9.9000 eV  125.24 nm  f=0.0000  <S**2>=0.000',
+    '       4 ->   6         0.10000',
+    ' Excitation energies and oscillator strengths:',
+    '',
+    ' Excited State   1:      Singlet-B1     7.3825 eV  167.94 nm  f=0.0190  <S**2>=0.000',
+    '       5 ->   6         0.70575',
+    ' This state for optimization and/or second-order correction.',
+    ' Excited State   2:   Triplet-A1     9.1234 eV  135.89 nm  f=0.0000',
+    '       4 ->   6         0.69876',
+    '       6 <-   4        -0.10500',
+    ' Excited State   3:  3.000-A      5.1000 eV  243.10 nm  f=0.1200  <S**2>=2.010',
+    '      5A ->   6A        0.65000',
+    '      5B ->   6B        0.30000',
+    '',
+    ' SCF GIAO Magnetic shielding tensor (ppm):',
+    '      1  O    Isotropic =   326.4567   Anisotropy =    48.1234',
+    '   XX=   300.0000   YX=     0.0000   ZX=     0.0000',
+    '      2  H    Isotropic =    30.9876   Anisotropy =    18.4321',
+    '      3  H    Isotropic =    30.9876   Anisotropy =    18.4321',
+    ' Mulliken charges:',
+    '               1',
+    '     1  O   -0.834567',
+    '     2  H    0.417283',
+    '     3  H    0.417284',
+    ' Sum of Mulliken charges =   0.00000',
+    ' Mulliken charges with hydrogens summed into heavy atoms:',
+    '               1',
+    '     1  O    0.000000',
+    ' ESP charges:',
+    '               1',
+    '     1  O   -0.700000',
+    '     2  H    0.350000',
+    '     3  H    0.350000',
+    ' Hirshfeld charges, spin densities, dipoles, and CM5 charges using IRadAn=      4:',
+    '              Q-H        S-H        Dx         Dy         Dz        Q-CM5',
+    '     1  O   -0.318446   0.000000   0.000000   0.000000  -0.087009  -0.645834',
+    '     2  H    0.159223   0.000000   0.000000   0.124123   0.051234   0.322917',
+    '     3  H    0.159223   0.000000   0.000000  -0.124123   0.051234   0.322917',
+    '       Tot   0.000000   0.000000   0.000000   0.000000   0.000000   0.000000',
+    ' Summary of Natural Population Analysis:',
+    '',
+    '                                       Natural Population',
+    '                Natural  -----------------------------------------------',
+    '    Atom No    Charge         Core      Valence    Rydberg      Total',
+    ' -----------------------------------------------------------------------',
+    '      O    1   -0.91728      1.99986     6.90884    0.00858     8.91728',
+    '      H    2    0.45864      0.00000     0.53970    0.00166     0.54136',
+    '      H    3    0.45864      0.00000     0.53970    0.00166     0.54136',
+    ' =======================================================================',
+  ].join('\n');
+  const log = parseGaussianLog(text);
+  it('reads the last block of excited states with their orbital excitations', () => {
+    expect(log.excited.map((s) => s.label)).toEqual(['Singlet-B1', 'Triplet-A1', '3.000-A']);
+    expect(log.excited[0]).toMatchObject({ state: 1, energyEv: 7.3825, wavelengthNm: 167.94, f: 0.019, s2: 0 });
+    expect(log.excited[0].transitions).toEqual([{ from: 5, to: 6, coefficient: 0.70575 }]);
+    expect(log.excited[1].s2).toBeUndefined();
+    expect(log.excited[1].transitions[1]).toEqual({ from: 6, to: 4, coefficient: -0.105, back: true });
+    expect(log.excited[2].transitions[1]).toEqual({ from: 5, to: 6, coefficient: 0.3, beta: true });
+  });
+  it('reads NMR shieldings per atom', () => {
+    expect(log.nmr).toEqual([
+      { atom: 0, element: 'O', isotropic: 326.4567, anisotropy: 48.1234 },
+      { atom: 1, element: 'H', isotropic: 30.9876, anisotropy: 18.4321 },
+      { atom: 2, element: 'H', isotropic: 30.9876, anisotropy: 18.4321 },
+    ]);
+  });
+  it('reads Mulliken, ESP, Hirshfeld, CM5 and NBO charges', () => {
+    expect(log.charges.Mulliken).toEqual([-0.834567, 0.417283, 0.417284]);
+    expect(log.charges.ESP).toEqual([-0.7, 0.35, 0.35]);
+    expect(log.charges.Hirshfeld).toEqual([-0.318446, 0.159223, 0.159223]);
+    expect(log.charges.CM5).toEqual([-0.645834, 0.322917, 0.322917]);
+    expect(log.charges.NBO).toEqual([-0.91728, 0.45864, 0.45864]);
+    expect(log.charges.APT).toBeUndefined();
+  });
+});

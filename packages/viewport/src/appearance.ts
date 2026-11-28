@@ -39,7 +39,7 @@ export interface Segment {
 }
 
 /** Split each bond into two half-cylinders coloured by atom, with parallel tubes for double/triple bonds. */
-export function bondSegments(mol: Molecule, style: RenderStyle = 'ballstick'): Segment[] {
+export function bondSegments(mol: Molecule, style: RenderStyle = 'ballstick', tint?: (string | null)[]): Segment[] {
   const scale = BOND_SCALE[style] * useDisplay.getState().bondScale;
   const out: Segment[] = [];
   mol.bonds.forEach((b, bond) => {
@@ -65,8 +65,8 @@ export function bondSegments(mol: Molecule, style: RenderStyle = 'ballstick'): S
       const mid: Vec3 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
       // aromatic: second tube thinner
       const r = (b.order === 1.5 && k === 1 ? radius * 0.6 : radius) * scale * (b.fade ?? 1);
-      out.push({ from: p, to: mid, radius: r, color: atomColor(A.element), ends: [[b.a], [b.a, b.b]], bond });
-      out.push({ from: mid, to: q, radius: r, color: atomColor(B.element), ends: [[b.a, b.b], [b.b]], bond });
+      out.push({ from: p, to: mid, radius: r, color: tint?.[b.a] ?? atomColor(A.element), ends: [[b.a], [b.a, b.b]], bond });
+      out.push({ from: mid, to: q, radius: r, color: tint?.[b.b] ?? atomColor(B.element), ends: [[b.a, b.b], [b.b]], bond });
     });
   });
   return out;

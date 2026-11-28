@@ -850,6 +850,7 @@ const HOW_TO: [string, string][] = [
   ['Label atoms like GaussView', 'Right-click the view: Symbols (C), Numbers (11), or both (C11).'],
   ['Set up a Gaussian calculation', 'Build tab > Gaussian job > Calculation guide: pick optimization, frequencies, a scan, UV-Vis… and a method, read what each does and a rough time, then put the line in the .gjf.'],
   ['Bring a molecule into another', 'Select atoms, Ctrl+C, switch tab, Ctrl+V. Pasting .xyz or Gaussian input text copied from another program works too.'],
+  ['Read UV-Vis, NMR or charges', 'Open the .log of a TD, NMR or Pop job: the Results tab shows the UV-Vis spectrum (click a state for its orbital excitations), shifts vs. TMS (click to select the atoms) and charges (tick Colour atoms by charge).'],
   ['Make the other enantiomer', 'Ctrl+M (or the mirror button on the left) flips the molecule left to right. To keep both, select all, Shift+D, move the copy, then Ctrl+M.'],
   ['Assign an IR band', 'Open the frequency .log, Results tab: click a band in the IR spectrum (or a row of the table) to watch that vibration. Scale × matches an experimental spectrum; Copy data pastes it into Excel.'],
   ['Work on several molecules', 'Each file you open gets its own tab above the 3D view, with its own undo. + starts a new molecule; middle-click or × closes a tab; drag tabs to reorder.'],

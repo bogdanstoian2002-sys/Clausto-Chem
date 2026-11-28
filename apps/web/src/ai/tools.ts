@@ -1,5 +1,6 @@
 /** Runs Claude's tool calls (see @clausto/ai TOOLS) on the open molecule. Atom numbers in and out are 1-based. */
 import { exportGlb, exportStill, openTabs, useDisplay, useEditor, type RenderStyle } from '@clausto/viewport';
+import { TMS_DEFAULT, excitations, homoNumber, nmrPeaks } from '../spectra';
 import {
   FRAGMENTS,
   angleDeg,
@@ -460,6 +461,16 @@ export const HANDLERS: Record<string, Handler> = {
       out.push(`Vibrations (${log.modes.length}${imag ? `, ${imag} imaginary` : ', no imaginary'}; number: cm-1 symmetry IR):`);
       out.push(log.modes.map((m, i) => `${i + 1}: ${m.frequency.toFixed(1)} ${m.symmetry || '?'} ${m.irIntensity?.toFixed(1) ?? '—'}`).join('\n'));
     } else out.push('No vibrations (not a freq job).');
+    const homo = homoNumber(log);
+    if (log.excited?.length) {
+      out.push(`Excited states (${log.excited.length}; number: nm eV f label, main excitations):`);
+      out.push(log.excited.map((x) => `${x.state}: ${x.wavelengthNm.toFixed(1)} ${x.energyEv.toFixed(3)} ${x.f.toFixed(4)} ${x.label}, ${excitations(x, homo).slice(0, 3).map((e) => `${e.text} ${e.percent.toFixed(0)}%`).join(', ')}`).join('\n'));
+    }
+    if (log.nmr?.length) {
+      out.push(`NMR (shift vs TMS at typical B3LYP references H ${TMS_DEFAULT.H}, C ${TMS_DEFAULT.C}; atoms: shift ppm (shielding)):`);
+      out.push(nmrPeaks(log.nmr, TMS_DEFAULT).map((p) => `${p.element} ${p.atoms.map((a) => a + 1).join(',')}: ${p.shift !== undefined ? p.shift.toFixed(2) : '—'} (${p.shielding.toFixed(2)})`).join('\n'));
+    }
+    for (const [scheme, q] of Object.entries(log.charges ?? {})) if (q?.length) out.push(`${scheme} charges: ${q.map((v, i) => `${i + 1}:${v.toFixed(3)}`).join(' ')}`);
     return out.join('\n');
   },
 

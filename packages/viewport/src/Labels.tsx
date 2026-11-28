@@ -6,6 +6,7 @@ import { angleDeg, dihedralDeg, distance, type Vec3 } from '@clausto/core';
 import { useEditor } from './store';
 import { useDisplay } from './display';
 import { atomColor, atomRadius } from './appearance';
+import { useShownAnnotations } from './annotations';
 
 // Text drawn into a canvas texture: it shows up in pictures and videos (which record the canvas) and needs no font download.
 const cache = new Map<string, { tex: THREE.CanvasTexture; aspect: number }>();
@@ -101,19 +102,25 @@ export function AtomLabels() {
   const mol = useEditor((s) => s.mol);
   const style = useEditor((s) => s.style);
   const { labels, hidden, atomScale, bondScale, colors } = useDisplay();
+  const notes = useShownAnnotations();
   const items = useMemo(() => {
-    if (labels === 'none') return [];
+    if (labels === 'none' && !notes) return [];
     // tubes and wireframes have tiny atoms: write white with a dark outline instead of on the sphere
     const small = style === 'tube' || style === 'wireframe';
     return mol.atoms.flatMap((a, i) => {
       if (a.hidden || hidden.includes(a.element)) return [];
-      const text = labels === 'element' ? a.element : labels === 'number' ? `${i + 1}` : `${a.element}${i + 1}`;
+      const name = labels === 'none' ? '' : labels === 'element' ? a.element : labels === 'number' ? `${i + 1}` : `${a.element}${i + 1}`;
+      const note = notes?.text[i] ?? null;
+      if (!name && note === null) return [];
+      const text = note === null ? name : name ? `${name} ${note}` : note;
       const r = atomRadius(a.element, style);
-      const { ink, halo } = small ? { ink: '#ffffff', halo: 'rgba(0,0,0,0.8)' } : inkFor(atomColor(a.element));
-      return [{ key: i, text, p: a.position, lift: Math.max(r, 0.12) * 1.02, height: small ? 0.24 : Math.min(0.62, Math.max(0.17, r * 0.92)), ink, halo }];
+      const { ink, halo } = small ? { ink: '#ffffff', halo: 'rgba(0,0,0,0.8)' } : inkFor(notes?.colors?.[i] ?? atomColor(a.element));
+      // values are longer than a symbol: keep them readable on small atoms
+      const height = small ? 0.24 : Math.min(0.62, Math.max(note === null ? 0.17 : 0.22, r * 0.92));
+      return [{ key: i, text, p: a.position, lift: Math.max(r, 0.12) * 1.02, height, ink, halo }];
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mol, style, labels, hidden, atomScale, bondScale, colors]);
+  }, [mol, style, labels, hidden, atomScale, bondScale, colors, notes]);
   const group = useRef<THREE.Group>(null);
   const toCam = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera }) => {
