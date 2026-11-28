@@ -357,6 +357,26 @@ if (outDir) await page.screenshot({ path: join(outDir, 'clausto-log.png') });
 await page.getByRole('button', { name: 'Stop' }).click();
 const zf = await page.evaluate(() => window.clausto.getState().mol.atoms[1].position[1]);
 check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, String(zf));
+// IR spectrum: one band per vibration; clicking a band plays it, arrow keys step to the next
+{
+  const sticks = await page.locator('.ir-chart line.stick').count();
+  check('the IR spectrum draws a band for each vibration', sticks === 3, String(sticks));
+  const box = await page.locator('.ir-chart line.stick[data-mode="1"]').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  let m = await page.evaluate(() => window.clausto.getState().mode);
+  check('clicking an IR band plays that vibration', m === 1, String(m));
+  await page.keyboard.press('ArrowRight');
+  m = await page.evaluate(() => window.clausto.getState().mode);
+  check('arrow keys on the spectrum step to the next band (lower wavenumber)', m === 0, String(m));
+  await page.locator('#ir-scale').fill('0.96');
+  const peak = await page.locator('.ir-chart line.stick[data-mode="2"] title').textContent();
+  check('the scale factor moves the bands', /^3695 cm⁻¹/.test(peak), peak);
+  await page.locator('#ir-scale').fill('1');
+  await page.locator('.ir-chart').focus();
+  await page.keyboard.press('Escape');
+  m = await page.evaluate(() => window.clausto.getState().mode);
+  check('Escape on the spectrum stops the vibration', m === null, String(m));
+}
 // MP2 output: shows the correlated energy next to the SCF one, and orbitals from the MP2 table
 const mp2 = String(logText).split('\n').slice(0, 1).join('\n') + [
   '', ' ----------', ' #P MP2/STO-3G Density', ' ----------',

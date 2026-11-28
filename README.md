@@ -9,6 +9,7 @@ What it does today:
 - **Calculation guide**: pick what Gaussian should run (optimization, frequencies, transition state, IRC, scan, UV-Vis, NMR, charges), an option and a method, read what each does and a rough time for your molecule, and Clausto writes the route line, Link 0 and scan lines into the .gjf.
 - **Tabs**: every molecule you open gets its own tab above the 3D view, keeping its own undo history, selection, keyframes, Gaussian output and camera. They come back after a reload or a crash. Copy and paste atoms between tabs (Ctrl+C / Ctrl+V, Shift+D duplicates), or paste .xyz, Gaussian input or coordinate lines copied from another program.
 - **Gaussian**: write `.gjf` input, open `.log`/`.out` results (energies, steps, IRC paths, vibrations), and run Python reports over a folder of outputs (desktop app).
+- **IR spectrum**: a frequency job's spectrum, drawn like a lab spectrum; click a band to watch that vibration, scale the frequencies to compare with experiment, copy the data for Excel.
 - **Animate and export**: vibrations, optimisation steps and keyframe animations as `.mp4`, `.gif` or an animated `.glb` that PowerPoint plays; still pictures as `.png`.
 - **Work with Claude**: the Clausto connector lets Claude in the Claude app build, animate and export in Clausto while you watch (see [apps/mcp](apps/mcp/README.md)).
 - Runs in the browser, installs as an app, and ships as a desktop app for Windows, macOS and Linux.
