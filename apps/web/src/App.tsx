@@ -150,7 +150,8 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
     <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-card/80 px-2.5 backdrop-blur [grid-area:tb]">
       <div className="mr-1 flex items-center gap-2 pl-1 font-semibold tracking-tight text-primary">
         <Logo />
-        <h1 className="text-foreground">Clausto</h1>
+        {/* on a phone the logo says it: the top bar needs the room for its buttons */}
+        <h1 className="text-foreground max-sm:sr-only">Clausto</h1>
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -274,7 +275,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
         </div>
         <SettingsButton />
         <Tip label="Keyboard shortcuts" shortcut="?" side="bottom">
-          <Button variant="ghost" size="icon-sm" onClick={onHelp} aria-label="Keyboard shortcuts">
+          <Button variant="ghost" size="icon-sm" className="max-sm:hidden" onClick={onHelp} aria-label="Keyboard shortcuts">
             <KeyboardIcon />
           </Button>
         </Tip>
