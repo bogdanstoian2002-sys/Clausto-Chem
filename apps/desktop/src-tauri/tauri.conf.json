@@ -89,6 +89,16 @@
         "description": "Gaussian cube file (orbital or density grid)",
         "role": "Viewer",
         "mimeType": "chemical/x-gaussian-cube"
+      },
+      {
+        "ext": [
+          "fchk",
+          "fch"
+        ],
+        "name": "Gaussian formatted checkpoint",
+        "description": "Gaussian formatted checkpoint (orbitals and basis set)",
+        "role": "Viewer",
+        "mimeType": "chemical/x-gaussian-checkpoint"
       }
     ],
     "linux": {

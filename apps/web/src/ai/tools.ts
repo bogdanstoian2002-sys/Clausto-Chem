@@ -1,5 +1,6 @@
 /** Runs Claude's tool calls (see @clausto/ai TOOLS) on the open molecule. Atom numbers in and out are 1-based. */
-import { exportGlb, exportStill, openTabs, stereoOf, useDisplay, useEditor, type RenderStyle } from '@clausto/viewport';
+import { exportGlb, exportStill, openTabs, stereoOf, useDisplay, useEditor, useVolumes, type RenderStyle } from '@clausto/viewport';
+import { forgetCheckpoint, frontierList, parseSelection, selectionLabel, showFromCheckpoint, type Spin } from '../checkpoint';
 import { TMS_DEFAULT, excitations, homoNumber, nmrPeaks, scanPoints } from '../spectra';
 import {
   FRAGMENTS,
@@ -125,6 +126,12 @@ function sceneText(includeAtoms: boolean): string {
       `Gaussian output: ${s.log.terminations.length ? (ok ? 'normal termination' : 'error termination') : 'unfinished'}, ${s.log.frames.length} ${s.log.irc ? 'IRC points' : 'geometry steps'} (showing step ${s.frame + 1}), ${s.log.modes.length} vibrations. Use get_results for details.`,
     );
   } else out.push('Gaussian output: none open');
+  const surf = useVolumes.getState().byTab[s.activeTab];
+  const wave = useVolumes.getState().waves[s.activeTab];
+  if (surf || wave)
+    out.push(
+      `Surface: ${surf ? `${wave && surf.source ? selectionLabel(wave.fchk, surf.source) : surf.signed ? 'orbital' : 'density'} from ${surf.name} at ${surf.signed ? '±' : ''}${surf.iso.toPrecision(2)}${surf.visible ? '' : ' (hidden)'}` : 'none yet'}${wave ? ` · checkpoint ${wave.name} (${wave.fchk.method}/${wave.fchk.basisName}): use show_surface` : ''}`,
+    );
   if (includeAtoms && mol.atoms.length) {
     const n = Math.min(mol.atoms.length, 400);
     out.push('', 'Atoms (number element x y z, Å):');
@@ -509,6 +516,41 @@ export const HANDLERS: Record<string, Handler> = {
     st().setFrame(n - 1);
     const e = log.frames[n - 1].energy;
     return `Showing step ${n} of ${log.frames.length}${e !== undefined ? ` (${e.toFixed(8)} Ha)` : ''}.`;
+  },
+
+  show_surface: async (a) => {
+    const tab = st().activeTab;
+    const vols = () => useVolumes.getState();
+    if (a.remove === true) {
+      if (!vols().byTab[tab] && !vols().waves[tab]) return 'There is no surface on this tab.';
+      forgetCheckpoint(tab);
+      vols().remove(tab);
+      return 'Removed the surface from this tab.';
+    }
+    const wave = vols().waves[tab];
+    const spin: Spin = a.spin === 'beta' ? 'beta' : 'alpha';
+    const what = str(a.what).trim();
+    if (what) {
+      if (!wave) throw new Error('No .fchk is open on this tab. Ask for the formatted checkpoint (formchk job.chk job.fchk) and open it, or open a .cube from cubegen.');
+      const key = parseSelection(wave.fchk, what, spin);
+      await showFromCheckpoint(tab, key);
+      if (vols().waves[tab]?.selected !== key || vols().byTab[tab]?.source !== key) throw new Error('The surface was not finished: something else was picked meanwhile');
+    }
+    const v = vols().byTab[tab];
+    const iso = num(a.isovalue);
+    const opacity = num(a.opacity);
+    if (v && (iso !== undefined || opacity !== undefined || typeof a.visible === 'boolean'))
+      vols().update(tab, { ...(iso !== undefined && { iso }), ...(opacity !== undefined && { opacity }), ...(typeof a.visible === 'boolean' && { visible: a.visible }) });
+    else if (!v && !wave) throw new Error('There is no surface on this tab: open a .fchk or a .cube first');
+    const now = vols().byTab[tab];
+    const w = vols().waves[tab];
+    const lines: string[] = [];
+    if (now) {
+      const shows = w && now.source ? selectionLabel(w.fchk, now.source) : now.cube.orbitals?.length ? `MO ${now.cube.orbitals[now.field]}` : now.signed ? 'an orbital' : 'a density';
+      lines.push(`Showing ${shows} from ${now.name} at isovalue ${now.signed ? '±' : ''}${now.iso.toPrecision(2)}, opacity ${now.opacity}${now.visible ? '' : ' (hidden)'}.`);
+    }
+    if (w) lines.push(`Orbitals${w.fchk.beta ? ` (${spin})` : ''}: ${frontierList(w.fchk, spin)}.`);
+    return lines.join('\n');
   },
 
   keyframes: (a) => {

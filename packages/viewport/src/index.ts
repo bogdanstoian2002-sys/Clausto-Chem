@@ -6,5 +6,5 @@ export * from './display';
 export { defaultAtomColor } from './appearance';
 export { useMoveOptions } from './moveOptions';
 export { useAnnotations, divergingColor, type AtomAnnotations } from './annotations';
-export { useVolumes, useShownVolume, type VolumeEntry } from './volume';
+export { useVolumes, useShownVolume, useShownWave, type VolumeEntry, type WaveEntry } from './volume';
 export { isosurface } from './isosurface';

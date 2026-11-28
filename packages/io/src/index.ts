@@ -28,3 +28,4 @@ export function writeByFormat(mol: Molecule, format: WriteFormat): string {
 }
 export * from './gaussian-log';
 export * from './cube';
+export * from './fchk';

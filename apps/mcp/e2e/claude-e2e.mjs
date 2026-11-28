@@ -148,6 +148,15 @@ r = await call('new_molecule', { name: 'scratch' });
 check('new_molecule opens an empty tab', !r.isError && (await page.evaluate(() => window.clausto.getState().mol.atoms.length)) === 0 && /scratch\.gjf \(shown\)/.test(r.text), r.text);
 r = await call('switch_tab', { tab: 99 });
 check('a wrong tab number lists the tabs', r.isError && /Tabs: /.test(r.text), r.text.slice(0, 80));
+// orbitals from a checkpoint opened in Clausto: Claude picks the LUMO and sets the isovalue
+r = await call('show_surface', { what: 'HOMO' });
+check('show_surface without a checkpoint says how to get one', r.isError && /formchk/.test(r.text), r.text.slice(0, 80));
+await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'h2.fchk', mimeType: 'text/plain', buffer: await readFile(join(here, '..', '..', '..', 'packages', 'io', 'fixtures', 'h2-sto3g-synthetic.fchk')) });
+await page.waitForSelector('.mo-ladder', { timeout: 10000 });
+r = await call('show_surface', { what: 'LUMO', isovalue: 0.05 });
+check('show_surface draws the LUMO from the .fchk and lists the orbitals', !r.isError && /Showing LUMO \(MO 2\) from h2\.fchk at isovalue ±0\.050/.test(r.text) && /HOMO \(MO 1\) -15\.73 eV, 2 e/.test(r.text), r.text.replace(/\n/g, ' / '));
+r = await call('get_scene', { include_atoms: false });
+check('get_scene mentions the surface', /Surface: LUMO \(MO 2\) from h2\.fchk at ±0\.050/.test(r.text), (/^Surface: .*$/m.exec(r.text) ?? [''])[0]);
 check('no page errors', errors.length === 0, errors.join(' | '));
 
 await client.close();

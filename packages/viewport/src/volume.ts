@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { CubeFile } from '@clausto/io';
+import type { CubeFile, FchkFile } from '@clausto/io';
 import { useEditor } from './store';
 
 /** A grid of values (an orbital, a density…) drawn as a surface over one tab's molecule. */
@@ -15,23 +15,49 @@ export interface VolumeEntry {
   signed: boolean;
   visible: boolean;
   opacity: number;
+  /** For a surface computed from a checkpoint: what it shows, e.g. "mo:alpha:24", "density". */
+  source?: string;
+}
+
+/** A checkpoint's orbitals, from which surfaces are computed on demand. */
+export interface WaveEntry {
+  name: string;
+  fchk: FchkFile;
+  /** What is shown or being computed, as in VolumeEntry.source. */
+  selected: string;
+  /** 0…1 while a surface is being computed. */
+  progress?: number;
+  /** Points on the grid: 'coarse' ≈ 50³, 'medium' ≈ 80³, 'fine' ≈ 110³. */
+  quality: 'coarse' | 'medium' | 'fine';
 }
 
 /** Surfaces by tab id: each tab can show one grid, and keeps it while another tab is shown. */
 export const useVolumes = create<{
   byTab: Record<number, VolumeEntry>;
+  waves: Record<number, WaveEntry>;
   attach: (tab: number, v: VolumeEntry) => void;
   update: (tab: number, patch: Partial<VolumeEntry>) => void;
+  /** Removes the tab's surface and its checkpoint. */
   remove: (tab: number) => void;
+  setWave: (tab: number, w: WaveEntry | null) => void;
+  updateWave: (tab: number, patch: Partial<WaveEntry>) => void;
 }>((set) => ({
   byTab: {},
+  waves: {},
   attach: (tab, v) => set((s) => ({ byTab: { ...s.byTab, [tab]: v } })),
   update: (tab, patch) => set((s) => (s.byTab[tab] ? { byTab: { ...s.byTab, [tab]: { ...s.byTab[tab], ...patch } } } : s)),
   remove: (tab) =>
     set((s) => {
       const { [tab]: _gone, ...rest } = s.byTab;
-      return { byTab: rest };
+      const { [tab]: _wave, ...waves } = s.waves;
+      return { byTab: rest, waves };
     }),
+  setWave: (tab, w) =>
+    set((s) => {
+      const { [tab]: _gone, ...rest } = s.waves;
+      return { waves: w ? { ...rest, [tab]: w } : rest };
+    }),
+  updateWave: (tab, patch) => set((s) => (s.waves[tab] ? { waves: { ...s.waves, [tab]: { ...s.waves[tab], ...patch } } } : s)),
 }));
 
 /** The surface of the tab shown now, with that tab's id. */
@@ -39,4 +65,11 @@ export function useShownVolume(): { tab: number; volume: VolumeEntry } | null {
   const tab = useEditor((s) => s.activeTab);
   const volume = useVolumes((s) => s.byTab[tab]);
   return volume ? { tab, volume } : null;
+}
+
+/** The checkpoint of the tab shown now, if one was opened on it. */
+export function useShownWave(): { tab: number; wave: WaveEntry } | null {
+  const tab = useEditor((s) => s.activeTab);
+  const wave = useVolumes((s) => s.waves[tab]);
+  return wave ? { tab, wave } : null;
 }

@@ -1,0 +1,194 @@
+import { type Grid, type Vec3, densityJob, distance, gridAround, moleculeFromAtoms, orbitalJob } from '@clausto/core';
+import { BOHR_TO_ANGSTROM, type CubeFile, type FchkFile, parseFchk } from '@clausto/io';
+import { type WaveEntry, useEditor, useVolumes } from '@clausto/viewport';
+import { defaultIso } from './cube';
+import type { OrbitalReply, OrbitalRequest } from './orbitalWorker';
+import { type Spin, moKey, occupation, selectionLabel } from './orbitalNames';
+
+export * from './orbitalNames';
+
+const POINTS: Record<WaveEntry['quality'], number> = { coarse: 50 ** 3, medium: 80 ** 3, fine: 110 ** 3 };
+
+/** What to compute for a selection: one orbital, or a density over occupied orbitals. */
+function requestFor(f: FchkFile, key: string, grid: Grid): OrbitalRequest {
+  if (key.startsWith('mo:')) {
+    const [, spin, i] = key.split(':');
+    const set = spin === 'beta' && f.beta ? f.beta : f.alpha;
+    return { shells: f.shells, grid, kind: 'mo', coefficients: set.coefficients.slice(+i * f.nbasis, (+i + 1) * f.nbasis) };
+  }
+  const spinOnly = key === 'spin';
+  if (!f.beta) {
+    // restricted: doubly occupied orbitals carry no spin; singly occupied ones (ROHF) carry one each
+    const occupations = [];
+    for (let i = 0; i < f.alphaElectrons; i++) {
+      const n = occupation(f, 'alpha', i);
+      if (!spinOnly) occupations.push({ orbital: i, n });
+      else if (n === 1) occupations.push({ orbital: i, n: 1 });
+    }
+    return { shells: f.shells, grid, kind: 'density', coefficients: f.alpha.coefficients.slice(0, f.alphaElectrons * f.nbasis), occupations };
+  }
+  // unrestricted: occupied alpha then occupied beta orbitals; the spin density subtracts the beta ones
+  const na = f.alphaElectrons * f.nbasis;
+  const both = new Float64Array(na + f.betaElectrons * f.nbasis);
+  both.set(f.alpha.coefficients.subarray(0, na));
+  both.set(f.beta.coefficients.subarray(0, f.betaElectrons * f.nbasis), na);
+  const occupations = [];
+  for (let i = 0; i < f.alphaElectrons; i++) occupations.push({ orbital: i, n: 1 });
+  for (let i = 0; i < f.betaElectrons; i++) occupations.push({ orbital: f.alphaElectrons + i, n: spinOnly ? -1 : 1 });
+  return { shells: f.shells, grid, kind: 'density', coefficients: both, occupations };
+}
+
+let worker: Worker | null = null;
+let workerBroken = false;
+
+/** Fill the grid in a worker; null when workers are not available here (then the caller computes on this thread). */
+function inWorker(req: OrbitalRequest, onProgress: (p: number) => void, isStale: () => boolean): Promise<Float32Array | null> {
+  if (workerBroken || typeof Worker === 'undefined') return Promise.resolve(null);
+  // one job at a time: a new pick ends the running one
+  worker?.terminate();
+  try {
+    worker = new Worker(new URL('./orbitalWorker.ts', import.meta.url), { type: 'module' });
+  } catch {
+    workerBroken = true;
+    return Promise.resolve(null);
+  }
+  const w = worker;
+  return new Promise((resolve) => {
+    let started = false;
+    w.onmessage = (e: MessageEvent<OrbitalReply>) => {
+      started = true;
+      if (isStale()) {
+        w.terminate();
+        if (worker === w) worker = null;
+        resolve(null);
+        return;
+      }
+      if ('progress' in e.data) onProgress(e.data.progress);
+      else {
+        resolve(e.data.values);
+        w.terminate();
+        if (worker === w) worker = null;
+      }
+    };
+    w.onerror = (e) => {
+      e.preventDefault();
+      // a worker that cannot even start (blocked by the page's policy) means: compute here instead
+      if (!started) workerBroken = true;
+      resolve(null);
+    };
+    w.postMessage(req);
+  });
+}
+
+/** Fill the grid on this thread, a few planes at a time so the app stays responsive. */
+async function onThisThread(req: OrbitalRequest, onProgress: (p: number) => void, isStale: () => boolean): Promise<Float32Array | null> {
+  const { grid } = req;
+  const job = req.kind === 'mo' ? orbitalJob(req.shells, req.coefficients, grid) : densityJob(req.shells, req.coefficients, req.occupations ?? [], grid);
+  let last = performance.now();
+  for (let i = 0; i < grid.n[0]; i++) {
+    job.fill(i);
+    if (performance.now() - last > 60) {
+      onProgress((i + 1) / grid.n[0]);
+      await new Promise((r) => setTimeout(r, 0));
+      if (isStale()) return null;
+      last = performance.now();
+    }
+  }
+  return job.values;
+}
+
+/** Computed grids, by tab, then by selection and quality; a few per tab so going back to an orbital is instant. */
+const cache = new Map<number, Map<string, { grid: Grid; values: Float32Array }>>();
+const running = new Map<number, number>();
+let ticket = 0;
+
+const toCube = (f: FchkFile, name: string, key: string, grid: Grid, values: Float32Array): CubeFile => ({
+  title: f.title,
+  comment: `${selectionLabel(f, key)}, computed from ${name}`,
+  atoms: f.atoms,
+  origin: grid.origin.map((v) => v * BOHR_TO_ANGSTROM) as Vec3,
+  axes: grid.axes.map((a) => a.map((v) => v * BOHR_TO_ANGSTROM)) as [Vec3, Vec3, Vec3],
+  n: grid.n,
+  fields: [values],
+  orbitals: key.startsWith('mo:') ? [+key.split(':')[2] + 1] : undefined,
+});
+
+/**
+ * Compute a surface of the tab's checkpoint (an orbital, the density or the spin density) and show it. Runs in
+ * slices so the app stays responsive; picking something else meanwhile cancels it.
+ */
+export async function showFromCheckpoint(tab: number, key: string, quality?: WaveEntry['quality']): Promise<void> {
+  const vols = useVolumes.getState();
+  const wave = vols.waves[tab];
+  if (!wave) return;
+  const q = quality ?? wave.quality;
+  const me = ++ticket;
+  running.set(tab, me);
+  vols.updateWave(tab, { selected: key, quality: q, progress: 0 });
+  const f = wave.fchk;
+  const cacheKey = `${key}|${q}`;
+  const tabCache = cache.get(tab) ?? new Map();
+  cache.set(tab, tabCache);
+  let hit = tabCache.get(cacheKey);
+  if (!hit) {
+    const grid = gridAround(f.atoms.map((a) => a.position.map((v) => v / BOHR_TO_ANGSTROM) as Vec3), 6.5, POINTS[q]);
+    const req = requestFor(f, key, grid);
+    // another pick, a closed tab or a removed surface stops this one
+    const isStale = () => running.get(tab) !== me || !useVolumes.getState().waves[tab];
+    const onProgress = (p: number) => useVolumes.getState().updateWave(tab, { progress: p });
+    const values = (await inWorker(req, onProgress, isStale)) ?? (isStale() ? null : await onThisThread(req, onProgress, isStale));
+    if (!values || isStale()) return;
+    hit = { grid, values };
+    tabCache.set(cacheKey, hit);
+    // keep the six most recent
+    while (tabCache.size > 6) tabCache.delete(tabCache.keys().next().value as string);
+  }
+  if (running.get(tab) !== me) return;
+  running.delete(tab);
+  const now = useVolumes.getState();
+  if (!now.waves[tab]) return;
+  const signed = key.startsWith('mo:') || key === 'spin';
+  const prev = now.byTab[tab];
+  now.attach(tab, {
+    name: wave.name,
+    cube: toCube(f, wave.name, key, hit.grid, hit.values),
+    field: 0,
+    iso: prev?.source && prev.signed === signed && (prev.source === 'density') === (key === 'density') ? prev.iso : key === 'spin' ? 0.002 : defaultIso(signed),
+    signed,
+    visible: prev?.visible ?? true,
+    opacity: prev?.opacity ?? 0.8,
+    source: key,
+  });
+  now.updateWave(tab, { progress: undefined });
+}
+
+/** Forget what was computed for a tab (it closed, or its checkpoint was removed). */
+export function forgetCheckpoint(tab: number) {
+  cache.delete(tab);
+  running.delete(tab);
+}
+
+/**
+ * Open a .fchk file: its orbitals go on the molecule shown when the atoms are the same (open the .log, then its
+ * checkpoint), otherwise on a new tab; the HOMO is drawn straight away.
+ */
+export function openFchk(name: string, text: string) {
+  const f = parseFchk(text);
+  const st = useEditor.getState();
+  const cur = st.mol.atoms;
+  const same = cur.length === f.atoms.length && f.atoms.every((a, i) => a.element === cur[i].element && distance(a.position, cur[i].position) < 0.02);
+  if (!same) st.load(moleculeFromAtoms(f.atoms, { charge: f.charge, multiplicity: f.multiplicity }), name);
+  const tab = useEditor.getState().activeTab;
+  forgetCheckpoint(tab);
+  const vols = useVolumes.getState();
+  vols.remove(tab);
+  const homo = Math.max(0, f.alphaElectrons - 1);
+  vols.setWave(tab, { name, fchk: f, selected: moKey('alpha', homo), quality: 'medium' });
+  const nmo = f.alpha.energies.length;
+  const level = [f.method, f.basisName].filter(Boolean).join('/');
+  useEditor
+    .getState()
+    .say(`${same ? 'Added' : 'Opened'} ${name}${level ? ` (${level})` : ''}: ${nmo} orbitals${f.beta ? ' per spin' : ''}, HOMO is ${homo + 1}. Showing the HOMO; pick any orbital or the density in the panel on the view.`);
+  void showFromCheckpoint(tab, moKey('alpha', homo));
+}
+

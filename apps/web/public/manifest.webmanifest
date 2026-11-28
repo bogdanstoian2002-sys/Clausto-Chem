@@ -21,7 +21,8 @@
         "chemical/x-gaussian-log": [".log", ".out"],
         "chemical/x-xyz": [".xyz"],
         "chemical/x-mdl-molfile": [".mol", ".sdf"],
-        "chemical/x-gaussian-cube": [".cube", ".cub"]
+        "chemical/x-gaussian-cube": [".cube", ".cub"],
+        "chemical/x-gaussian-checkpoint": [".fchk", ".fch"]
       }
     }
   ]

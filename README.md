@@ -11,7 +11,7 @@ What it does today:
 - **Gaussian**: write `.gjf` input, open `.log`/`.out` results (energies, steps, IRC paths, vibrations), and run Python reports over a folder of outputs (desktop app).
 - **Symmetry**: the point group (C2v, D3h, Td…) shows under the formula; when the structure is nearly more symmetric, one click symmetrizes it, as in GaussView.
 - **IR spectrum**: a frequency job's spectrum, drawn like a lab spectrum; click a band to watch that vibration, scale the frequencies to compare with experiment, copy the data for Excel.
-- **Orbitals and densities**: open a .cube from cubegen and the HOMO, LUMO, spin density or electron density appears as a surface on the molecule (blue + / red − lobes), with an isovalue slider and transparency.
+- **Orbitals and densities**: open the .fchk (formchk) and pick any orbital from an energy ladder, or the electron or spin density: Clausto computes the surface itself from the basis set, no cubegen needed (checked against Gaussian checkpoints with s to f, pure and Cartesian shells). A .cube from cubegen opens too. Blue + / red − lobes, isovalue slider, transparency, and Claude can show_surface the LUMO for you.
 - **Relaxed scans**: energy against the scanned bond, angle or dihedral; click a point to see that geometry.
 - **UV-Vis, NMR and charges**: TD-DFT excited states as a UV-Vis spectrum with their orbital excitations (H→L 98%), NMR shifts vs. TMS with equivalent nuclei grouped, and Mulliken / ESP / NBO / Hirshfeld / CM5 charges coloured on the atoms.
 - **Animate and export**: vibrations, optimisation steps and keyframe animations as `.mp4`, `.gif` or an animated `.glb` that PowerPoint plays; still pictures as `.png`.

@@ -443,6 +443,32 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   await page.getByRole('button', { name: 'Remove the surface' }).click();
   check('the surface can be removed', !(await page.locator('.volume-panel').count()));
 }
+// .fchk: orbitals computed in the app from the basis set; the HOMO shows first, the ladder picks others or the density
+{
+  const fchk = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'h2-sto3g-synthetic.fchk'));
+  const tabsBefore = await page.evaluate(() => window.clausto.getState().tabs.length);
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'h2.fchk', mimeType: 'text/plain', buffer: fchk });
+  await page.waitForSelector('.mo-ladder', { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction(() => +(document.documentElement.dataset.surfaceTriangles ?? 0) > 0, null, { timeout: 10000 }).catch(() => {});
+  const rows = await page.locator('.mo-row').allTextContents();
+  const homoSel = await page.locator('.mo-row[aria-selected=true]').textContent().catch(() => '');
+  const tri0 = await page.evaluate(() => +(document.documentElement.dataset.surfaceTriangles ?? 0));
+  const tabsAfter = await page.evaluate(() => window.clausto.getState().tabs.length);
+  check('a .fchk opens in a new tab, lists its orbitals and draws the HOMO', rows.length === 2 && /^HOMO/.test(homoSel) && tri0 > 50 && tabsAfter === tabsBefore + 1, `${rows.join(' | ')}; selected ${homoSel}; ${tri0} triangles; tabs ${tabsBefore}→${tabsAfter}`);
+  await page.locator('.mo-row[data-mo="2"]').click();
+  await page.waitForFunction(() => document.querySelector('.mo-row[data-mo="2"]')?.getAttribute('aria-selected') === 'true' && !document.querySelector('.mo-progress'), null, { timeout: 10000 }).catch(() => {});
+  await page.waitForFunction((t) => +(document.documentElement.dataset.surfaceTriangles ?? 0) !== t, tri0, { timeout: 5000 }).catch(() => {});
+  const tri1 = await page.evaluate(() => +(document.documentElement.dataset.surfaceTriangles ?? 0));
+  const comment = await page.evaluate(() => document.querySelector('.volume-panel b')?.getAttribute('title') ?? '');
+  check('clicking the LUMO computes and draws it instead', tri1 > 50 && tri1 !== tri0 && /LUMO \(MO 2\)/.test(comment), `${tri0} → ${tri1}; ${comment.replace(/\n/g, ' / ')}`);
+  await page.getByRole('button', { name: 'Density', exact: true }).click();
+  await page.waitForFunction(() => /^±/.test(document.querySelector('#iso-value')?.textContent ?? '±') === false, null, { timeout: 10000 }).catch(() => {});
+  const iso = await page.locator('#iso-value').textContent().catch(() => '');
+  check('Density draws the electron density at 0.0004', iso === '4.0e-4', iso);
+  if (outDir) await page.screenshot({ path: join(outDir, 'clausto-fchk.png') });
+  await page.getByRole('button', { name: 'Remove the surface' }).click();
+  check('the checkpoint surface can be removed', !(await page.locator('.volume-panel').count()));
+}
 // relaxed scan: energy against the scanned bond, click a point to show it
 {
   const scanLog = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'scan-h2-synthetic.log'));
