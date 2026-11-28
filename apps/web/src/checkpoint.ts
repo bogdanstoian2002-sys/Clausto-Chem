@@ -1,7 +1,7 @@
 import { type Grid, type Vec3, densityJob, densityMatrix, distance, espJob, gridAround, moleculeFromAtoms, orbitalJob } from '@clausto/core';
 import { BOHR_TO_ANGSTROM, type CubeFile, type FchkFile, parseFchk } from '@clausto/io';
 import { type WaveEntry, isosurface, useEditor, useVolumes } from '@clausto/viewport';
-import { defaultIso } from './cube';
+import { defaultIso, niceRange } from './cube';
 import type { OrbitalReply, OrbitalRequest } from './orbitalWorker';
 import { type Spin, moKey, occupation, selectionLabel } from './orbitalNames';
 
@@ -122,13 +122,6 @@ function totalDensity(f: FchkFile): Float64Array {
 
 const densities = new WeakMap<FchkFile, Float64Array>();
 const espRunning = new Map<number, number>();
-
-/** A tidy colour range for potentials from lo to hi: symmetric, two significant figures. */
-export function niceRange(lo: number, hi: number): number {
-  const m = Math.max(Math.abs(lo), Math.abs(hi), 1e-4);
-  const e = 10 ** Math.floor(Math.log10(m) - 1);
-  return +(Math.ceil(m / e) * e).toPrecision(2);
-}
 
 /**
  * Colour the tab's density surface by the electrostatic potential (the MEP), computed at each vertex of the surface

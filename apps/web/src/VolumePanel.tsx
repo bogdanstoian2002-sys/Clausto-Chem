@@ -1,8 +1,9 @@
-import { type VolumeEntry, type WaveEntry, useShownVolume, useShownWave, useVolumes } from '@clausto/viewport';
-import { EyeIcon, EyeOffIcon, XIcon } from 'lucide-react';
+import { type VolumeEntry, type WaveEntry, useEditor, useShownVolume, useShownWave, useVolumes } from '@clausto/viewport';
+import { DownloadIcon, EyeIcon, EyeOffIcon, XIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { type FchkFile, HARTREE_TO_EV, isSigned } from '@clausto/io';
+import { type FchkFile, HARTREE_TO_EV, isSigned, writeCube } from '@clausto/io';
 import { defaultIso } from './cube';
+import { baseName, saveFile } from './save';
 import { type Spin, forgetCheckpoint, isOpenShell, mapPotential, moKey, occupation, orbitalLabel, selectionLabel, showFromCheckpoint } from './checkpoint';
 
 // the isovalue slider is logarithmic: 1e-4 … 0.5
@@ -111,6 +112,35 @@ function OrbitalLadder({ tab, wave }: { tab: number; wave: WaveEntry }) {
   );
 }
 
+/** The red → blue scale of a mapped potential, its ends, and the ± range to edit. */
+function ColorScale({ range, onRange }: { range: number; onRange: (r: number) => void }) {
+  return (
+    <div className="esp-scale">
+      <div className="esp-bar" aria-hidden />
+      <div className="row-inline esp-ends">
+        <span className="mono">−{range}</span>
+        <span className="mono ml-auto">+{range}</span>
+      </div>
+      <label className="row-inline">
+        <span>Range ±</span>
+        <input
+          id="esp-range"
+          type="number"
+          min={0.001}
+          max={1}
+          step={0.005}
+          value={range}
+          onChange={(e) => {
+            const r = +e.target.value;
+            if (r > 0) onRange(r);
+          }}
+        />
+        <span className="muted">a.u.</span>
+      </label>
+    </div>
+  );
+}
+
 /** Colour the density surface by the electrostatic potential: the switch, the colour scale and its range. */
 function EspControls({ tab, wave, v }: { tab: number; wave: WaveEntry; v: VolumeEntry }) {
   const { update, updateWave } = useVolumes.getState();
@@ -144,31 +174,7 @@ function EspControls({ tab, wave, v }: { tab: number; wave: WaveEntry; v: Volume
           <progress max={1} value={wave.espProgress} />
         </div>
       )}
-      {on && range !== undefined && (
-        <div className="esp-scale">
-          <div className="esp-bar" aria-hidden />
-          <div className="row-inline esp-ends">
-            <span className="mono">−{range}</span>
-            <span className="mono ml-auto">+{range}</span>
-          </div>
-          <label className="row-inline">
-            <span>Range ±</span>
-            <input
-              id="esp-range"
-              type="number"
-              min={0.001}
-              max={1}
-              step={0.005}
-              value={range}
-              onChange={(e) => {
-                const r = +e.target.value;
-                if (r > 0 && v.mapped) update(tab, { mapped: { ...v.mapped, range: r } });
-              }}
-            />
-            <span className="muted">a.u.</span>
-          </label>
-        </div>
-      )}
+      {on && range !== undefined && v.mapped && <ColorScale range={range} onRange={(r) => v.mapped && update(tab, { mapped: { ...v.mapped, range: r } })} />}
     </>
   );
 }
@@ -191,7 +197,23 @@ export function VolumePanel() {
           {name}
         </b>
         {v && (
-          <button type="button" className="icon-btn ml-auto" onClick={() => update(tab, { visible: !v.visible })} aria-label={v.visible ? 'Hide the surface' : 'Show the surface'} title={v.visible ? 'Hide the surface' : 'Show the surface'}>
+          <button
+            type="button"
+            className="icon-btn ml-auto"
+            onClick={() => {
+              // e.g. water-homo.cube, or the cube's own name
+              const what = wave && v.source ? (v.source === 'density' ? 'density' : v.source === 'spin' ? 'spin' : selectionLabel(wave.fchk, v.source).split(' ')[0].toLowerCase().replace('−', '-')) : '';
+              const file = what ? `${baseName(name)}-${what}.cube` : name.replace(/\.cub$/i, '.cube');
+              void saveFile(file, writeCube(v.cube, v.field)).then((msg) => useEditor.getState().say(msg));
+            }}
+            aria-label="Save the grid as a .cube file"
+            title="Save the grid as a .cube file (for GaussView, VMD…)"
+          >
+            <DownloadIcon className="size-3.5" />
+          </button>
+        )}
+        {v && (
+          <button type="button" className="icon-btn" onClick={() => update(tab, { visible: !v.visible })} aria-label={v.visible ? 'Hide the surface' : 'Show the surface'} title={v.visible ? 'Hide the surface' : 'Show the surface'}>
             {v.visible ? <EyeIcon className="size-3.5" /> : <EyeOffIcon className="size-3.5" />}
           </button>
         )}
@@ -234,6 +256,19 @@ export function VolumePanel() {
         )
       )}
       {wave && v?.source === 'density' && <EspControls tab={tab} wave={wave} v={v} />}
+      {v?.mapGrid && (
+        <>
+          <div className="row-inline">
+            <span className="truncate mapped-name" title={v.mapGrid.name}>
+              Coloured by {v.mapGrid.name}
+            </span>
+            <button type="button" className="icon-btn ml-auto" onClick={() => update(tab, { mapGrid: undefined })} aria-label="Remove the colours" title="Remove the colours">
+              <XIcon className="size-3.5" />
+            </button>
+          </div>
+          <ColorScale range={v.mapGrid.range} onRange={(r) => v.mapGrid && update(tab, { mapGrid: { ...v.mapGrid, range: r } })} />
+        </>
+      )}
       {v && (
         <>
           <label className="row-inline" title={v.signed ? 'Surfaces at +value (blue) and −value (red)' : 'Surface at this density'}>

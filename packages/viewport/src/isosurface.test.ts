@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isosurface } from './isosurface';
+import { isosurface, sampleGrid } from './isosurface';
 
 /** A field on an n³ grid of step h centred on the origin. */
 function field(n: number, h: number, f: (x: number, y: number, z: number) => number) {
@@ -41,5 +41,25 @@ describe('isosurface', () => {
     const neg = isosurface(lobe.v, [30, 30, 30], 0.1, lobe.origin, lobe.axes, -1);
     expect(neg.indices.length).toBeGreaterThan(0);
     expect(isosurface(lobe.v, [30, 30, 30], 0.1, lobe.origin, lobe.axes, 1).indices.length).toBe(0);
+  });
+});
+
+describe('sampleGrid', () => {
+  it('reproduces a linear field exactly, on a skewed grid too', () => {
+    const n: [number, number, number] = [6, 7, 8];
+    const origin: [number, number, number] = [-1, 0.5, 2];
+    const axes: [[number, number, number], [number, number, number], [number, number, number]] = [[0.3, 0.05, 0], [0, 0.25, 0.02], [0.01, 0, 0.2]];
+    const f = (x: number, y: number, z: number) => 2 * x - y + 3 * z;
+    const values = new Float32Array(n[0] * n[1] * n[2]);
+    for (let i = 0; i < n[0]; i++)
+      for (let j = 0; j < n[1]; j++)
+        for (let k = 0; k < n[2]; k++) {
+          const p = [0, 1, 2].map((d) => origin[d] + i * axes[0][d] + j * axes[1][d] + k * axes[2][d]);
+          values[(i * n[1] + j) * n[2] + k] = f(p[0], p[1], p[2]);
+        }
+    // points inside the grid
+    const pts = [[-0.5, 1.2, 2.6], [0.1, 1.9, 3.1], [-0.9, 0.6, 2.05]];
+    const out = sampleGrid(values, n, origin, axes, Float32Array.from(pts.flat()));
+    pts.forEach((p, q) => expect(out[q]).toBeCloseTo(f(p[0], p[1], p[2]), 4));
   });
 });

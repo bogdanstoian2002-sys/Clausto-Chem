@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { isosurface } from './isosurface';
+import { isosurface, sampleGrid } from './isosurface';
 import { useShownVolume } from './volume';
 
 /** Positive lobe blue, negative red (density: one translucent surface). */
@@ -43,10 +43,18 @@ export function VolumeView() {
     const plus = make(1);
     // a value per vertex (the potential on the density) colours the surface, when it was computed for this isovalue
     const m = v.mapped;
-    const colored = !v.signed && !!m && m.iso === v.iso && m.values.length === plus.getAttribute('position').count;
-    if (colored) plus.setAttribute('color', colorsFor(m.values, m.range));
+    const g = v.mapGrid;
+    let colored = false;
+    if (!v.signed && g) {
+      // a potential cube on the same grid: read it at each vertex
+      plus.setAttribute('color', colorsFor(sampleGrid(g.values, v.cube.n, v.cube.origin, v.cube.axes, plus.getAttribute('position').array as Float32Array), g.range));
+      colored = true;
+    } else if (!v.signed && m && m.iso === v.iso && m.values.length === plus.getAttribute('position').count) {
+      plus.setAttribute('color', colorsFor(m.values, m.range));
+      colored = true;
+    }
     return { plus, minus: v.signed ? make(-1) : null, colored };
-  }, [v?.cube, v?.field, v?.iso, v?.signed, v?.mapped]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [v?.cube, v?.field, v?.iso, v?.signed, v?.mapped, v?.mapGrid]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // how many triangles are drawn (tests read it)
     document.documentElement.dataset.surfaceTriangles = String(geoms ? ((geoms.plus.index?.count ?? 0) + (geoms.minus?.index?.count ?? 0)) / 3 : 0);

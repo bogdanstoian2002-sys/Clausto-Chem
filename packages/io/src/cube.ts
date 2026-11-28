@@ -93,3 +93,40 @@ export function isSigned(values: Float32Array): boolean {
   }
   return min < -1e-4 * Math.max(1e-12, max);
 }
+
+/** Write one field of a cube as a .cube file (bohr, as cubegen writes it), readable by GaussView, VMD and Clausto. */
+export function writeCube(cube: CubeFile, field = 0): string {
+  const b = (v: number) => (v / BOHR_TO_ANGSTROM).toFixed(6).padStart(12);
+  const values = cube.fields[field] ?? cube.fields[0];
+  const orbital = cube.orbitals?.[field];
+  const out = [cube.title || 'Clausto', cube.comment || 'Written by Clausto'];
+  out.push(`${String(orbital !== undefined ? -cube.atoms.length : cube.atoms.length).padStart(5)}${cube.origin.map(b).join('')}`);
+  cube.axes.forEach((a, d) => out.push(`${String(cube.n[d]).padStart(5)}${a.map(b).join('')}`));
+  for (const a of cube.atoms) {
+    const z = element(a.element)?.z ?? 0;
+    out.push(`${String(z).padStart(5)}${z.toFixed(6).padStart(12)}${a.position.map(b).join('')}`);
+  }
+  if (orbital !== undefined) out.push(`${String(1).padStart(5)}${String(orbital).padStart(5)}`);
+  const [n0, n1, n2] = cube.n;
+  const e = (v: number) => (v < 0 ? '' : ' ') + v.toExponential(5).replace(/e([+-])(\d)$/, 'E$10$2').replace('e', 'E');
+  for (let i = 0; i < n0; i++)
+    for (let j = 0; j < n1; j++) {
+      // a row of k values, six to a line
+      let line = '';
+      for (let k = 0; k < n2; k++) {
+        line += ` ${e(values[(i * n1 + j) * n2 + k])}`;
+        if (k % 6 === 5 || k === n2 - 1) {
+          out.push(line);
+          line = '';
+        }
+      }
+    }
+  return `${out.join('\n')}\n`;
+}
+
+/** Whether two cubes share a grid (same points, so one can colour the other's surface). */
+export function sameGrid(a: CubeFile, b: CubeFile, tol = 1e-3): boolean {
+  if (a.n.some((v, d) => v !== b.n[d])) return false;
+  const close = (x: number[], y: number[]) => x.every((v, d) => Math.abs(v - y[d]) < tol);
+  return close(a.origin, b.origin) && a.axes.every((ax, d) => close(ax, b.axes[d]));
+}

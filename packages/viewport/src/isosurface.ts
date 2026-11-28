@@ -82,3 +82,36 @@ export function isosurface(values: Float32Array, n: [number, number, number], is
       }
   return { positions: new Float32Array(pos), indices: new Uint32Array(idx) };
 }
+
+/** Values of a grid (as for isosurface) at points (xyz one after another, same units as origin and axes), by trilinear interpolation. */
+export function sampleGrid(values: Float32Array, n: [number, number, number], origin: Vec3, axes: [Vec3, Vec3, Vec3], points: Float32Array): Float32Array {
+  // fractional grid coordinates: solve axes^T · f = p − origin
+  const [a, b, c] = axes;
+  const det = a[0] * (b[1] * c[2] - b[2] * c[1]) - b[0] * (a[1] * c[2] - a[2] * c[1]) + c[0] * (a[1] * b[2] - a[2] * b[1]);
+  const inv = [
+    [(b[1] * c[2] - b[2] * c[1]) / det, (b[2] * c[0] - b[0] * c[2]) / det, (b[0] * c[1] - b[1] * c[0]) / det],
+    [(a[2] * c[1] - a[1] * c[2]) / det, (a[0] * c[2] - a[2] * c[0]) / det, (a[1] * c[0] - a[0] * c[1]) / det],
+    [(a[1] * b[2] - a[2] * b[1]) / det, (a[2] * b[0] - a[0] * b[2]) / det, (a[0] * b[1] - a[1] * b[0]) / det],
+  ];
+  const [n0, n1, n2] = n;
+  const at = (i: number, j: number, k: number) => values[(i * n1 + j) * n2 + k];
+  const out = new Float32Array(points.length / 3);
+  for (let q = 0; q < out.length; q++) {
+    const x = points[3 * q] - origin[0];
+    const y = points[3 * q + 1] - origin[1];
+    const z = points[3 * q + 2] - origin[2];
+    const f = inv.map((r) => r[0] * x + r[1] * y + r[2] * z);
+    const i = Math.min(n0 - 2, Math.max(0, Math.floor(f[0])));
+    const j = Math.min(n1 - 2, Math.max(0, Math.floor(f[1])));
+    const k = Math.min(n2 - 2, Math.max(0, Math.floor(f[2])));
+    const u = Math.min(1, Math.max(0, f[0] - i));
+    const v = Math.min(1, Math.max(0, f[1] - j));
+    const w = Math.min(1, Math.max(0, f[2] - k));
+    const c00 = at(i, j, k) * (1 - w) + at(i, j, k + 1) * w;
+    const c01 = at(i, j + 1, k) * (1 - w) + at(i, j + 1, k + 1) * w;
+    const c10 = at(i + 1, j, k) * (1 - w) + at(i + 1, j, k + 1) * w;
+    const c11 = at(i + 1, j + 1, k) * (1 - w) + at(i + 1, j + 1, k + 1) * w;
+    out[q] = (c00 * (1 - v) + c01 * v) * (1 - u) + (c10 * (1 - v) + c11 * v) * u;
+  }
+  return out;
+}

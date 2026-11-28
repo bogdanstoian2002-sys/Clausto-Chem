@@ -22,6 +22,8 @@ export interface VolumeEntry {
    * colours from red (−range) to blue (+range).
    */
   mapped?: { iso: number; values: Float32Array; range: number; label: string };
+  /** A second grid on the same points (a potential .cube) that colours the surface wherever it is. */
+  mapGrid?: { name: string; values: Float32Array; range: number };
 }
 
 /** A checkpoint's orbitals, from which surfaces are computed on demand. */

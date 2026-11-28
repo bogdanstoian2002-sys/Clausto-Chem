@@ -442,6 +442,26 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   if (outDir) await page.screenshot({ path: join(outDir, 'clausto-cube.png') });
   await page.getByRole('button', { name: 'Remove the surface' }).click();
   check('the surface can be removed', !(await page.locator('.volume-panel').count()));
+  // a density cube, then a potential cube on the same grid: the potential colours the density surface
+  const sameGridCube = (title, f) => {
+    const lines = cubeText.split('\n');
+    const head = lines.slice(0, 6 + Math.abs(parseInt(lines[2], 10))).map((l, i) => (i === 0 ? ` ${title}` : i === 2 ? l.replace(/^(\s*)-/, '$1') : l));
+    const n = 24, h = 0.35, o = -((n - 1) * h) / 2;
+    const out = [...head];
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const row = [];
+      for (let k = 0; k < n; k++) row.push(f(o + i * h, o + j * h, o + k * h).toExponential(5));
+      for (let s = 0; s < n; s += 6) out.push(' ' + row.slice(s, s + 6).join(' '));
+    }
+    return out.join('\n');
+  };
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'density.cube', mimeType: 'text/plain', buffer: Buffer.from(sameGridCube('density', (x, y, z) => Math.exp(-(x * x + y * y + z * z)))) });
+  await page.waitForFunction(() => +(document.documentElement.dataset.surfaceTriangles ?? 0) > 0, null, { timeout: 5000 }).catch(() => {});
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'potential.cube', mimeType: 'text/plain', buffer: Buffer.from(sameGridCube('potential', (x) => 0.05 * x)) });
+  await page.waitForFunction(() => document.documentElement.dataset.surfaceColored === 'true', null, { timeout: 5000 }).catch(() => {});
+  const mappedName = await page.locator('.mapped-name').textContent().catch(() => '');
+  check('a potential .cube on the same grid colours the density surface', mappedName === 'Coloured by potential.cube' && (await page.evaluate(() => document.documentElement.dataset.surfaceColored)) === 'true', mappedName);
+  await page.getByRole('button', { name: 'Remove the surface' }).click();
 }
 // .fchk: orbitals computed in the app from the basis set; the HOMO shows first, the ladder picks others or the density
 {
@@ -476,6 +496,9 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   const recolored = await page.evaluate(() => document.documentElement.dataset.surfaceColored);
   check('after the isovalue changes, the potential is computed again on the new surface', recolored === 'true', recolored);
   if (outDir) await page.screenshot({ path: join(outDir, 'clausto-fchk.png') });
+  const [cubeDl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByRole('button', { name: 'Save the grid as a .cube file' }).click()]);
+  const saved = readFileSync(await cubeDl.path(), 'utf8');
+  check('the computed density saves as a .cube that opens again', cubeDl.suggestedFilename() === 'h2-density.cube' && /^\s*2\s+-?\d/m.test(saved.split('\n')[2]) && saved.split('\n').length > 1000, `${cubeDl.suggestedFilename()}, ${saved.split('\n').length} lines`);
   await page.getByRole('button', { name: 'Remove the surface' }).click();
   check('the checkpoint surface can be removed', !(await page.locator('.volume-panel').count()));
 }
