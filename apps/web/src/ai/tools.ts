@@ -1,5 +1,5 @@
 /** Runs Claude's tool calls (see @clausto/ai TOOLS) on the open molecule. Atom numbers in and out are 1-based. */
-import { exportGlb, exportStill, openTabs, useDisplay, useEditor, type RenderStyle } from '@clausto/viewport';
+import { exportGlb, exportStill, openTabs, stereoOf, useDisplay, useEditor, type RenderStyle } from '@clausto/viewport';
 import { TMS_DEFAULT, excitations, homoNumber, nmrPeaks } from '../spectra';
 import {
   FRAGMENTS,
@@ -169,7 +169,18 @@ async function withHidden<T>(exclude: string[] | undefined, job: () => Promise<T
 const bytes = (u: Uint8Array) => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
 
 export const HANDLERS: Record<string, Handler> = {
-  get_scene: (a) => sceneText(a.include_atoms !== false),
+  get_scene: async (a) => {
+    const text = sceneText(a.include_atoms !== false);
+    // stereocentres from the 3D structure (skipped if the chemistry engine cannot load)
+    const mol = st().mol;
+    const r = mol.atoms.length >= 4 ? await stereoOf(mol).catch(() => null) : null;
+    if (!r || (!r.centers.length && !r.bonds.length)) return text;
+    const line = `Stereo (CIP, from the 3D structure): ${[...r.centers.map((c) => `${mol.atoms[c.atom].element}${c.atom + 1} ${c.label}`), ...r.bonds.map((b) => `${mol.bonds[b.bond].a + 1}=${mol.bonds[b.bond].b + 1} ${b.label}`)].join(', ')}`;
+    const lines = text.split('\n');
+    const at = lines.findIndex((l) => l === '');
+    lines.splice(at < 0 ? lines.length : at, 0, line);
+    return lines.join('\n');
+  },
 
   view_image: async (a) => {
     if (!st().mol.atoms.length) return 'The workspace is empty: nothing to look at yet.';

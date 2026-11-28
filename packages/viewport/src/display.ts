@@ -26,6 +26,8 @@ export interface DisplaySettings {
   bonds: boolean;
   /** Draw the X, Y and Z axes through the origin (GaussView's View > Cartesian Axes). */
   axes: boolean;
+  /** Write R / S on stereocentres and E / Z on double bonds (CIP, from the 3D structure). */
+  stereo: boolean;
 }
 
 export type LabelMode = 'none' | 'element' | 'number' | 'both';
@@ -45,6 +47,7 @@ export const DEFAULT_DISPLAY: DisplaySettings = {
   measure: true,
   bonds: true,
   axes: false,
+  stereo: false,
 };
 
 /** Whether element symbols / atom numbers are on (GaussView's separate Symbols and Labels switches). */
@@ -100,8 +103,8 @@ interface DisplayState extends DisplaySettings {
 
 const save = (s: DisplaySettings) => {
   try {
-    const { background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure, bonds, axes } = s;
-    localStorage.setItem(KEY, JSON.stringify({ background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure, bonds, axes }));
+    const { background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure, bonds, axes, stereo } = s;
+    localStorage.setItem(KEY, JSON.stringify({ background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure, bonds, axes, stereo }));
   } catch {
     /* ignore */
   }

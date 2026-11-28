@@ -846,6 +846,20 @@ check('closing tabs from code leaves the shown one', (await molTabs().count()) =
   await page.keyboard.press('Control+m');
   const mirrored = await handedness();
   check('Ctrl+M makes the mirror image (the other enantiomer)', Math.sign(before) === -Math.sign(mirrored) && Math.abs(Math.abs(before) - Math.abs(mirrored)) < 1e-6, `${before.toFixed(3)} -> ${mirrored.toFixed(3)}`);
+  // View > Stereo labels: R / S from the 3D structure, and the mirror image flips it
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Control+f');
+  await page.fill('[cmdk-input]', 'stereo labels');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.documentElement.dataset.stereo === '1R', null, { timeout: 15000 }).catch(() => {});
+  const mirroredLabel = await page.evaluate(() => document.documentElement.dataset.stereo);
+  await page.keyboard.press('Control+m');
+  await page.waitForFunction(() => document.documentElement.dataset.stereo === '1S', null, { timeout: 5000 }).catch(() => {});
+  const backLabel = await page.evaluate(() => document.documentElement.dataset.stereo);
+  check('stereo labels: R after the mirror, S again after mirroring back', mirroredLabel === '1R' && backLabel === '1S', `${mirroredLabel} / ${backLabel}`);
+  await page.keyboard.press('Control+f');
+  await page.fill('[cmdk-input]', 'hide stereo labels');
+  await page.keyboard.press('Enter');
   await page.evaluate(() => { const s = window.clausto.getState(); for (const t of s.tabs) if (t.id !== s.activeTab) s.closeTab(t.id); });
   await page.evaluate(() => { const s = window.clausto.getState(); s.load({ ...s.mol, atoms: [{ element: 'O', position: [0, 0, 0] }, { element: 'H', position: [0.96, 0, 0] }, { element: 'H', position: [-0.24, 0.93, 0] }], bonds: [{ a: 0, b: 1, order: 1 }, { a: 0, b: 2, order: 1 }], groups: [] }, 'again.mol', { replace: true }); });
 }

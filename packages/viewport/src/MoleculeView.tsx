@@ -5,7 +5,7 @@ import { atomColor, atomRadius, bondSegments, showsBonds } from './appearance';
 
 export { atomColor, atomRadius, bondSegments };
 import { pickTargets } from './pick';
-import { AtomLabels, CartesianAxes, MeasureOverlay } from './Labels';
+import { AtomLabels, CartesianAxes, MeasureOverlay, StereoOverlay } from './Labels';
 import { MATERIAL_PBR, QUALITY_DETAIL, useDisplay } from './display';
 import { useShownAnnotations } from './annotations';
 
@@ -186,6 +186,7 @@ export function MoleculeView() {
   const recording = useEditor((s) => s.recording);
   const bonds = useDisplay((s) => s.bonds);
   const axes = useDisplay((s) => s.axes);
+  const stereo = useDisplay((s) => s.stereo);
   return (
     <group>
       <Atoms />
@@ -195,6 +196,7 @@ export function MoleculeView() {
       {!recording && <SelectionHalo />}
       <AtomLabels />
       <MeasureOverlay />
+      {stereo && <StereoOverlay />}
     </group>
   );
 }

@@ -301,7 +301,7 @@ function readAliases(): Record<string, string> {
   }
 }
 
-type ChemEngine = { broom: typeof import('@clausto/chem').broom; OCL: typeof import('openchemlib') };
+type ChemEngine = { broom: typeof import('@clausto/chem').broom; stereo: typeof import('@clausto/chem').stereoLabels; OCL: typeof import('openchemlib') };
 let chemistry: Promise<ChemEngine> | null = null;
 let resourcesUrl = 'openchemlib-resources.json';
 /** Where the app serves OpenChemLib's resources.json (the web app sets this from its bundler). */
@@ -313,10 +313,16 @@ function loadChemistry(): Promise<ChemEngine> {
   chemistry ??= (async () => {
     const [OCL, chem] = await Promise.all([import('openchemlib'), import('@clausto/chem')]);
     await OCL.Resources.registerFromUrl(resourcesUrl);
-    return { OCL, broom: chem.broom };
+    return { OCL, broom: chem.broom, stereo: chem.stereoLabels };
   })();
   chemistry.catch(() => (chemistry = null));
   return chemistry;
+}
+
+/** R / S stereocentres and E / Z double bonds of a molecule, from its 3D structure (loads the chemistry engine). */
+export async function stereoOf(mol: Molecule): Promise<import('@clausto/chem').StereoLabels> {
+  const engine = await loadChemistry();
+  return engine.stereo(engine.OCL, mol);
 }
 
 export const useEditor = create<EditorState>((set, get) => {

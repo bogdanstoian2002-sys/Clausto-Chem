@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import { angleDeg, dihedralDeg, distance, type Vec3 } from '@clausto/core';
-import { useEditor } from './store';
+import { stereoOf, useEditor } from './store';
 import { useDisplay } from './display';
 import { atomColor, atomRadius } from './appearance';
 import { useShownAnnotations } from './annotations';
@@ -217,6 +217,53 @@ export function MeasureOverlay() {
     <group>
       <primitive object={line} />
       <Label text={data.text} position={data.at} height={0.34} color="#1a1203" bg="#ffb454" />
+    </group>
+  );
+}
+
+/**
+ * R / S on stereocentres and E / Z on double bonds (View > Stereo labels), worked out from the 3D structure a
+ * moment after the molecule stops changing, so they follow edits (a mirror image flips them).
+ */
+export function StereoOverlay() {
+  const mol = useEditor((s) => s.mol);
+  const style = useEditor((s) => s.style);
+  const moving = useEditor((s) => !!s.playing || s.mode !== null || !!s.transform);
+  const [found, setFound] = useState<{ mol: typeof mol; centers: { atom: number; label: string }[]; bonds: { bond: number; label: string }[] } | null>(null);
+  useEffect(() => {
+    if (moving) return;
+    let live = true;
+    const t = setTimeout(() => {
+      stereoOf(mol).then(
+        (r) => {
+          if (!live) return;
+          setFound({ mol, ...r });
+          // what is labelled, for tests and assistive tools ("1S 3=4E")
+          document.documentElement.dataset.stereo = [...r.centers.map((c) => `${c.atom + 1}${c.label}`), ...r.bonds.map((b) => `${mol.bonds[b.bond].a + 1}=${mol.bonds[b.bond].b + 1}${b.label}`)].join(' ');
+        },
+        () => live && setFound(null),
+      );
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [mol, moving]);
+  if (!found || moving || found.mol.atoms.length !== mol.atoms.length) return null;
+  return (
+    <group>
+      {found.centers.map(({ atom, label }) => {
+        const a = mol.atoms[atom];
+        if (!a || a.hidden) return null;
+        return <Label key={`c${atom}`} text={label} position={a.position} height={0.5} color="#ffffff" bg="#7c3aed" offset={Math.max(0.25, atomRadius(a.element, style) * 0.85)} />;
+      })}
+      {found.bonds.map(({ bond, label }) => {
+        const b = mol.bonds[bond];
+        const p = b && mol.atoms[b.a]?.position;
+        const q = b && mol.atoms[b.b]?.position;
+        if (!p || !q) return null;
+        return <Label key={`b${bond}`} text={label} position={[(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2]} height={0.5} color="#ffffff" bg="#0f766e" offset={0.22} />;
+      })}
     </group>
   );
 }

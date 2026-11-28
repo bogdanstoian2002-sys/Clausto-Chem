@@ -39,6 +39,9 @@ export function ViewToggles() {
       <DropdownMenuCheckboxItem checked={d.measure} onCheckedChange={(on) => d.set({ measure: on })} onSelect={keep}>
         Measurements
       </DropdownMenuCheckboxItem>
+      <DropdownMenuCheckboxItem checked={d.stereo} onCheckedChange={(on) => d.set({ stereo: on })} onSelect={keep}>
+        Stereo labels <span className="ml-auto pl-3 font-mono text-[11px] text-muted-foreground">R/S</span>
+      </DropdownMenuCheckboxItem>
       {anyHidden && (
         <DropdownMenuItem onSelect={() => useEditor.getState().revealAll()}>
           <EyeIcon /> Show hidden atoms <DropdownMenuShortcut>Alt H</DropdownMenuShortcut>
