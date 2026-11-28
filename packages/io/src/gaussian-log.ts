@@ -125,6 +125,26 @@ export interface GaussianLog {
   charges: Partial<Record<ChargeScheme, number[]>>;
   /** Coordinates scanned by opt=modredundant (relaxed scan), in input order. */
   scans: ScanCoordinate[];
+  /** How long the run took, when the file says (a finished job prints it at the end of each step). */
+  timing?: RunTiming;
+}
+
+/** Run time and resources, from "Job cpu time", "Elapsed time", %nprocshared and the basis set size. */
+export interface RunTiming {
+  /** "Job cpu time" added up over the job's steps: every core's time together. */
+  cpuSeconds: number;
+  /** "Elapsed time" (wall clock, Gaussian 16 and later), added up over the steps. */
+  wallSeconds?: number;
+  /** Cores used (%nprocshared, or "Will use up to N processors"). */
+  nproc?: number;
+  /** Basis functions of the first step. */
+  basisFunctions?: number;
+}
+
+/** "0 days  1 hours 23 minutes 4.5 seconds." → seconds. */
+function duration(text: string): number | undefined {
+  const m = /(\d+)\s+days?\s+(\d+)\s+hours?\s+(\d+)\s+minutes?\s+([\d.]+)\s+seconds?/i.exec(text);
+  return m ? +m[1] * 86400 + +m[2] * 3600 + +m[3] * 60 + +m[4] : undefined;
 }
 
 function sameGeometry(a: Atom[], b: Atom[]): boolean {
@@ -176,8 +196,27 @@ export function parseGaussianLog(text: string): GaussianLog {
     [/^ Sum of electronic and thermal Free Energies=\s+(\S+)/, 'electronicPlusGibbs'],
   ];
 
+  const timing: RunTiming = { cpuSeconds: 0 };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+
+    // run time and resources (several steps, e.g. opt then freq, each print their own)
+    if (/^ (Job cpu time|Elapsed time):/.test(line)) {
+      const t = duration(line);
+      if (t !== undefined) {
+        if (line.startsWith(' Job')) timing.cpuSeconds += t;
+        else timing.wallSeconds = (timing.wallSeconds ?? 0) + t;
+      }
+      continue;
+    }
+    if (timing.nproc === undefined) {
+      const p = /^ %nproc(?:shared)?=\s*(\d+)/i.exec(line) ?? /^ Will use up to\s+(\d+) processors/.exec(line);
+      if (p) timing.nproc = +p[1];
+    }
+    if (timing.basisFunctions === undefined) {
+      const b = /^\s+(\d+) basis functions,/.exec(line);
+      if (b) timing.basisFunctions = +b[1];
+    }
 
     // route section: " #..." between dashed lines, possibly wrapped over several lines
     if (/^ #/.test(line) && /^ -+\s*$/.test(lines[i - 1] ?? '')) {
@@ -521,6 +560,7 @@ export function parseGaussianLog(text: string): GaussianLog {
       }
     }
   }
+  if (timing.cpuSeconds > 0) log.timing = timing;
   return log;
 }
 

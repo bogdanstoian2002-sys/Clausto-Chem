@@ -5,6 +5,7 @@ import { copy } from './clipboard';
 import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, type GaussianLog } from '@clausto/io';
 import { broadenIr, irPeaks, irRange, irTable, suggestedScale } from './irSpectrum';
 import { ChargesSection, NmrSection, ScanSection, UvVisSection } from './ResultsMore';
+import { formatDuration } from './calc/calcData';
 
 const fmtE = (v?: number) => (v === undefined ? '—' : v.toFixed(6));
 
@@ -210,6 +211,11 @@ export function Results() {
   addRow('LUMO', ev(fo.lumo), 'eV');
   addRow('Gap', fo.gapEv !== undefined ? Number(fo.gapEv.toFixed(4)) : undefined, 'eV');
   addRow('Dipole', log.dipole?.total, 'D');
+  if (log.timing) {
+    addRow('CPU time', log.timing.cpuSeconds, 's');
+    addRow('Wall time', log.timing.wallSeconds, 's');
+    addRow('Cores', log.timing.nproc, '');
+  }
   if (log.modes.length) summaryRows.push(['Imaginary frequencies', String(imag), '']);
   log.modes.forEach((m, i) => summaryRows.push([`Frequency ${i + 1} (${m.symmetry || '?'})`, String(m.frequency), 'cm-1']));
   return (
@@ -238,6 +244,15 @@ export function Results() {
         {fo.homo !== undefined && (<><dt>HOMO / LUMO</dt><dd>{(fo.homo * HARTREE_TO_EV).toFixed(2)} / {fo.lumo !== undefined ? (fo.lumo * HARTREE_TO_EV).toFixed(2) : '—'} eV</dd></>)}
         {fo.gapEv !== undefined && (<><dt>Gap</dt><dd>{fo.gapEv.toFixed(2)} eV</dd></>)}
         {log.dipole && (<><dt>Dipole</dt><dd>{log.dipole.total.toFixed(3)} D</dd></>)}
+        {log.timing && (
+          <>
+            <dt title="Gaussian's 'Job cpu time' adds up every core, so on 16 cores it is about 16 times the wall clock">Run time</dt>
+            <dd id="run-time">
+              {log.timing.wallSeconds !== undefined ? `${formatDuration(log.timing.wallSeconds)} · ` : ''}CPU {formatDuration(log.timing.cpuSeconds)}
+              {log.timing.nproc ? ` on ${log.timing.nproc} cores` : ''}
+            </dd>
+          </>
+        )}
       </dl>
 
       {log.frames.length > 1 && (

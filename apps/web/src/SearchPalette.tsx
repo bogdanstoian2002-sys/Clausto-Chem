@@ -8,7 +8,7 @@ import { copyAtoms, pasteAtoms } from './copyPaste';
 import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, components, extractAtoms, formula, search, type Molecule } from '@clausto/core';
 import { parseXyz, writeByFormat } from '@clausto/io';
 import { copy } from './clipboard';
-import { SAMPLES } from './samples';
+import { RESULT_SAMPLES, SAMPLES, openResultSample } from './samples';
 import { keys } from './lib/utils';
 import { useFolder } from './Folder';
 import { useTheme } from './theme';
@@ -104,6 +104,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   cmd('Export animated .glb for PowerPoint', 'Export', () => document.getElementById('export-glb')?.click(), 'gltf 3d model powerpoint ppt animation save');
 
   for (const sm of SAMPLES) items.push({ label: `Open sample: ${sm.name}`, hint: 'Sample', run: () => s.load(parseXyz(sm.xyz), `${sm.name.toLowerCase()}.gjf`) });
+  for (const sm of RESULT_SAMPLES) items.push({ label: `Open sample: ${sm.name} orbitals`, hint: 'Sample', run: () => openResultSample(sm), keywords: `fchk orbital homo lumo ${sm.what}` });
   for (const f of FRAGMENTS) items.push({ label: `Insert fragment: ${f.name}`, hint: 'Fragment', run: () => s.insertFragment(f.name), keywords: 'add group' });
   for (const e of ELEMENTS) {
     const name = ELEMENT_NAMES[e.z] ?? (e.symbol === 'X' ? 'Dummy atom' : e.symbol);

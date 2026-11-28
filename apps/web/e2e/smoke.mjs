@@ -341,6 +341,24 @@ check('shows normal termination', await page.getByText('Normal termination (2 jo
   await dlg.getByRole('button', { name: 'Use for this molecule' }).click();
   job = await page.evaluate(() => window.clausto.getState().mol.job);
   check('a scan adds opt=modredundant and the B 1 2 S line after the geometry', /opt=modredundant/.test(job.route) && job.trailing === 'B 1 2 S 10 0.100', `${job.route} | ${job.trailing}`);
+  // options combine: tight convergence plus smooth vibration animations, and the time adds every choice up
+  await page.locator('#open-calc-guide').click();
+  await dlg.getByRole('radiogroup', { name: 'Calculation' }).getByRole('radio', { name: /Optimize \+ frequencies/ }).click();
+  const timeOf = async () => (await dlg.locator('#calc-estimate').innerText()).replace(/\s+/g, ' ');
+  const plain = await timeOf();
+  await dlg.getByRole('radio', { name: /^Tight/ }).click();
+  const smooth = dlg.getByRole('checkbox', { name: /Smooth vibration animations/ });
+  await smooth.click();
+  const comboRoute = await dlg.locator('#calc-route').innerText();
+  const smoothCost = await smooth.innerText();
+  const tightTime = await timeOf();
+  check('options combine in the route: tight optimization with smooth vibration animations', /^#p opt=tight freq=hpmodes /.test(comboRoute) && (await smooth.getAttribute('aria-checked')) === 'true' && /no extra time/.test(smoothCost), `${comboRoute} | ${smoothCost.replace(/\s+/g, ' ')}`);
+  await dlg.getByLabel('CPU cores').selectOption('16');
+  await dlg.locator('#calc-breakdown-button').click();
+  const sum = (await page.locator('#calc-breakdown').innerText()).replace(/\s+/g, ' ');
+  check('the total multiplies every choice, shows how it adds up and the CPU time Gaussian prints', plain !== tightTime && /Optimization: ~\d+ steps \(tight ×1\.3\)/.test(sum) && /Frequencies/.test(sum) && /16 cores ÷11/.test(sum) && /CPU time, all 16 cores/.test(sum) && /CPU time ~/.test(await timeOf()), sum.slice(0, 160));
+  await page.keyboard.press('Escape');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
   await page.evaluate(() => { const s = window.clausto.getState(); s.undo(); s.undo(); });
 }
 await tab(page, 'Results');
@@ -526,6 +544,19 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   await page.selectOption('#anim-source', 'keyframes');
   await page.getByRole('button', { name: 'Remove the surface' }).click();
   check('the checkpoint surface can be removed', !(await page.locator('.volume-panel').count()));
+}
+// File > Samples: finished orbitals to explore open in a new tab, ladder and HOMO surface ready
+{
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Samples' }).click();
+  await page.getByRole('menuitem', { name: /^Benzene orbitals/ }).click();
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'benzene.fchk', null, { timeout: 10000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelectorAll('.mo-row').length > 0 && +(document.documentElement.dataset.surfaceTriangles ?? 0) > 0 && !document.querySelector('.mo-progress'), null, { timeout: 20000 }).catch(() => {});
+  const homo = await page.locator('.mo-row[aria-selected=true]').textContent().catch(() => '');
+  const pair = await page.locator('.mo-row').allTextContents();
+  const degenerate = pair.some((r) => /^HOMO−1\s*20\s*-6\.70/.test(r)) && /^HOMO\s*21\s*-6\.70/.test(homo);
+  check('the benzene orbitals sample opens with its HOMO drawn and the degenerate π pair in the ladder', degenerate && (await page.evaluate(() => window.clausto.getState().mol.atoms.length)) === 12, `${homo} | ${pair.slice(0, 6).join(' | ')}`);
+  await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
 }
 // relaxed scan: energy against the scanned bond, click a point to show it
 {

@@ -122,15 +122,25 @@ export function AtomLabels() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mol, style, labels, hidden, atomScale, bondScale, colors, notes]);
   const group = useRef<THREE.Group>(null);
-  const toCam = useMemo(() => new THREE.Vector3(), []);
+  const v = useMemo(() => ({ toCam: new THREE.Vector3(), eye: new THREE.Vector3(), ahead: new THREE.Vector3(), inv: new THREE.Matrix4() }), []);
   useFrame(({ camera }) => {
     const g = group.current;
     if (!g) return;
+    // the camera in the labels' own frame (the molecule may be turned, as in the orbital show)
+    v.inv.copy(g.matrixWorld).invert();
+    v.eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(v.inv);
+    camera.getWorldDirection(v.ahead).transformDirection(v.inv);
     g.children.forEach((spr, k) => {
       const it = items[k];
       if (!it) return;
-      toCam.set(camera.position.x - it.p[0], camera.position.y - it.p[1], camera.position.z - it.p[2]).normalize();
-      spr.position.set(it.p[0] + toCam.x * it.lift, it.p[1] + toCam.y * it.lift, it.p[2] + toCam.z * it.lift);
+      v.toCam.set(v.eye.x - it.p[0], v.eye.y - it.p[1], v.eye.z - it.p[2]).normalize();
+      // A label is a flat card facing the screen. Placed just in front of its sphere along the line to the camera,
+      // the card tilts into the sphere for atoms off to the side (close up, in perspective), and the sphere cut off
+      // part of the text, leaving a stray dot. Going further along that line until the whole card is in front of the
+      // sphere's nearest depth keeps every letter, and the label stays centred on its atom.
+      const facing = Math.max(0.35, -v.toCam.dot(v.ahead));
+      const lift = it.lift / facing;
+      spr.position.set(it.p[0] + v.toCam.x * lift, it.p[1] + v.toCam.y * lift, it.p[2] + v.toCam.z * lift);
     });
   });
   if (!items.length) return null;

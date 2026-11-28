@@ -1,3 +1,6 @@
+import { useEditor } from '@clausto/viewport';
+import { openText } from './install';
+
 // Sample structures, pre-optimised with MMFF94s (OpenChemLib) and centred at the origin.
 export const SAMPLES: { name: string; xyz: string }[] = [
   { name: "Water", xyz: "3\nWater\nO -0.0073 -0.2794 0.2831\nH 0.7622 0.1906 -0.0717\nH -0.7549 0.0888 -0.2114\n" },
@@ -6,3 +9,22 @@ export const SAMPLES: { name: string; xyz: string }[] = [
   { name: "Aspirin", xyz: "21\nAspirin\nC -3.2327 -0.8784 0.8202\nC -1.7473 -0.9648 0.6347\nO -1.0001 -1.6362 1.3346\nO -1.3849 -0.1881 -0.4603\nC -0.0007 -0.1396 -0.6498\nC 0.5303 -0.9839 -1.6304\nC 1.8994 -0.9644 -1.8894\nC 2.7300 -0.0971 -1.1805\nC 2.1929 0.7594 -0.2138\nC 0.8159 0.7535 0.0589\nC 0.2342 1.6815 1.0642\nO -0.9439 1.8296 1.3324\nO 1.1736 2.4054 1.7031\nH -3.5302 0.1643 0.9570\nH -3.7394 -1.3138 -0.0445\nH -3.5185 -1.4390 1.7149\nH -0.1178 -1.6585 -2.1827\nH 2.3199 -1.6265 -2.6425\nH 3.7990 -0.0841 -1.3810\nH 2.8617 1.4314 0.3194\nH 0.6585 2.9493 2.3352\n" },
   { name: "Caffeine", xyz: "24\nCaffeine\nC -2.6397 1.9548 -0.5640\nN -1.2688 1.5658 -0.7766\nC -0.3746 2.1781 -1.6146\nN 0.8022 1.5844 -1.5874\nC 0.6455 0.5617 -0.7015\nC -0.6145 0.5230 -0.1862\nC -1.0393 -0.4477 0.7608\nO -2.1776 -0.4738 1.2192\nN -0.0276 -1.3506 1.1010\nC 1.2874 -1.3435 0.5900\nO 2.1134 -2.1864 0.9532\nN 1.6065 -0.3492 -0.3353\nC 2.9376 -0.2722 -0.9090\nC -0.3364 -2.3925 2.0608\nH -2.8707 2.8277 -1.1800\nH -3.2864 1.1214 -0.8493\nH -2.7710 2.2042 0.4919\nH -0.6280 3.0428 -2.2153\nH 3.3770 0.6997 -0.6628\nH 2.8647 -0.3768 -1.9961\nH 3.5931 -1.0586 -0.5259\nH 0.3416 -2.3001 2.9158\nH -0.1666 -3.3680 1.5931\nH -1.3678 -2.3443 2.4182\n" },
 ];
+
+/**
+ * Finished calculations to explore. The orbitals are formatted checkpoints computed with PySCF at B3LYP/6-31G(d)
+ * (the same .fchk layout formchk writes). Each file is fetched only when opened.
+ */
+export const RESULT_SAMPLES: { name: string; file: string; what: string; load: () => Promise<string> }[] = [
+  { name: 'Formaldehyde', file: 'formaldehyde.fchk', what: 'Oxygen lone pair (HOMO) and C=O π* (LUMO)', load: () => import('./sample-files/formaldehyde.fchk?raw').then((m) => m.default) },
+  { name: 'Ethylene', file: 'ethylene.fchk', what: 'The simplest π and π* pair', load: () => import('./sample-files/ethylene.fchk?raw').then((m) => m.default) },
+  { name: 'Butadiene', file: 'butadiene.fchk', what: 'Conjugated π orbitals spread over four carbons', load: () => import('./sample-files/butadiene.fchk?raw').then((m) => m.default) },
+  { name: 'Benzene', file: 'benzene.fchk', what: 'Two π orbitals with the same energy (HOMO and HOMO−1)', load: () => import('./sample-files/benzene.fchk?raw').then((m) => m.default) },
+];
+
+/** Open one of the finished calculations in a new tab, as if the file had been opened. */
+export function openResultSample(x: (typeof RESULT_SAMPLES)[number]) {
+  x.load().then(
+    (text) => openText(x.file, text),
+    (e: Error) => useEditor.getState().say(`Could not open the ${x.name} sample: ${e.message}`),
+  );
+}

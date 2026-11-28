@@ -110,7 +110,7 @@ import { watchVolumes } from './cube';
 import { cn, keys } from './lib/utils';
 
 const OPTIONS = parseEmbedOptions(typeof location === 'undefined' ? '' : location.search);
-import { SAMPLES } from './samples';
+import { RESULT_SAMPLES, SAMPLES, openResultSample } from './samples';
 
 const QUICK_ELEMENTS = ['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', 'X'];
 
@@ -173,10 +173,19 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
             <DropdownMenuSubTrigger>
               <FlaskConicalIcon className="size-4 text-muted-foreground" /> Samples
             </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
+            <DropdownMenuSubContent className="max-w-[min(20rem,calc(100vw-2rem))]">
+              <DropdownMenuLabel>Molecules to build on</DropdownMenuLabel>
               {SAMPLES.map((x) => (
                 <DropdownMenuItem key={x.name} onSelect={() => s.load(parseXyz(x.xyz), `${x.name.toLowerCase()}.gjf`)}>
                   {x.name}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Orbitals to explore (.fchk)</DropdownMenuLabel>
+              {RESULT_SAMPLES.map((x) => (
+                <DropdownMenuItem key={x.file} onSelect={() => openResultSample(x)} className="flex-col items-start gap-0">
+                  <span>{x.name} orbitals</span>
+                  <span className="text-[11px] text-muted-foreground">{x.what}</span>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuSubContent>

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useEditor } from '@clausto/viewport';
-import { BookOpenIcon, CheckIcon, ClockIcon, CopyIcon, CpuIcon, FlaskConicalIcon, SparklesIcon } from 'lucide-react';
+import type { RunTiming } from '@clausto/io';
+import { BookOpenIcon, CheckIcon, ClockIcon, CopyIcon, CpuIcon, FlaskConicalIcon, GaugeIcon, SparklesIcon } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui/dialog';
 import { Button } from '../components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
 import { cn } from '../lib/utils';
 import { copy } from '../clipboard';
 import { baseName } from '../save';
@@ -12,22 +14,31 @@ import {
   COORD_UNIT,
   type CalcChoice,
   type CalcKind,
+  type CalcOption,
+  type Estimate,
+  GROUP_LABEL,
   LEVELS,
   SOLVENTS,
+  compareRun,
   costLevel,
   defaultScan,
   estimateTime,
+  formatDuration,
   formatEstimate,
   guessChoice,
   keepGeom,
+  keywordText,
   link0For,
   modRedundantLine,
+  pickedOptions,
   routeLine,
   scanEnd,
   suggestMemory,
+  toggleOption,
   trailingFor,
   typeOf,
 } from './calcData';
+import { type Tuning, loadTuning, saveTuning } from './tuning';
 
 /** Open the calculation guide from anywhere (job panel, search, help). */
 export const openCalcGuide = () => window.dispatchEvent(new Event('clausto:calc-guide'));
@@ -48,7 +59,7 @@ function initialChoice(): CalcChoice {
   const scan = defaultScan(Math.min(4, Math.max(2, selection.length)));
   return {
     kind,
-    option: g.option ?? 'std',
+    options: g.options ?? [],
     level: g.level ?? typeOf(kind).level,
     solvent: g.solvent ?? '',
     cores,
@@ -68,11 +79,28 @@ function CostMeter({ level }: { level: number }) {
   );
 }
 
-function Choice({ on, onClick, title, chip, children, aside }: { on: boolean; onClick: () => void; title: string; chip?: string; children?: React.ReactNode; aside?: React.ReactNode }) {
+function Choice({
+  on,
+  onClick,
+  title,
+  chip,
+  children,
+  aside,
+  box = false,
+}: {
+  on: boolean;
+  onClick: () => void;
+  title: string;
+  chip?: string;
+  children?: React.ReactNode;
+  aside?: React.ReactNode;
+  /** A tick box (extras that combine) rather than a round radio button (pick one). */
+  box?: boolean;
+}) {
   return (
     <button
       type="button"
-      role="radio"
+      role={box ? 'checkbox' : 'radio'}
       aria-checked={on}
       onClick={onClick}
       className={cn(
@@ -80,7 +108,7 @@ function Choice({ on, onClick, title, chip, children, aside }: { on: boolean; on
         on ? 'border-primary/60 bg-primary/10' : 'border-border bg-background/40 hover:border-ring/40 hover:bg-accent/40',
       )}
     >
-      <span className={cn('mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border', on ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/50')}>
+      <span className={cn('mt-0.5 grid size-4 shrink-0 place-items-center border', box ? 'rounded-[4px]' : 'rounded-full', on ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/50')}>
         {on && <CheckIcon className="size-3" strokeWidth={3} />}
       </span>
       <span className="min-w-0 flex-1">
@@ -93,6 +121,110 @@ function Choice({ on, onClick, title, chip, children, aside }: { on: boolean; on
       {aside && <span className="shrink-0 pt-0.5 text-right text-[11px] text-muted-foreground">{aside}</span>}
     </button>
   );
+}
+
+const round = (v: number) => (v < 10 ? Math.round(v * 10) / 10 : Math.round(v));
+
+/** "How it adds up": each piece of the job on one core, then what stretches the whole job, then the total. */
+function Breakdown({ est }: { est: Estimate }) {
+  const one = (s: number) => formatDuration(s / est.scale);
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" id="calc-breakdown-button" className="cursor-pointer font-medium whitespace-nowrap text-primary underline-offset-2 hover:underline">
+          How it adds up
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="top" className="z-[60] w-[min(27rem,calc(100vw-2rem))] text-xs" aria-label="How the time adds up">
+        <div id="calc-breakdown" className="grid gap-2">
+          <p className="text-muted-foreground">Everything you picked goes in. Each piece of the job, on one core:</p>
+          <table className="w-full">
+            <tbody>
+              {est.parts.map((p) => (
+                <tr key={p.label}>
+                  <td className="py-0.5 pr-3 text-foreground">
+                    {p.label}
+                    {p.note && <span className="text-muted-foreground"> ({p.note})</span>}
+                  </td>
+                  <td className="text-right whitespace-nowrap tabular-nums">{one(p.seconds)}</td>
+                </tr>
+              ))}
+              {est.factors.map((f) => (
+                <tr key={f.label}>
+                  <td className="py-0.5 pr-3 text-foreground">{f.label}</td>
+                  <td className="text-right whitespace-nowrap tabular-nums">{f.factor >= 1 ? `×${round(f.factor)}` : `÷${round(1 / f.factor)}`}</td>
+                </tr>
+              ))}
+              <tr className="border-t border-border font-medium text-foreground">
+                <td className="pt-1 pr-3">Middle guess, wall clock{est.cores > 1 ? ` on ${est.cores} cores` : ''}</td>
+                <td className="pt-1 text-right whitespace-nowrap tabular-nums">{formatDuration(est.mid)}</td>
+              </tr>
+              {est.cores > 1 && (
+                <tr className="text-foreground">
+                  <td className="py-0.5 pr-3">CPU time, all {est.cores} cores added up</td>
+                  <td className="text-right whitespace-nowrap tabular-nums">{formatDuration(est.cpu)}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+          <p className="text-muted-foreground">
+            The range ({formatEstimate(est)}) runs from 0.4× to 2.5× the middle guess. Gaussian prints the CPU time as &ldquo;Job cpu time&rdquo; at the end of the .log, so compare with that one. Open a finished
+            .log and the guide can tune its guesses to your computer (under Computer).
+          </p>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+const speedWords = (speed: number) => (speed > 1.15 ? `${round(speed)}× slower than the guess` : speed < 0.87 ? `${round(1 / speed)}× faster than the guess` : 'about as fast as the guess');
+
+/** A finished .log in this tab: how long it really took against the guess, and a button to tune the guesses to it. */
+function TuneLine({
+  tuning,
+  run,
+  fileName,
+  onTune,
+}: {
+  tuning: Tuning | null;
+  run: { guessCpu: number; speed: number; timing: RunTiming } | null;
+  fileName: string;
+  onTune: (t: Tuning | null) => void;
+}) {
+  if (run) {
+    const t = run.timing;
+    const tuned = tuning?.from === fileName && Math.abs(tuning.speed - run.speed) < 1e-9;
+    return (
+      <span id="calc-tune" className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md border border-border bg-muted/40 px-2 py-1.5">
+        <GaugeIcon className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1">
+          {fileName} took {formatDuration(t.cpuSeconds)} of CPU time{t.nproc ? ` on ${t.nproc} cores` : ''}
+          {t.wallSeconds ? ` (${formatDuration(t.wallSeconds)} wall clock)` : ''}. The guess for that job: {formatDuration(run.guessCpu)}, so this computer runs {speedWords(run.speed)}.
+        </span>
+        {t.cpuSeconds < 300 ? (
+          <span className="basis-full text-muted-foreground">Too short to tune from: Gaussian&rsquo;s start-up time is most of it. Open a run that took at least 5 minutes.</span>
+        ) : tuned ? (
+          <button type="button" className="cursor-pointer text-primary hover:underline" onClick={() => onTune(null)}>
+            Tuned to it: undo
+          </button>
+        ) : (
+          <Button size="sm" variant="outline" onClick={() => onTune({ speed: run.speed, from: fileName })}>
+            Tune the guesses to it
+          </Button>
+        )}
+      </span>
+    );
+  }
+  if (tuning)
+    return (
+      <span id="calc-tune">
+        Times are tuned to your computer from {tuning.from} ({speedWords(tuning.speed).replace(' than the guess', ' than the plain guess')}).{' '}
+        <button type="button" className="cursor-pointer text-primary hover:underline" onClick={() => onTune(null)}>
+          Reset
+        </button>
+      </span>
+    );
+  return <span id="calc-tune">Open a finished .log from your own computer and the guide can tune its times to it.</span>;
 }
 
 /**
@@ -138,7 +270,7 @@ export function CalcGuide() {
       // UV-Vis, NMR and single points want their own level; other jobs keep the level the molecule was set up with
       // (frequencies must match the optimization), unless a level was picked by hand here
       const level = touched ? x.level : OWN_LEVEL.has(kind) ? t.level : baseLevel;
-      return { ...x, kind, option: t.options[0].id, level };
+      return { ...x, kind, options: [], level };
     });
 
   const typed = [...new Set(atomText.split(/[^\d]+/).filter(Boolean).map((t) => Number(t) - 1))];
@@ -149,9 +281,24 @@ export function CalcGuide() {
     if (coordKind >= 2) setC((x) => ({ ...x, ...defaultScan(coordKind) }));
   }, [coordKind]);
   const modRed = c.kind === 'scan' ? modRedundantLine(scanAtoms, c) : null;
-  const scanRange = c.kind === 'scan' && c.option === 'scan' ? scanEnd(mol, scanAtoms, c.steps, c.stepSize) : null;
+  const freeze = c.options.includes('freeze');
+  const scanRange = c.kind === 'scan' && !freeze ? scanEnd(mol, scanAtoms, c.steps, c.stepSize) : null;
   const route = keepGeom(mol.job.route, routeLine(c));
-  const est = useMemo(() => estimateTime(mol, c), [mol, c]);
+  const [tuning, setTuning] = useState<Tuning | null>(loadTuning);
+  const hints = useMemo(() => (tuning ? { speed: tuning.speed } : {}), [tuning]);
+  const est = useMemo(() => estimateTime(mol, c, hints), [mol, c, hints]);
+  const log = useEditor((s) => s.log);
+  // a finished run open in this tab: how long it really took against the guess, to tune the guesses to this computer
+  const run = useMemo(() => {
+    if (!log?.timing || !log.routes[0]) return null;
+    const firstJob = log.frames[0]?.job;
+    const optSteps = log.frames.filter((f) => f.job === firstJob).length;
+    const cmp = compareRun(mol, { route: log.routes[0], cpuSeconds: log.timing.cpuSeconds, nproc: log.timing.nproc, basisFunctions: log.timing.basisFunctions, optSteps });
+    return cmp && { ...cmp, timing: log.timing };
+  }, [log, mol]);
+  const picked = pickedOptions(c.kind, c.options);
+  const groups = [...new Set(type.options.flatMap((o) => (o.group ? [o.group] : [])))];
+  const extras = type.options.filter((o) => !o.group);
   const memHint = suggestMemory(est.basisFunctions, c.level);
   const blocked = !mol.atoms.length ? 'Build or open a molecule first.' : c.kind === 'scan' && !modRed ? 'Give 2, 3 or 4 atom numbers to scan or freeze.' : null;
 
@@ -170,15 +317,32 @@ export function CalcGuide() {
   const head = [...next.link0, next.route, '', mol.job.title.trim() || 'Title', '', `${mol.job.charge} ${mol.job.multiplicity}`];
   const atomLines = mol.atoms.length;
 
+  /** The whole job's time with this choice instead (everything else as it is now). */
   const rowEstimate = (patch: Partial<CalcChoice>) => {
-    const e = estimateTime(mol, { ...c, ...patch });
+    const e = estimateTime(mol, { ...c, ...patch }, hints);
     return (
-      <span className="inline-flex flex-col items-end gap-1">
+      <span className="inline-flex flex-col items-end gap-1" title={`The whole job with this choice: ${formatEstimate(e)}`}>
         <CostMeter level={costLevel(e)} />
         <span className="whitespace-nowrap">{formatEstimate(e).replace('about ', '~')}</span>
       </span>
     );
   };
+  /** What an extra adds to the whole job (or takes off it). */
+  const extraEstimate = (o: CalcOption) => {
+    const on = picked.includes(o);
+    const withIt = estimateTime(mol, { ...c, options: on ? c.options : toggleOption(c.kind, c.options, o.id) }, hints);
+    const without = estimateTime(mol, { ...c, options: on ? toggleOption(c.kind, c.options, o.id) : c.options }, hints);
+    const d = withIt.mid - without.mid;
+    const text = Math.abs(d) < 0.01 * without.mid ? 'no extra time' : Math.abs(d) < 1 ? (d > 0 ? 'a moment more' : 'a moment less') : `${d > 0 ? '+' : '−'}${formatDuration(Math.abs(d))}`;
+    return (
+      <span className="inline-flex flex-col items-end gap-1" title={`The whole job with it: ${formatEstimate(withIt)}`}>
+        <CostMeter level={costLevel(withIt)} />
+        <span className="whitespace-nowrap">{text}</span>
+      </span>
+    );
+  };
+  const chipOf = (o: CalcOption) => keywordText(o.adds) || undefined;
+  const pick = (id: string) => set({ options: toggleOption(c.kind, c.options, id) });
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -225,13 +389,38 @@ export function CalcGuide() {
             </div>
 
             <section aria-label="Options">
-              <h4 className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Options</h4>
-              <div role="radiogroup" aria-label="Options" className="grid gap-1.5">
-                {type.options.map((o) => (
-                  <Choice key={o.id} on={c.option === o.id} onClick={() => set({ option: o.id })} title={o.label} chip={o.keywords} aside={rowEstimate({ option: o.id })}>
-                    {o.what}
-                  </Choice>
+              <h4 className="mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Options</h4>
+              <p className="mb-2 text-xs text-muted-foreground">
+                {groups.length ? 'Pick one in each group' : 'Tick what you need'}
+                {groups.length && extras.length ? ' and tick any extras' : ''}: they all go into the route line together. On the right, the whole job&rsquo;s time with that choice.
+              </p>
+              <div className="grid gap-3">
+                {groups.map((g) => (
+                  <div key={g}>
+                    {groups.length + (extras.length ? 1 : 0) > 1 && <h5 className="mb-1.5 text-[11px] font-medium text-muted-foreground">{GROUP_LABEL[g] ?? g}</h5>}
+                    <div role="radiogroup" aria-label={GROUP_LABEL[g] ?? g} className="grid gap-1.5">
+                      {type.options
+                        .filter((o) => o.group === g)
+                        .map((o) => (
+                          <Choice key={o.id} on={picked.includes(o)} onClick={() => pick(o.id)} title={o.label} chip={chipOf(o)} aside={rowEstimate({ options: toggleOption(c.kind, c.options, o.id) })}>
+                            {o.what}
+                          </Choice>
+                        ))}
+                    </div>
+                  </div>
                 ))}
+                {extras.length > 0 && (
+                  <div>
+                    {groups.length > 0 && <h5 className="mb-1.5 text-[11px] font-medium text-muted-foreground">Extras: tick any, they combine</h5>}
+                    <div role="group" aria-label="Extras" className="grid gap-1.5">
+                      {extras.map((o) => (
+                        <Choice key={o.id} box on={picked.includes(o)} onClick={() => pick(o.id)} title={o.label} chip={chipOf(o)} aside={extraEstimate(o)}>
+                          {o.what}
+                        </Choice>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
               {c.kind === 'scan' && (
                 <div className="mt-3 rounded-lg border border-border p-3 text-xs" id="scan-setup">
@@ -249,7 +438,7 @@ export function CalcGuide() {
                   {scanAtoms.length >= 2 ? (
                     <>
                       <p className="text-foreground/85">
-                        {c.option === 'freeze' ? 'Freezes' : 'Scans'} the {COORD_NAME[scanAtoms.length]} {scanAtoms.map((i) => `${mol.atoms[i]?.element}${i + 1}`).join('–')}
+                        {freeze ? 'Freezes' : 'Scans'} the {COORD_NAME[scanAtoms.length]} {scanAtoms.map((i) => `${mol.atoms[i]?.element}${i + 1}`).join('–')}
                         {scanRange && (
                           <>
                             {' '}
@@ -260,7 +449,7 @@ export function CalcGuide() {
                         )}
                         . Line added after the geometry: <code className="font-mono text-foreground">{modRed}</code>
                       </p>
-                      {c.option === 'scan' && (
+                      {!freeze && (
                         <div className="mt-2 flex flex-wrap gap-3">
                           <label className="flex items-center gap-2 text-muted-foreground">
                             Steps
@@ -282,7 +471,7 @@ export function CalcGuide() {
 
             <section aria-label="Method and basis set">
               <h4 className="mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Method and basis set</h4>
-              <p className="mb-2 text-xs text-muted-foreground">How accurately the electrons are described. Better levels cost much more time; the bars compare them for this molecule and job.</p>
+              <p className="mb-2 text-xs text-muted-foreground">How accurately the electrons are described. Better levels cost much more time; the bars compare them for this molecule and job, with the options above.</p>
               <div role="radiogroup" aria-label="Method and basis set" className="grid gap-1.5">
                 {LEVELS.map((l) => (
                   <Choice
@@ -341,6 +530,7 @@ export function CalcGuide() {
                 <span>
                   Use the cores of one node on a cluster. About {memHint} GB suits {est.basisFunctions} basis functions.
                 </span>
+                <TuneLine tuning={tuning} run={run} fileName={fileName} onTune={(t) => (saveTuning(t), setTuning(t))} />
               </div>
             </section>
 
@@ -363,13 +553,20 @@ export function CalcGuide() {
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <p className="flex min-w-0 flex-1 basis-full items-center gap-2 text-xs text-muted-foreground sm:basis-0" id="calc-estimate">
+            <div className="flex min-w-0 flex-1 basis-full items-center gap-2 text-xs text-muted-foreground sm:basis-0" id="calc-estimate">
               <ClockIcon className="size-3.5 shrink-0" />
               <span>
-                Rough time: <b className="font-medium text-foreground">{formatEstimate(est)}</b> on {c.cores} {c.cores === 1 ? 'core' : 'cores'} ({est.basisFunctions} basis functions).
-                <span className="max-sm:hidden"> A guess from the size and the method, not a promise: the computer and convergence change it a lot.</span>
+                Rough time: <b className="font-medium text-foreground">{formatEstimate(est)}</b> on {c.cores} {c.cores === 1 ? 'core' : 'cores'} <CostMeter level={costLevel(est)} />
+                {c.cores > 1 && (
+                  <span title="What Gaussian prints as 'Job cpu time' at the end of the .log: the time of every core added up">
+                    {' '}
+                    · CPU time ~{formatDuration(est.cpu)}
+                  </span>
+                )}
+                {tuning && <span title={`Tuned from ${tuning.from}`}> · tuned to your computer</span>}{' '}
+                <Breakdown est={est} />
               </span>
-            </p>
+            </div>
             <div className="ml-auto flex gap-2">
               <Button variant="ghost" onClick={() => setOpen(false)}>
                 Cancel

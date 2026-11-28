@@ -7,6 +7,14 @@ const text = readFileSync(join(__dirname, '..', 'fixtures', 'water-opt-freq.log'
 const log = parseGaussianLog(text);
 
 describe('Gaussian log parser', () => {
+  it('reads the run time, cores and basis size when the file has them', () => {
+    expect(log.timing).toBeUndefined();
+    const timed = parseGaussianLog(
+      [' %nprocshared=16', ' Will use up to   16 processors via shared memory.', text, '    96 basis functions,   180 primitive gaussians,   100 cartesian basis functions', ' Job cpu time:       1 days  2 hours  3 minutes  4.5 seconds.', ' Elapsed time:       0 days  1 hours 40 minutes 10.0 seconds.', ' Job cpu time:       0 days  0 hours 10 minutes  0.0 seconds.'].join('\n'),
+    );
+    expect(timed.timing).toEqual({ cpuSeconds: 86400 + 2 * 3600 + 3 * 60 + 4.5 + 600, wallSeconds: 3600 + 40 * 60 + 10, nproc: 16, basisFunctions: 96 });
+    expect(timed.frames).toHaveLength(4);
+  });
   it('reads routes, title, charge and multiplicity', () => {
     expect(log.routes[0]).toBe('#p B3LYP/6-31G(d) opt freq');
     expect(log.routes).toHaveLength(2);
