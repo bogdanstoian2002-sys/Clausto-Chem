@@ -53,6 +53,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   if (s.selection.length) cmd('Duplicate the selection', 'Shift+D', () => s.pasteAtoms(extractAtoms(s.mol, s.selection), { message: 'Duplicated beside the molecule (selected: G moves it)' }), 'copy clone duplicate');
   cmd('Undo', 'Ctrl+Z', s.undo);
   cmd('Redo', 'Ctrl+Shift+Z', s.redo);
+  cmd(s.selection.length ? 'Mirror the selection' : 'Mirror image (enantiomer)', 'Ctrl+M', () => s.mirror(), 'mirror flip reflect enantiomer chirality invert handedness');
   cmd('Clean up geometry (broom)', 'Command', () => void s.runBroom(), 'optimize optimise force field mmff minimize tidy');
   cmd('Add hydrogens', 'Command', () => s.addHydrogens(), 'add h fill valence saturate protonate hydrogen');
   cmd('Remove hydrogens', 'Command', () => s.removeHydrogens(), 'delete strip h hydrogen');

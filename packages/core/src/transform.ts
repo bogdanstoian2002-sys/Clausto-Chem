@@ -17,6 +17,16 @@ export function rotateAtoms(mol: Molecule, indices: number[], center: Vec3, axis
   return mapSelected(mol, indices, (p) => rotateAbout(p, center, axis, angleRad));
 }
 
+/**
+ * Reflect positions through the plane through `center` with normal `normal`. For the whole molecule this is
+ * its mirror image: the other enantiomer of a chiral molecule (bonds and everything else stay as they are).
+ */
+export function mirrorAtoms(mol: Molecule, indices: number[], center: Vec3, normal: Vec3): Molecule {
+  const n = normalize(normal);
+  if (!Number.isFinite(n[0]) || length(n) < 0.5) throw new Error('The mirror plane needs a non-zero normal');
+  return mapSelected(mol, indices, (p) => sub(p, scale(n, 2 * dot(sub(p, center), n))));
+}
+
 /** Scale positions about `center`. With an axis, only the component along that axis is scaled. */
 export function scaleAtoms(mol: Molecule, indices: number[], center: Vec3, factor: number, axis?: Vec3): Molecule {
   return mapSelected(mol, indices, (p) => {

@@ -798,6 +798,22 @@ check('closing tabs from code leaves the shown one', (await molTabs().count()) =
   await page.keyboard.press('Control+v');
   pasted = await page.evaluate(() => { const s = window.clausto.getState(); return { n: s.mol.atoms.length, last: s.mol.atoms.at(-1).element, bonded: s.mol.bonds.some((b) => b.a === 4 && b.b === 5) }; });
   check('pastes coordinate lines copied from another program', pasted.n === 6 && pasted.last === 'O' && pasted.bonded, JSON.stringify(pasted));
+  // Ctrl+M: the mirror image (CHFClBr turns into its other enantiomer, every distance kept)
+  await page.evaluate(() => {
+    const s = window.clausto.getState();
+    const atoms = [['C', [0, 0, 0]], ['H', [0, 0, 1.09]], ['F', [1.3, 0, -0.45]], ['Cl', [-0.9, 1.5, -0.6]], ['Br', [-0.9, -1.6, -0.65]]].map(([element, position]) => ({ element, position }));
+    s.load({ ...s.mol, atoms, bonds: [1, 2, 3, 4].map((b) => ({ a: 0, b, order: 1 })), groups: [] }, 'chiral.gjf');
+    s.clearSelection();
+  });
+  const handedness = () => page.evaluate(() => {
+    const p = window.clausto.getState().mol.atoms.map((a) => a.position);
+    const [u, v, w] = [2, 3, 4].map((i) => p[i].map((x, k) => x - p[0][k]));
+    return u[0] * (v[1] * w[2] - v[2] * w[1]) - u[1] * (v[0] * w[2] - v[2] * w[0]) + u[2] * (v[0] * w[1] - v[1] * w[0]);
+  });
+  const before = await handedness();
+  await page.keyboard.press('Control+m');
+  const mirrored = await handedness();
+  check('Ctrl+M makes the mirror image (the other enantiomer)', Math.sign(before) === -Math.sign(mirrored) && Math.abs(Math.abs(before) - Math.abs(mirrored)) < 1e-6, `${before.toFixed(3)} -> ${mirrored.toFixed(3)}`);
   await page.evaluate(() => { const s = window.clausto.getState(); for (const t of s.tabs) if (t.id !== s.activeTab) s.closeTab(t.id); });
   await page.evaluate(() => { const s = window.clausto.getState(); s.load({ ...s.mol, atoms: [{ element: 'O', position: [0, 0, 0] }, { element: 'H', position: [0.96, 0, 0] }, { element: 'H', position: [-0.24, 0.93, 0] }], bonds: [{ a: 0, b: 1, order: 1 }, { a: 0, b: 2, order: 1 }], groups: [] }, 'again.mol', { replace: true }); });
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { History, angleDeg, dihedralDeg, rotateAbout, perceiveBonds, deleteAtoms, addAtom, emptyMolecule, suggestBondedPosition, distance, element } from './index';
+import { History, angleDeg, dihedralDeg, rotateAbout, perceiveBonds, deleteAtoms, addAtom, emptyMolecule, suggestBondedPosition, distance, element, mirrorAtoms, centroid, cross, dot, sub, type Molecule } from './index';
 
 describe('geometry', () => {
   it('angle and dihedral', () => {
@@ -130,3 +130,35 @@ function parseWaterLike() {
   const m = emptyMolecule();
   return { ...m, atoms: [{ element: 'O', position: [0, 0, 0] as [number, number, number] }, { element: 'H', position: [0.96, 0, 0] as [number, number, number] }, { element: 'H', position: [-0.24, 0.93, 0] as [number, number, number] }] };
 }
+
+describe('mirrorAtoms', () => {
+  // a chiral centre: C with four different neighbours
+  const chiral = (): Molecule => {
+    let m = emptyMolecule();
+    for (const [el, p] of [['C', [0, 0, 0]], ['H', [0, 0, 1.09]], ['F', [1.3, 0, -0.45]], ['Cl', [-0.9, 1.5, -0.6]], ['Br', [-0.9, -1.6, -0.65]]] as const) m = addAtom(m, { element: el, position: [...p] });
+    return m;
+  };
+  const volume = (m: Molecule) => {
+    const [c, a, b, d] = [0, 2, 3, 4].map((i) => m.atoms[i].position);
+    const u = sub(a, c), v = sub(b, c), w = sub(d, c);
+    return dot(u, cross(v, w));
+  };
+  it('turns a chiral molecule into its other enantiomer, keeping every distance', () => {
+    const m = chiral();
+    const all = m.atoms.map((_, i) => i);
+    const r = mirrorAtoms(m, all, centroid(m.atoms, all), [1, 0, 0]);
+    expect(Math.sign(volume(r))).toBe(-Math.sign(volume(m)));
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) expect(distance(r.atoms[i].position, r.atoms[j].position)).toBeCloseTo(distance(m.atoms[i].position, m.atoms[j].position));
+    // the centre stays where it was, and mirroring twice gives the molecule back
+    expect(centroid(r.atoms, all)).toEqual(centroid(m.atoms, all).map((x) => expect.closeTo(x)));
+    const back = mirrorAtoms(r, all, centroid(r.atoms, all), [1, 0, 0]);
+    back.atoms.forEach((a, i) => a.position.forEach((x, k) => expect(x).toBeCloseTo(m.atoms[i].position[k])));
+  });
+  it('mirrors only the atoms given, and refuses a zero normal', () => {
+    const m = chiral();
+    const r = mirrorAtoms(m, [2], [0, 0, 0], [2, 0, 0]);
+    expect(r.atoms[2].position[0]).toBeCloseTo(-1.3);
+    expect(r.atoms[3]).toBe(m.atoms[3]);
+    expect(() => mirrorAtoms(m, [2], [0, 0, 0], [0, 0, 0])).toThrow();
+  });
+});

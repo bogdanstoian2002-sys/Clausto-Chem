@@ -103,6 +103,9 @@ r = await call('gaussian_job', { route: '#p B3LYP/def2SVP opt freq', multiplicit
 check('gaussian_job returns the .gjf and warns about the multiplicity', /#p B3LYP\/def2SVP opt freq/.test(r.text) && /cannot be a doublet/.test(r.text), r.text.split('\n')[0]);
 await call('gaussian_job', { multiplicity: 1 });
 
+r = await call('transform_atoms', { mirror_normal: [1, 0, 0] });
+check('transform_atoms mirrors the molecule (its mirror image)', /^Mirrored \d+ atoms \(the mirror image of the molecule\)/.test(r.text), r.text);
+await call('undo');
 r = await call('keyframes', { action: 'add', time: 0 });
 await call('transform_atoms', { rotate_axis: [0, 1, 0], rotate_degrees: 180 });
 r = await call('keyframes', { action: 'add', time: 1 });

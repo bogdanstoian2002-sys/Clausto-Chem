@@ -39,6 +39,11 @@ import {
   appendMolecule,
   extractAtoms,
   pasteOffset,
+  mirrorAtoms,
+  centroid,
+  cross,
+  normalize,
+  sub,
 } from '@clausto/core';
 import { useMoveOptions } from './moveOptions';
 
@@ -151,6 +156,12 @@ export interface EditorState {
   pasteAtoms: (piece: Molecule, opts?: { inPlace?: boolean; message?: string }) => number[];
   /** Shift+D: copy the selection on top of itself and select the copy (the viewport then moves it). */
   duplicateSelected: () => boolean;
+  /**
+   * Ctrl+M: mirror the selection (all atoms when nothing is selected) through a plane through its centre.
+   * The plane is upright on screen unless a normal is given, so the molecule flips left to right as you look at it:
+   * for the whole molecule, its mirror image (the other enantiomer).
+   */
+  mirror: (normal?: Vec3) => void;
   /** Set the distance (2 atoms), angle (3) or dihedral (4) of the selection, in pick order; each end moves as the move options say. */
   setInternal: (value: number) => void;
   /** Insert a library fragment: replaces a selected terminal atom when it is a substituent, otherwise places it beside the molecule. */
@@ -760,6 +771,26 @@ export const useEditor = create<EditorState>((set, get) => {
       const n = selection.length;
       get().pasteAtoms(extractAtoms(history.present, selection), { inPlace: true, message: `Duplicated ${n} atom${n === 1 ? '' : 's'}: move the copy (Esc takes it back)` });
       return true;
+    },
+    mirror: (normal) => {
+      const { mol, selection } = get();
+      const indices = selection.length ? selection : mol.atoms.map((_, i) => i);
+      if (!indices.length) return set({ message: 'Nothing to mirror yet' });
+      let n = normal;
+      if (!n) {
+        // left to right on screen: the camera's right-hand direction (its up is +Y)
+        const cam = cameraBridge.get?.();
+        const right = cam ? normalize(cross(sub(cam.target, cam.position), [0, 1, 0])) : null;
+        n = right && right.every(Number.isFinite) && Math.hypot(...right) > 0.5 ? right : [1, 0, 0];
+      }
+      const inSel = new Set(indices);
+      const tied = selection.length > 0 && mol.bonds.some((b) => inSel.has(b.a) !== inSel.has(b.b));
+      const whole = indices.length === mol.atoms.length;
+      sync(history.push(mirrorAtoms(mol, indices, centroid(mol.atoms, indices), n)), {
+        message: whole
+          ? 'Mirrored the molecule left to right: its mirror image (for a chiral molecule, the other enantiomer). Ctrl+Z undoes'
+          : `Mirrored ${indices.length} selected atom${indices.length === 1 ? '' : 's'}${tied ? ': their bonds to the rest are now stretched (the broom tidies them)' : ''}`,
+      });
     },
     groupSelected: (name) => {
       const { mol, selection } = get();

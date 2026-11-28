@@ -150,7 +150,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'transform_atoms',
     title: 'Move or rotate atoms',
-    description: 'Translate and/or rotate atoms (all atoms when none are given). Rotation is about an axis through the centre of those atoms unless a center is given. Use it to pose molecules between keyframes.',
+    description: 'Translate, rotate and/or mirror atoms (all atoms when none are given). Rotation and mirroring are about the centre of those atoms unless a center is given. Mirroring the whole molecule makes its mirror image (the other enantiomer). Use it to pose molecules between keyframes.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -158,7 +158,8 @@ export const TOOLS: ToolDef[] = [
         translate: vec3('Shift in Å'),
         rotate_axis: vec3('Rotation axis, e.g. [0, 1, 0]'),
         rotate_degrees: { type: 'number' },
-        center: vec3('Rotation centre in Å (default: centroid of the atoms)'),
+        mirror_normal: vec3('Reflect through the plane with this normal, e.g. [1, 0, 0] (done before any rotation or shift)'),
+        center: vec3('Rotation / mirror centre in Å (default: centroid of the atoms)'),
       },
     },
   },

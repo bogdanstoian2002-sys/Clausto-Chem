@@ -495,6 +495,11 @@ export function Controller() {
           e.preventDefault();
           return st.groupSelected();
         }
+        if (k === 'm' && !e.shiftKey) {
+          // mirror image, left to right on screen (Blender's Ctrl+M mirrors too)
+          e.preventDefault();
+          return st.mirror();
+        }
         return;
       }
       if (e.altKey && (k === 'a' || e.code === 'KeyA')) {

@@ -19,6 +19,7 @@ import {
   placeAtomType,
   placeFragment,
   rotateAtoms,
+  mirrorAtoms,
   setAngle,
   setBond,
   setDihedral,
@@ -314,17 +315,22 @@ export const HANDLERS: Record<string, Handler> = {
     const t = vec(a.translate, 'translate');
     const axis = vec(a.rotate_axis, 'rotate_axis');
     const deg = num(a.rotate_degrees);
+    const mirror = vec(a.mirror_normal, 'mirror_normal');
+    const c =
+      vec(a.center, 'center') ??
+      (list.reduce<Vec3>((s, i) => [s[0] + mol.atoms[i].position[0], s[1] + mol.atoms[i].position[1], s[2] + mol.atoms[i].position[2]], [0, 0, 0]).map((x) => x / list.length) as Vec3);
+    if (mirror) {
+      if (Math.hypot(...mirror) < 1e-9) throw new Error('mirror_normal cannot be [0, 0, 0]');
+      next = mirrorAtoms(next, list, c, mirror);
+    }
     if (axis && deg !== undefined) {
       if (Math.hypot(...axis) < 1e-9) throw new Error('rotate_axis cannot be [0, 0, 0]');
-      const c =
-        vec(a.center, 'center') ??
-        (list.reduce<Vec3>((s, i) => [s[0] + mol.atoms[i].position[0], s[1] + mol.atoms[i].position[1], s[2] + mol.atoms[i].position[2]], [0, 0, 0]).map((x) => x / list.length) as Vec3);
       next = rotateAtoms(next, list, c, axis, (deg * Math.PI) / 180);
     } else if (axis || deg !== undefined) throw new Error('Give both rotate_axis and rotate_degrees');
     if (t) next = translateAtoms(next, list, t);
-    if (next === mol) throw new Error('Nothing to do: give translate and/or rotate_axis + rotate_degrees');
-    commit(next, `Claude moved ${list.length} atoms`);
-    return `Moved ${list.length} atom${list.length === 1 ? '' : 's'}.`;
+    if (next === mol) throw new Error('Nothing to do: give translate, mirror_normal and/or rotate_axis + rotate_degrees');
+    commit(next, `Claude ${mirror ? 'mirrored' : 'moved'} ${list.length} atoms`);
+    return `${mirror ? 'Mirrored' : 'Moved'} ${list.length} atom${list.length === 1 ? '' : 's'}${mirror && list.length === mol.atoms.length ? ' (the mirror image of the molecule)' : ''}.`;
   },
 
   hydrogens: (a) => {

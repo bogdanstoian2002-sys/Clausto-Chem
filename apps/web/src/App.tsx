@@ -50,6 +50,7 @@ import {
   ClipboardPasteIcon,
   CopyIcon,
   CopyPlusIcon,
+  FlipHorizontal2Icon,
   BookOpenIcon,
   FilePlusIcon,
   XIcon,
@@ -369,6 +370,9 @@ function ToolRail() {
       <RailButton label="Scale" shortcut="S" onClick={() => startTransform('scale')}>
         <Scale3dIcon />
       </RailButton>
+      <RailButton label={s.selection.length ? 'Mirror the selection left to right' : 'Mirror image: flip the molecule left to right (the other enantiomer)'} shortcut="Ctrl M" onClick={() => s.mirror()} disabled={!s.mol.atoms.length}>
+        <FlipHorizontal2Icon />
+      </RailButton>
       <RailButton label="Delete selected" shortcut="X" onClick={s.deleteSelected} disabled={!s.selection.length}>
         <Trash2Icon />
       </RailButton>
@@ -434,6 +438,9 @@ function StageMenu() {
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!s.selection.length} onSelect={() => s.pasteAtoms(extractAtoms(s.mol, s.selection), { message: 'Duplicated beside the molecule (selected: G moves it)' })}>
               <CopyPlusIcon /> Duplicate selection <DropdownMenuShortcut>Shift D</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => s.mirror()}>
+              <FlipHorizontal2Icon /> {s.selection.length ? 'Mirror the selection' : 'Mirror image (enantiomer)'} <DropdownMenuShortcut>Ctrl M</DropdownMenuShortcut>
             </DropdownMenuItem>
           </>
         )}
@@ -843,6 +850,7 @@ const HOW_TO: [string, string][] = [
   ['Label atoms like GaussView', 'Right-click the view: Symbols (C), Numbers (11), or both (C11).'],
   ['Set up a Gaussian calculation', 'Build tab > Gaussian job > Calculation guide: pick optimization, frequencies, a scan, UV-Vis… and a method, read what each does and a rough time, then put the line in the .gjf.'],
   ['Bring a molecule into another', 'Select atoms, Ctrl+C, switch tab, Ctrl+V. Pasting .xyz or Gaussian input text copied from another program works too.'],
+  ['Make the other enantiomer', 'Ctrl+M (or the mirror button on the left) flips the molecule left to right. To keep both, select all, Shift+D, move the copy, then Ctrl+M.'],
   ['Assign an IR band', 'Open the frequency .log, Results tab: click a band in the IR spectrum (or a row of the table) to watch that vibration. Scale × matches an experimental spectrum; Copy data pastes it into Excel.'],
   ['Work on several molecules', 'Each file you open gets its own tab above the 3D view, with its own undo. + starts a new molecule; middle-click or × closes a tab; drag tabs to reorder.'],
 ];
@@ -871,6 +879,7 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl+G', 'Group the selection'],
   ['Ctrl+C / Ctrl+X / Ctrl+V', 'Copy / cut / paste atoms: also into another tab, and as .xyz text to and from other programs'],
   ['Shift+D', 'Duplicate the selection and move the copy (Esc takes it back)'],
+  ['Ctrl+M', 'Mirror the selection (or the whole molecule) left to right: the other enantiomer'],
   ['F', 'With 2 atoms selected: create a bond, then cycle single, double, triple, aromatic, dative, none'],
   ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'],
   ['Ctrl+P / Ctrl+Shift+P', 'Save a picture (.png) / with a transparent background'],
