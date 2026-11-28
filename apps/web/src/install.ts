@@ -13,15 +13,18 @@ interface InstallPromptEvent extends Event {
 let deferred: InstallPromptEvent | null = null;
 
 /** Open a structure or Gaussian output by its file name and text. */
-export function openText(name: string, text: string) {
+/** Open a file's text by its name (log, cube, fchk or a structure). False when it could not be read. */
+export function openText(name: string, text: string): boolean {
   const st = useEditor.getState();
   try {
     if (/\.(log|out)$/i.test(name)) st.loadLog(parseGaussianLog(text), name);
     else if (/\.cub(e)?$/i.test(name)) openCube(name, text);
     else if (/\.fch(k)?$/i.test(name)) openFchk(name, text);
     else st.load(parseByName(name, text), name);
+    return true;
   } catch (err) {
     st.say(`Could not open ${name}: ${(err as Error).message}`);
+    return false;
   }
 }
 const listeners = new Set<() => void>();

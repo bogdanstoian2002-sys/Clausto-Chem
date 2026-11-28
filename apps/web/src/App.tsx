@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Fragment, useEffect, useRef, useState } from 'react';
 import { Viewport, useDisplay, useEditor, useMoveOptions } from '@clausto/viewport';
 import {
   ELEMENTS,
@@ -110,7 +110,7 @@ import { watchVolumes } from './cube';
 import { cn, keys } from './lib/utils';
 
 const OPTIONS = parseEmbedOptions(typeof location === 'undefined' ? '' : location.search);
-import { RESULT_SAMPLES, SAMPLES, openResultSample } from './samples';
+import { RESULT_SAMPLES, SAMPLES, SAMPLE_GROUPS, openResultSample } from './samples';
 
 const QUICK_ELEMENTS = ['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', 'X'];
 
@@ -180,13 +180,17 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
                   {x.name}
                 </DropdownMenuItem>
               ))}
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>Orbitals to explore (.fchk)</DropdownMenuLabel>
-              {RESULT_SAMPLES.map((x) => (
-                <DropdownMenuItem key={x.file} onSelect={() => openResultSample(x)} className="flex-col items-start gap-0">
-                  <span>{x.name} orbitals</span>
-                  <span className="text-[11px] text-muted-foreground">{x.what}</span>
-                </DropdownMenuItem>
+              {SAMPLE_GROUPS.map(({ group, label }) => (
+                <Fragment key={group}>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>{label}</DropdownMenuLabel>
+                  {RESULT_SAMPLES.filter((x) => x.group === group).map((x) => (
+                    <DropdownMenuItem key={x.file} onSelect={() => openResultSample(x)} className="flex-col items-start gap-0">
+                      <span>{x.name}</span>
+                      <span className="text-[11px] text-muted-foreground">{x.what}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </Fragment>
               ))}
             </DropdownMenuSubContent>
           </DropdownMenuSub>

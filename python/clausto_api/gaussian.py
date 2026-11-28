@@ -465,7 +465,7 @@ def parse_log(text: str, path: Path | None = None) -> GaussianLog:
             if t:
                 setattr(log.thermo, attr, _num(t.group(1)))
 
-        if line.startswith(" Normal termination of Gaussian"):
+        if line.startswith((" Normal termination of Gaussian", " Normal termination of PySCF")):
             log.terminations.append(True)
         if line.startswith(" Error termination"):
             log.terminations.append(False)
@@ -482,14 +482,17 @@ def parse_log(text: str, path: Path | None = None) -> GaussianLog:
     if irc_raw:
         _build_irc(log, irc_raw, irc_job, irc_first, chk_energy, irc_summary)
 
-    # title: text between the first pair of dashed lines after the link summary ("1/18=...")
-    for k, ln in enumerate(lines):
-        if re.match(r"^ 1/\d", ln):
-            for j in range(k, min(n - 2, k + 40)):
-                if _DASHES.match(lines[j]) and _DASHES.match(lines[j + 2]):
-                    log.title = lines[j + 1].strip()
-                    break
-            break
+    # title: text between the first pair of dashed lines after the link summary ("1/18=..."); a file written by
+    # another program in this layout may have no link summary, so then look after the route
+    start = next((k for k, ln in enumerate(lines) if re.match(r"^ 1/\d", ln)), None)
+    if start is None:
+        route = next((k for k, ln in enumerate(lines) if ln.startswith(" #")), None)
+        start = None if route is None else route + 2
+    if start is not None:
+        for j in range(start, min(n - 2, start + 40)):
+            if _DASHES.match(lines[j]) and _DASHES.match(lines[j + 2]):
+                log.title = lines[j + 1].strip()
+                break
     return log
 
 

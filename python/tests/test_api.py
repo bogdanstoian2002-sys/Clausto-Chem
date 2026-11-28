@@ -229,3 +229,12 @@ def test_hpmodes_precision():
     log = parse_log(text)
     assert len(log.modes) == 1
     assert log.modes[0].displacements == [(0.0, 0.0, 0.70711), (0.0, 0.0, -0.70711)]
+
+
+def test_log_from_another_program_in_the_gaussian_layout():
+    # same expectations as the matching test in packages/io/src/gaussian-log.test.ts
+    text = "\n".join([" -----", " #p SP B3LYP/6-31G(d) pop=npa", " -----", " -------", " A title", " -------",
+                      " Charge =  0 Multiplicity = 1", " Normal termination of PySCF (Clausto sample, not a Gaussian run)."])
+    t = parse_log(text)
+    assert t.title == "A title"
+    assert t.terminations == [True]

@@ -10,21 +10,39 @@ export const SAMPLES: { name: string; xyz: string }[] = [
   { name: "Caffeine", xyz: "24\nCaffeine\nC -2.6397 1.9548 -0.5640\nN -1.2688 1.5658 -0.7766\nC -0.3746 2.1781 -1.6146\nN 0.8022 1.5844 -1.5874\nC 0.6455 0.5617 -0.7015\nC -0.6145 0.5230 -0.1862\nC -1.0393 -0.4477 0.7608\nO -2.1776 -0.4738 1.2192\nN -0.0276 -1.3506 1.1010\nC 1.2874 -1.3435 0.5900\nO 2.1134 -2.1864 0.9532\nN 1.6065 -0.3492 -0.3353\nC 2.9376 -0.2722 -0.9090\nC -0.3364 -2.3925 2.0608\nH -2.8707 2.8277 -1.1800\nH -3.2864 1.1214 -0.8493\nH -2.7710 2.2042 0.4919\nH -0.6280 3.0428 -2.2153\nH 3.3770 0.6997 -0.6628\nH 2.8647 -0.3768 -1.9961\nH 3.5931 -1.0586 -0.5259\nH 0.3416 -2.3001 2.9158\nH -0.1666 -3.3680 1.5931\nH -1.3678 -2.3443 2.4182\n" },
 ];
 
+const PYSCF = 'Computed with PySCF for Clausto, in the layout of a Gaussian file (not a Gaussian run).';
+const GOODVIBES = 'A real Gaussian output from the GoodVibes examples (MIT licence, © 2017 Robert Paton).';
+
 /**
- * Finished calculations to explore. The orbitals are formatted checkpoints computed with PySCF at B3LYP/6-31G(d)
- * (the same .fchk layout formchk writes). Each file is fetched only when opened.
+ * Finished calculations to explore, fetched only when opened (docs/samples/README.md says where each comes from).
+ * The orbitals and the p-nitroaniline logs were computed with PySCF and say so inside; the optimization and the
+ * transition state are real Gaussian outputs from the GoodVibes examples (MIT). `credit` is shown when one opens.
  */
-export const RESULT_SAMPLES: { name: string; file: string; what: string; load: () => Promise<string> }[] = [
-  { name: 'Formaldehyde', file: 'formaldehyde.fchk', what: 'Oxygen lone pair (HOMO) and C=O π* (LUMO)', load: () => import('./sample-files/formaldehyde.fchk?raw').then((m) => m.default) },
-  { name: 'Ethylene', file: 'ethylene.fchk', what: 'The simplest π and π* pair', load: () => import('./sample-files/ethylene.fchk?raw').then((m) => m.default) },
-  { name: 'Butadiene', file: 'butadiene.fchk', what: 'Conjugated π orbitals spread over four carbons', load: () => import('./sample-files/butadiene.fchk?raw').then((m) => m.default) },
-  { name: 'Benzene', file: 'benzene.fchk', what: 'Two π orbitals with the same energy (HOMO and HOMO−1)', load: () => import('./sample-files/benzene.fchk?raw').then((m) => m.default) },
+export const RESULT_SAMPLES: { name: string; file: string; group: 'orbitals' | 'results'; what: string; credit: string; load: () => Promise<string> }[] = [
+  { name: 'Formaldehyde orbitals', file: 'formaldehyde.fchk', group: 'orbitals', what: 'Oxygen lone pair (HOMO) and C=O π* (LUMO)', credit: PYSCF, load: () => import('./sample-files/formaldehyde.fchk?raw').then((m) => m.default) },
+  { name: 'Ethylene orbitals', file: 'ethylene.fchk', group: 'orbitals', what: 'The simplest π and π* pair', credit: PYSCF, load: () => import('./sample-files/ethylene.fchk?raw').then((m) => m.default) },
+  { name: 'Butadiene orbitals', file: 'butadiene.fchk', group: 'orbitals', what: 'Conjugated π orbitals spread over four carbons', credit: PYSCF, load: () => import('./sample-files/butadiene.fchk?raw').then((m) => m.default) },
+  { name: 'Benzene orbitals', file: 'benzene.fchk', group: 'orbitals', what: 'Two π orbitals with the same energy (HOMO and HOMO−1)', credit: PYSCF, load: () => import('./sample-files/benzene.fchk?raw').then((m) => m.default) },
+  { name: 'N-Methylaniline: optimization + frequencies', file: 'n-methylaniline-opt-freq.log', group: 'results', what: 'Real Gaussian 09 run: energy of every step, IR spectrum, vibrations, free energy', credit: GOODVIBES, load: () => import('./sample-files/n-methylaniline-opt-freq.log?raw').then((m) => m.default) },
+  { name: 'Transition state: proline aminoxylation', file: 'proline-aminoxylation-ts.log', group: 'results', what: 'Real Gaussian 16 run: one imaginary frequency to animate, 14 days of CPU time', credit: GOODVIBES, load: () => import('./sample-files/proline-aminoxylation-ts.log?raw').then((m) => m.default) },
+  { name: 'p-Nitroaniline: charges', file: 'p-nitroaniline-charges.log', group: 'results', what: 'Natural (NPA) and Mulliken charges, dipole', credit: PYSCF, load: () => import('./sample-files/p-nitroaniline-charges.log?raw').then((m) => m.default) },
+  { name: 'p-Nitroaniline: UV-Vis', file: 'p-nitroaniline-uv-vis.log', group: 'results', what: 'Excited states and the push-pull absorption band', credit: PYSCF, load: () => import('./sample-files/p-nitroaniline-uv-vis.log?raw').then((m) => m.default) },
 ];
+
+export const SAMPLE_GROUPS = [
+  { group: 'orbitals', label: 'Orbitals to explore (.fchk)' },
+  { group: 'results', label: 'Results to explore (.log)' },
+] as const;
 
 /** Open one of the finished calculations in a new tab, as if the file had been opened. */
 export function openResultSample(x: (typeof RESULT_SAMPLES)[number]) {
   x.load().then(
-    (text) => openText(x.file, text),
+    (text) => {
+      if (!openText(x.file, text)) return;
+      // keep the "Opened …" line and add where the sample comes from
+      const st = useEditor.getState();
+      st.say(/^Opened /.test(st.message) ? `${st.message}. ${x.credit}` : x.credit);
+    },
     (e: Error) => useEditor.getState().say(`Could not open the ${x.name} sample: ${e.message}`),
   );
 }

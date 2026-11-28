@@ -326,3 +326,11 @@ describe('relaxed scans', () => {
     ]);
   });
 });
+
+describe('files in the Gaussian layout from another program', () => {
+  it('reads the title after the route when there is no link summary, and a PySCF termination line', () => {
+    const t = parseGaussianLog([' -----', ' #p SP B3LYP/6-31G(d) pop=npa', ' -----', ' -------', ' A title', ' -------', ' Charge =  0 Multiplicity = 1', ' Normal termination of PySCF (Clausto sample, not a Gaussian run).'].join('\n'));
+    expect(t.title).toBe('A title');
+    expect(t.terminations).toEqual([true]);
+  });
+});

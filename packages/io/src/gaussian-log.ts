@@ -536,7 +536,8 @@ export function parseGaussianLog(text: string): GaussianLog {
       if (t) log.thermo[key] = num(t[1]);
     }
 
-    if (/^ Normal termination of Gaussian/.test(line)) log.terminations.push(true);
+    // Clausto's samples computed with PySCF end with their own line
+    if (/^ Normal termination of (Gaussian|PySCF)/.test(line)) log.terminations.push(true);
     if (/^ Error termination/.test(line)) {
       log.terminations.push(false);
       log.errors.push((lines[i - 1] ?? '').trim() || line.trim());
@@ -550,8 +551,13 @@ export function parseGaussianLog(text: string): GaussianLog {
 
   if (ircRaw.length) buildIrc(log, ircRaw, ircJob, ircFirstFrame, chkEnergy, ircSummary);
 
-  // title: the text between the first pair of dashed lines after the link summary ("1/18=...")
-  const linkIdx = lines.findIndex((l) => /^ 1\/\d/.test(l));
+  // title: the text between the first pair of dashed lines after the link summary ("1/18=..."); a file written
+  // by another program in this layout may have no link summary, so then look after the route
+  let linkIdx = lines.findIndex((l) => /^ 1\/\d/.test(l));
+  if (linkIdx < 0) {
+    const route = lines.findIndex((l) => /^ #/.test(l));
+    if (route >= 0) linkIdx = route + 2;
+  }
   if (linkIdx >= 0) {
     for (let k = linkIdx; k < Math.min(lines.length - 2, linkIdx + 40); k++) {
       if (/^ -+\s*$/.test(lines[k]) && /^ -+\s*$/.test(lines[k + 2] ?? '')) {

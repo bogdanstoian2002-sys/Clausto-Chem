@@ -558,6 +558,25 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   check('the benzene orbitals sample opens with its HOMO drawn and the degenerate π pair in the ladder', degenerate && (await page.evaluate(() => window.clausto.getState().mol.atoms.length)) === 12, `${homo} | ${pair.slice(0, 6).join(' | ')}`);
   await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
 }
+// File > Samples: the real Gaussian transition state and the PySCF charges open with their results and their source
+{
+  const openSample = async (name, file) => {
+    await page.getByRole('button', { name: 'File', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Samples' }).click();
+    await page.getByRole('menuitem', { name }).click();
+    await page.waitForFunction((f) => window.clausto.getState().fileName === f, file, { timeout: 15000 }).catch(() => {});
+    return page.evaluate(() => {
+      const s = window.clausto.getState();
+      return { file: s.fileName, frames: s.log?.frames.length, imaginary: s.log?.modes.filter((m) => m.frequency < 0).length, natural: s.log?.charges.NBO?.length, occupied: s.log?.orbitals.alphaOccupied.length, message: s.message };
+    });
+  };
+  const ts = await openSample(/^Transition state: proline aminoxylation/, 'proline-aminoxylation-ts.log');
+  check('the transition state sample opens with its 69 steps, one imaginary frequency and where it comes from', ts.frames === 69 && ts.imaginary === 1 && /GoodVibes/.test(ts.message), JSON.stringify(ts));
+  await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
+  const q = await openSample(/^p-Nitroaniline: charges/, 'p-nitroaniline-charges.log');
+  check('the charges sample opens with natural charges on all 16 atoms, its 36 occupied orbitals, and says PySCF made it', q.natural === 16 && q.occupied === 36 && /PySCF/.test(q.message), JSON.stringify(q));
+  await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
+}
 // relaxed scan: energy against the scanned bond, click a point to show it
 {
   const scanLog = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'scan-h2-synthetic.log'));
