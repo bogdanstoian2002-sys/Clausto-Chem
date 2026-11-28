@@ -32,7 +32,7 @@ struct OpenedFile {
     text: String,
 }
 
-const EXTENSIONS: &[&str] = &["gjf", "com", "log", "out", "xyz", "mol", "sdf", "mdl"];
+const EXTENSIONS: &[&str] = &["gjf", "com", "log", "out", "xyz", "mol", "sdf", "mdl", "cube", "cub"];
 
 fn is_chemistry_file(p: &Path) -> bool {
     p.is_file()

@@ -107,6 +107,8 @@ import {
 import { BuilderPanel, currentFragmentLabel } from './Builder';
 import { DisplayPanel, Swatches } from './DisplayPanel';
 import { ViewToggles } from './ViewToggles';
+import { VolumePanel } from './VolumePanel';
+import { openCube, watchVolumes } from './cube';
 import { cn, keys } from './lib/utils';
 
 const OPTIONS = parseEmbedOptions(typeof location === 'undefined' ? '' : location.search);
@@ -889,6 +891,7 @@ const HOW_TO: [string, string][] = [
   ['Set up a Gaussian calculation', 'Build tab > Gaussian job > Calculation guide: pick optimization, frequencies, a scan, UV-Vis… and a method, read what each does and a rough time, then put the line in the .gjf.'],
   ['Bring a molecule into another', 'Select atoms, Ctrl+C, switch tab, Ctrl+V. Pasting .xyz or Gaussian input text copied from another program works too.'],
   ['Read UV-Vis, NMR or charges', 'Open the .log of a TD, NMR or Pop job: the Results tab shows the UV-Vis spectrum (click a state for its orbital excitations), shifts vs. TMS (click to select the atoms) and charges (tick Colour atoms by charge).'],
+  ['See a HOMO, LUMO or density', 'Make a .cube with cubegen (cubegen 0 MO=HOMO job.fchk homo.cube 0 h) and open it: the surface sits on the molecule, blue + and red −. Drag Isovalue to grow or shrink the lobes.'],
   ['Make a structure symmetric', 'The point group shows under the formula in the Build tab. When the molecule is nearly more symmetric (within 0.1 Å), click "symmetrize to …" to make it exact.'],
   ['Make the other enantiomer', 'Ctrl+M (or the mirror button on the left) flips the molecule left to right. View > Stereo labels shows R / S and E / Z, so you can check which one you have.'],
   ['Assign an IR band', 'Open the frequency .log, Results tab: click a band in the IR spectrum (or a row of the table) to watch that vibration. Scale × matches an experimental spectrum; Copy data pastes it into Excel.'],
@@ -1044,6 +1047,7 @@ function FullApp() {
   useEffect(() => initClaude(), []);
   useEffect(() => watchUnsaved(), []);
   useEffect(() => watchCopyPaste(), []);
+  useEffect(() => watchVolumes(), []);
   // reopen the tabs from last time, then keep saving them
   useEffect(() => {
     let stop = () => {};
@@ -1094,6 +1098,7 @@ function FullApp() {
     try {
       const text = await file.text();
       if (/\.(log|out)$/i.test(file.name)) st.loadLog(parseGaussianLog(text), file.name);
+      else if (/\.cub(e)?$/i.test(file.name)) openCube(file.name, text);
       else st.load(parseByName(file.name, text), file.name);
     } catch (err) {
       st.say(`Could not open ${file.name}: ${(err as Error).message}`);
@@ -1172,7 +1177,7 @@ function FullApp() {
         <input
           ref={fileInput}
           type="file"
-          accept=".xyz,.gjf,.com,.mol,.sdf,.log,.out"
+          accept=".xyz,.gjf,.com,.mol,.sdf,.log,.out,.cube,.cub"
           hidden
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -1186,6 +1191,7 @@ function FullApp() {
         <main className="stage relative min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
           <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} />
           <ViewOverlay />
+          <VolumePanel />
           <StageMenu />
           {box && <div className="box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
           {transform && (
@@ -1194,7 +1200,7 @@ function FullApp() {
               <span className="muted"> · {transform.hint ?? 'type a number · Enter/click confirm · Esc cancel'}</span>
             </div>
           )}
-          {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com, .mol/.sdf or Gaussian .log file (or several to compare them)</div>}
+          {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com, .mol/.sdf, Gaussian .log or .cube file (or several .log files to compare them)</div>}
         </main>
         {narrow ? (
           <Drawer.Root open={drawer} onOpenChange={setDrawer}>

@@ -79,6 +79,16 @@
         "description": "MDL molfile or SD file",
         "role": "Editor",
         "mimeType": "chemical/x-mdl-molfile"
+      },
+      {
+        "ext": [
+          "cube",
+          "cub"
+        ],
+        "name": "Gaussian cube",
+        "description": "Gaussian cube file (orbital or density grid)",
+        "role": "Viewer",
+        "mimeType": "chemical/x-gaussian-cube"
       }
     ],
     "linux": {

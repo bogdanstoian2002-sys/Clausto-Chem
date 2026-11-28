@@ -409,6 +409,40 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   if (outDir) await page.screenshot({ path: join(outDir, 'clausto-charges.png') });
   await page.getByLabel('Colour atoms by charge').uncheck();
 }
+// .cube: an orbital surface (±isovalue) on the molecule shown when the atoms match; the slider changes it
+{
+  const cubeText = await page.evaluate(() => {
+    const B = 0.529177210903;
+    const atoms = window.clausto.getState().mol.atoms;
+    const Z = { O: 8, H: 1, C: 6 };
+    const n = 24, h = 0.35, o = -((n - 1) * h) / 2;
+    const out = [' water p orbital', ' made for the test', `   -${atoms.length}   ${o.toFixed(6)}   ${o.toFixed(6)}   ${o.toFixed(6)}`];
+    for (let a = 0; a < 3; a++) out.push(`   ${n}   ${[0, 1, 2].map((b) => (a === b ? h : 0).toFixed(6)).join('   ')}`);
+    for (const a of atoms) out.push(`   ${Z[a.element]}   ${Z[a.element]}.000000   ${a.position.map((v) => (v / B).toFixed(6)).join('   ')}`);
+    out.push('    1    5');
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const row = [];
+      for (let k = 0; k < n; k++) { const [x, y, z] = [o + i * h, o + j * h, o + k * h]; row.push((x * Math.exp(-(x * x + y * y + z * z) / 4)).toExponential(5)); }
+      for (let s = 0; s < n; s += 6) out.push(' ' + row.slice(s, s + 6).join(' '));
+    }
+    return out.join('\n');
+  });
+  const tabsBefore = await page.evaluate(() => window.clausto.getState().tabs.length);
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'homo.cube', mimeType: 'text/plain', buffer: Buffer.from(cubeText) });
+  await page.waitForSelector('.volume-panel', { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction(() => +(document.documentElement.dataset.surfaceTriangles ?? 0) > 0, null, { timeout: 5000 }).catch(() => {});
+  const tri0 = await page.evaluate(() => +(document.documentElement.dataset.surfaceTriangles ?? 0));
+  const tabsAfter = await page.evaluate(() => window.clausto.getState().tabs.length);
+  const iso = await page.locator('#iso-value').textContent().catch(() => '');
+  check('a .cube orbital opens on the matching molecule (same tab) with ± surfaces at 0.02', tri0 > 100 && tabsAfter === tabsBefore && iso === '±0.020', `${tri0} triangles, tabs ${tabsBefore}→${tabsAfter}, iso ${iso}`);
+  await page.locator('#iso-slider').fill('900');
+  await page.waitForFunction((t) => +(document.documentElement.dataset.surfaceTriangles ?? 0) !== t, tri0, { timeout: 5000 }).catch(() => {});
+  const tri1 = await page.evaluate(() => +(document.documentElement.dataset.surfaceTriangles ?? 0));
+  check('the isovalue slider redraws the surface', tri1 !== tri0, `${tri0} → ${tri1}`);
+  if (outDir) await page.screenshot({ path: join(outDir, 'clausto-cube.png') });
+  await page.getByRole('button', { name: 'Remove the surface' }).click();
+  check('the surface can be removed', !(await page.locator('.volume-panel').count()));
+}
 // relaxed scan: energy against the scanned bond, click a point to show it
 {
   const scanLog = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'scan-h2-synthetic.log'));

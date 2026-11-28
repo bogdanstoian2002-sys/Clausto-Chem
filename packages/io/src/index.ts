@@ -27,3 +27,4 @@ export function writeByFormat(mol: Molecule, format: WriteFormat): string {
   return format === 'xyz' ? writeXyz(mol) : writeGaussianInput(mol);
 }
 export * from './gaussian-log';
+export * from './cube';

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { parseByName, parseGaussianLog } from '@clausto/io';
 import { useEditor } from '@clausto/viewport';
 import { isDesktop, receiveOpenedFiles } from './desktop';
+import { openCube } from './cube';
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -15,6 +16,7 @@ export function openText(name: string, text: string) {
   const st = useEditor.getState();
   try {
     if (/\.(log|out)$/i.test(name)) st.loadLog(parseGaussianLog(text), name);
+    else if (/\.cub(e)?$/i.test(name)) openCube(name, text);
     else st.load(parseByName(name, text), name);
   } catch (err) {
     st.say(`Could not open ${name}: ${(err as Error).message}`);

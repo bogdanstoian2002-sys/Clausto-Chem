@@ -8,6 +8,7 @@ import { pickTargets } from './pick';
 import { AtomLabels, CartesianAxes, MeasureOverlay, StereoOverlay } from './Labels';
 import { MATERIAL_PBR, QUALITY_DETAIL, useDisplay } from './display';
 import { useShownAnnotations } from './annotations';
+import { VolumeView } from './VolumeView';
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
 function sphereFor(q: keyof typeof QUALITY_DETAIL) {
@@ -197,6 +198,7 @@ export function MoleculeView() {
       <AtomLabels />
       <MeasureOverlay />
       {stereo && <StereoOverlay />}
+      <VolumeView />
     </group>
   );
 }

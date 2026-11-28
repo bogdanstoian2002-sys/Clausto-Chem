@@ -20,7 +20,8 @@
         "chemical/x-gaussian-input": [".gjf", ".com"],
         "chemical/x-gaussian-log": [".log", ".out"],
         "chemical/x-xyz": [".xyz"],
-        "chemical/x-mdl-molfile": [".mol", ".sdf"]
+        "chemical/x-mdl-molfile": [".mol", ".sdf"],
+        "chemical/x-gaussian-cube": [".cube", ".cub"]
       }
     }
   ]
