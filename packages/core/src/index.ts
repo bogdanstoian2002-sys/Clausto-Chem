@@ -14,3 +14,4 @@ export * from './atomtypes';
 export * from './hydrogens';
 export * from './moving';
 export * from './copy';
+export * from './symmetry';

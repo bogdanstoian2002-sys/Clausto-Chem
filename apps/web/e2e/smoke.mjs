@@ -860,6 +860,20 @@ check('closing tabs from code leaves the shown one', (await molTabs().count()) =
   await page.keyboard.press('Control+f');
   await page.fill('[cmdk-input]', 'hide stereo labels');
   await page.keyboard.press('Enter');
+  // point group, and Symmetrize for a nearly symmetric structure (a slightly bent water: Cs, nearly C2v)
+  await page.evaluate(() => {
+    const s = window.clausto.getState();
+    s.load({ ...s.mol, atoms: [{ element: 'O', position: [0.01, 0, 0.12] }, { element: 'H', position: [0, 0.77, -0.46] }, { element: 'H', position: [0.02, -0.75, -0.48] }], bonds: [{ a: 0, b: 1, order: 1 }, { a: 0, b: 2, order: 1 }], groups: [] }, 'bent-water.gjf');
+    s.clearSelection();
+  });
+  await tab(page, 'Build');
+  await page.waitForFunction(() => document.querySelector('#point-group')?.textContent === 'Cs', null, { timeout: 5000 }).catch(() => {});
+  const pg0 = await page.locator('#point-group').textContent().catch(() => '');
+  const offer = await page.locator('#symmetrize').textContent().catch(() => '');
+  await page.locator('#symmetrize').click();
+  await page.waitForFunction(() => document.querySelector('#point-group')?.textContent === 'C2v', null, { timeout: 5000 }).catch(() => {});
+  const pg1 = await page.locator('#point-group').textContent().catch(() => '');
+  check('shows the point group and symmetrizes a nearly C2v water', pg0 === 'Cs' && /symmetrize to C2v/.test(offer) && pg1 === 'C2v' && !(await page.locator('#symmetrize').count()), `${pg0} | ${offer} | ${pg1}`);
   await page.evaluate(() => { const s = window.clausto.getState(); for (const t of s.tabs) if (t.id !== s.activeTab) s.closeTab(t.id); });
   await page.evaluate(() => { const s = window.clausto.getState(); s.load({ ...s.mol, atoms: [{ element: 'O', position: [0, 0, 0] }, { element: 'H', position: [0.96, 0, 0] }, { element: 'H', position: [-0.24, 0.93, 0] }], bonds: [{ a: 0, b: 1, order: 1 }, { a: 0, b: 2, order: 1 }], groups: [] }, 'again.mol', { replace: true }); });
 }

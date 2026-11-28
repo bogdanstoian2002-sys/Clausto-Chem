@@ -17,6 +17,7 @@ import {
   formula,
   groupOf,
   massAndElectrons,
+  pointGroup,
   spinMismatch,
   spinName,
   type BondOrder,
@@ -604,7 +605,43 @@ function Formula({ text }: { text: string }) {
   return <>{text.split(/(\d+)/).map((p, i) => (/^\d+$/.test(p) ? <sub key={i}>{p}</sub> : p))}</>;
 }
 
-/** Formula and molar mass of the selection (or the whole molecule), plus charge and spin. */
+/** C2v, D∞h, Td… with the subscript set as one. */
+function PointGroupName({ name }: { name: string }) {
+  return (
+    <>
+      {name[0]}
+      {name.length > 1 && <sub>{name.slice(1)}</sub>}
+    </>
+  );
+}
+
+/** The point group (exact within 0.01 Å) and, when the structure is nearly more symmetric, a Symmetrize button. */
+function Symmetry() {
+  const mol = useEditor((s) => s.mol);
+  const busy = useEditor((s) => !!s.playing || s.mode !== null || !!s.transform);
+  const [shown, setShown] = useState<{ exact: string; near: string } | null>(null);
+  useEffect(() => {
+    if (busy || mol.atoms.length < 2 || mol.atoms.length > 400) return setShown(null);
+    const t = setTimeout(() => setShown({ exact: pointGroup(mol, 0.01).name, near: pointGroup(mol, 0.1).name }), 150);
+    return () => clearTimeout(t);
+  }, [mol, busy]);
+  if (!shown) return null;
+  return (
+    <>
+      <span aria-hidden>·</span>
+      <span title="Point group (atoms matched within 0.01 Å)" id="point-group">
+        <PointGroupName name={shown.exact} />
+      </span>
+      {shown.near !== shown.exact && (
+        <button type="button" className="link small" id="symmetrize" onClick={() => useEditor.getState().symmetrize(0.1)} title={`Within 0.1 Å the molecule is ${shown.near}: move the atoms so it is exactly ${shown.near} (GaussView's Symmetrize)`}>
+          symmetrize to <PointGroupName name={shown.near} />
+        </button>
+      )}
+    </>
+  );
+}
+
+/** Formula and molar mass of the selection (or the whole molecule), plus charge, spin and point group. */
 function MoleculeInfo() {
   const mol = useEditor((s) => s.mol);
   const sel = useEditor((s) => s.selection);
@@ -628,6 +665,7 @@ function MoleculeInfo() {
           <span>
             {charge === 0 ? 'neutral' : `charge ${charge > 0 ? '+' : ''}${charge}`}, {spinName(multiplicity)}
           </span>
+          <Symmetry />
         </>
       )}
     </div>
@@ -851,6 +889,7 @@ const HOW_TO: [string, string][] = [
   ['Set up a Gaussian calculation', 'Build tab > Gaussian job > Calculation guide: pick optimization, frequencies, a scan, UV-Vis… and a method, read what each does and a rough time, then put the line in the .gjf.'],
   ['Bring a molecule into another', 'Select atoms, Ctrl+C, switch tab, Ctrl+V. Pasting .xyz or Gaussian input text copied from another program works too.'],
   ['Read UV-Vis, NMR or charges', 'Open the .log of a TD, NMR or Pop job: the Results tab shows the UV-Vis spectrum (click a state for its orbital excitations), shifts vs. TMS (click to select the atoms) and charges (tick Colour atoms by charge).'],
+  ['Make a structure symmetric', 'The point group shows under the formula in the Build tab. When the molecule is nearly more symmetric (within 0.1 Å), click "symmetrize to …" to make it exact.'],
   ['Make the other enantiomer', 'Ctrl+M (or the mirror button on the left) flips the molecule left to right. View > Stereo labels shows R / S and E / Z, so you can check which one you have.'],
   ['Assign an IR band', 'Open the frequency .log, Results tab: click a band in the IR spectrum (or a row of the table) to watch that vibration. Scale × matches an experimental spectrum; Copy data pastes it into Excel.'],
   ['Work on several molecules', 'Each file you open gets its own tab above the 3D view, with its own undo. + starts a new molecule; middle-click or × closes a tab; drag tabs to reorder.'],

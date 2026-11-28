@@ -55,6 +55,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   cmd('Redo', 'Ctrl+Shift+Z', s.redo);
   cmd(s.selection.length ? 'Mirror the selection' : 'Mirror image (enantiomer)', 'Ctrl+M', () => s.mirror(), 'mirror flip reflect enantiomer chirality invert handedness');
   cmd(`${useDisplay.getState().stereo ? 'Hide' : 'Show'} stereo labels (R/S, E/Z)`, 'View', () => useDisplay.getState().set({ stereo: !useDisplay.getState().stereo }), 'chirality chiral stereocentre stereocenter cip r s e z cis trans configuration');
+  if (mol.atoms.length > 1) cmd('Symmetrize (point group)', 'Command', () => s.symmetrize(0.1), 'symmetry point group c2v d3h td symmetric symmetrise gaussview');
   cmd('Clean up geometry (broom)', 'Command', () => void s.runBroom(), 'optimize optimise force field mmff minimize tidy');
   cmd('Add hydrogens', 'Command', () => s.addHydrogens(), 'add h fill valence saturate protonate hydrogen');
   cmd('Remove hydrogens', 'Command', () => s.removeHydrogens(), 'delete strip h hydrogen');

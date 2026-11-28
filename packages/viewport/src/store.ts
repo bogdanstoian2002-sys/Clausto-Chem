@@ -40,6 +40,7 @@ import {
   extractAtoms,
   pasteOffset,
   mirrorAtoms,
+  symmetrize as symmetrizeCore,
   centroid,
   cross,
   normalize,
@@ -162,6 +163,8 @@ export interface EditorState {
    * for the whole molecule, its mirror image (the other enantiomer).
    */
   mirror: (normal?: Vec3) => void;
+  /** Make the structure exactly symmetric in the point group it nearly has within `tolerance` Å (GaussView's Symmetrize). */
+  symmetrize: (tolerance?: number) => void;
   /** Set the distance (2 atoms), angle (3) or dihedral (4) of the selection, in pick order; each end moves as the move options say. */
   setInternal: (value: number) => void;
   /** Insert a library fragment: replaces a selected terminal atom when it is a substituent, otherwise places it beside the molecule. */
@@ -797,6 +800,14 @@ export const useEditor = create<EditorState>((set, get) => {
           ? 'Mirrored the molecule left to right: its mirror image (for a chiral molecule, the other enantiomer). Ctrl+Z undoes'
           : `Mirrored ${indices.length} selected atom${indices.length === 1 ? '' : 's'}${tied ? ': their bonds to the rest are now stretched (the broom tidies them)' : ''}`,
       });
+    },
+    symmetrize: (tolerance = 0.1) => {
+      const { mol } = get();
+      if (mol.atoms.length < 2) return set({ message: 'Nothing to symmetrize yet' });
+      const r = symmetrizeCore(mol, tolerance);
+      const moved = Math.max(0, ...mol.atoms.map((a, i) => Math.hypot(...a.position.map((v, k) => v - r.mol.atoms[i].position[k]))));
+      if (moved < 1e-6) return set({ message: `Already exactly ${r.group.name}` });
+      sync(history.push(r.mol), { message: `Symmetrized to ${r.group.name}: atoms moved at most ${moved.toFixed(3)} Å. Ctrl+Z undoes` });
     },
     groupSelected: (name) => {
       const { mol, selection } = get();

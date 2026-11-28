@@ -13,6 +13,7 @@ import {
   distance,
   emptyMolecule,
   formula,
+  pointGroup,
   freeSpot,
   massAndElectrons,
   neighbors,
@@ -104,7 +105,8 @@ function sceneText(includeAtoms: boolean): string {
   const { mass } = massAndElectrons(mol);
   const { charge, multiplicity } = mol.job;
   const out: string[] = [];
-  out.push(`File: ${s.fileName || 'untitled'} · ${formula(mol, all) || 'empty'} · ${mass.toFixed(2)} g/mol · ${mol.atoms.length} atoms · charge ${charge}, ${spinName(multiplicity)}`);
+  const pg = mol.atoms.length >= 2 && mol.atoms.length <= 400 ? pointGroup(mol, 0.01).name : '';
+  out.push(`File: ${s.fileName || 'untitled'} · ${formula(mol, all) || 'empty'} · ${mass.toFixed(2)} g/mol · ${mol.atoms.length} atoms · charge ${charge}, ${spinName(multiplicity)}${pg ? ` · point group ${pg}` : ''}`);
   out.push(tabsLine());
   const spin = spinMismatch(mol);
   if (spin) out.push(`Warning: ${spin}`);
@@ -368,8 +370,16 @@ export const HANDLERS: Record<string, Handler> = {
     if (freeze.length) (s.setSelection(freeze), s.freezeSelected(true));
     if (unfreeze.length) (s.setSelection(unfreeze), s.freezeSelected(false));
     s.setSelection(keep);
-    await st().runBroom();
-    return st().message;
+    const said: string[] = [];
+    if (a.skip_clean !== true) {
+      await st().runBroom();
+      said.push(st().message);
+    }
+    if (a.symmetrize === true) {
+      st().symmetrize(num(a.tolerance) ?? 0.1);
+      said.push(st().message);
+    }
+    return said.join('\n') || 'Nothing done: skip_clean needs symmetrize';
   },
 
   select_atoms: (a) => {

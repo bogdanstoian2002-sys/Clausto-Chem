@@ -172,8 +172,17 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'clean_geometry',
     title: 'Clean up the geometry',
-    description: "Relax the structure with a force field (MMFF94s, or UFF for metals), like GaussView's Clean. Frozen atoms stay. Use after building.",
-    inputSchema: { type: 'object', properties: { freeze: atoms('Atoms to hold in place for this and later clean-ups'), unfreeze: atoms('Atoms to release') } },
+    description: "Relax the structure with a force field (MMFF94s, or UFF for metals), like GaussView's Clean. Frozen atoms stay. Use after building. With symmetrize, then make it exactly symmetric in the point group it nearly has (GaussView's Symmetrize), which helps Gaussian use symmetry.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        freeze: atoms('Atoms to hold in place for this and later clean-ups'),
+        unfreeze: atoms('Atoms to release'),
+        symmetrize: { type: 'boolean', description: 'Symmetrize after cleaning (or alone, with skip_clean)' },
+        skip_clean: { type: 'boolean', description: 'Only symmetrize, without the force field' },
+        tolerance: { type: 'number', description: 'Symmetrize tolerance in Å (default 0.1)' },
+      },
+    },
     slow: true,
   },
   {

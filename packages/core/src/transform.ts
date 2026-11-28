@@ -38,7 +38,7 @@ export function scaleAtoms(mol: Molecule, indices: number[], center: Vec3, facto
 }
 
 /** Eigenvectors of a symmetric 3x3 matrix (Jacobi), sorted by eigenvalue, largest first. */
-function symmetricEigen(m: number[][]): { values: number[]; vectors: Vec3[] } {
+export function symmetricEigen(m: number[][]): { values: number[]; vectors: Vec3[] } {
   const a = m.map((r) => [...r]);
   const v = [
     [1, 0, 0],
