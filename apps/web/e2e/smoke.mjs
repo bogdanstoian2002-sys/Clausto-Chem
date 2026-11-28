@@ -511,10 +511,11 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   await page.fill('#show-spin', '1');
   await page.fill('#show-grow', '1');
   await page.click('#anim-play');
-  await page.waitForTimeout(150);
+  // the show holds the surface back while the molecule makes its first turn
+  await page.waitForFunction(() => document.documentElement.dataset.surfaceGrow !== undefined && +document.documentElement.dataset.surfaceGrow < 0.5, null, { timeout: 5000 }).catch(() => {});
   const growing = await page.evaluate(() => document.documentElement.dataset.surfaceGrow);
   await page.click('#anim-play');
-  await page.waitForTimeout(150);
+  await page.waitForFunction(() => document.documentElement.dataset.surfaceGrow === '1.00', null, { timeout: 5000 }).catch(() => {});
   const grownBack = await page.evaluate(() => document.documentElement.dataset.surfaceGrow);
   check('the orbital show starts with the surface not grown, and stopping puts it back', +growing < 0.5 && grownBack === '1.00', `${growing} → ${grownBack}`);
   const [showDl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('#export-glb')]);
@@ -740,6 +741,11 @@ await page.evaluate(() => {
   const moved = s.pos.map((p, i) => (gap([p, a0[i]], 0, 1) > 1e-9 ? i : -1)).filter((i) => i >= 0);
   check('the angle asks what turns: "Only H3" lights up H3 and moves only it', lit === '1' && JSON.stringify(moved) === '[2]', `lit ${lit}, moved ${moved}`);
   await page.getByRole('radio', { name: /^Both sides, half each/ }).click();
+  await page.keyboard.press('ArrowDown');
+  const walked = await page.evaluate(() => [document.activeElement?.textContent, document.querySelector('#what-moves [aria-checked=true]')?.textContent]);
+  await page.keyboard.press('ArrowUp');
+  const back = await page.evaluate(() => document.querySelector('#what-moves [aria-checked=true]')?.textContent);
+  check('arrow keys walk through what moves', /^Only H3/.test(walked[0] ?? '') && /^Only H3/.test(walked[1] ?? '') && /^Both sides/.test(back ?? ''), `${walked} / ${back}`);
   await page.mouse.move(box.x + 40, box.y + 40);
 }
 // Settings: light or dark theme; the 3D view follows unless its colour was picked

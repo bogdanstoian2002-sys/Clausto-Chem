@@ -62,12 +62,27 @@ export function WhatMoves({ mol, sel }: { mol: Molecule; sel: number[] }) {
   const moving = endAtoms(mol, sel, ends);
   const none = !moving[0].length && !moving[1].length;
   const verb = sel.length === 2 ? 'moves' : 'turns';
+  const current = choices.findIndex((c) => c.ends[0] === ends[0] && c.ends[1] === ends[1]);
   return (
     <div className="grid gap-1.5" onMouseLeave={() => setHighlight(null)}>
       <span className="text-xs font-medium text-foreground">What {verb} when you change it?</span>
-      <div role="radiogroup" aria-label={`What ${verb}`} id="what-moves" className="grid gap-0.5">
-        {choices.map((c) => {
-          const on = c.ends[0] === ends[0] && c.ends[1] === ends[1];
+      <div
+        role="radiogroup"
+        aria-label={`What ${verb}`}
+        id="what-moves"
+        className="grid gap-0.5"
+        onKeyDown={(e) => {
+          // arrow keys walk through the choices, as in any radio group
+          const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+          if (!step) return;
+          e.preventDefault();
+          const k = (Math.max(0, current) + step + choices.length) % choices.length;
+          pick(choices[k].ends);
+          (e.currentTarget.children[k] as HTMLElement | undefined)?.focus();
+        }}
+      >
+        {choices.map((c, k) => {
+          const on = k === current;
           const n = count(c.ends);
           return (
             <button
@@ -75,6 +90,7 @@ export function WhatMoves({ mol, sel }: { mol: Molecule; sel: number[] }) {
               type="button"
               role="radio"
               aria-checked={on}
+              tabIndex={k === Math.max(0, current) ? 0 : -1}
               data-slot="choice"
               onClick={() => pick(c.ends)}
               onMouseEnter={() => show(c.ends)}
