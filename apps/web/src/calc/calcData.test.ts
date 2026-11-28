@@ -13,7 +13,7 @@ import {
   routeLine,
   scanEnd,
   trailingFor,
-} from './calcGuide';
+} from './calcData';
 
 const water = parseXyz('3\nwater\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n');
 const base: CalcChoice = { kind: 'optfreq', option: 'std', level: 'b3lyp-d3', solvent: '', cores: 4, memoryGB: 4, checkpoint: false, steps: 10, stepSize: 0.1 };

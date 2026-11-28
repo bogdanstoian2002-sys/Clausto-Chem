@@ -27,7 +27,7 @@ import {
   suggestMemory,
   trailingFor,
   typeOf,
-} from './calcGuide';
+} from './calcData';
 
 /** Open the calculation guide from anywhere (job panel, search, help). */
 export const openCalcGuide = () => window.dispatchEvent(new Event('clausto:calc-guide'));
