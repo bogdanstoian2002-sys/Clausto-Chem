@@ -160,6 +160,8 @@ check('show_surface esp colours the density by the potential', !r.isError && /Sh
 r = await call('show_surface', { what: 'LUMO', isovalue: 0.05 });
 r = await call('get_scene', { include_atoms: false });
 check('get_scene mentions the surface', /Surface: LUMO \(MO 2\) from h2\.fchk at ±0\.050/.test(r.text), (/^Surface: .*$/m.exec(r.text) ?? [''])[0]);
+const [show] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), call('export', { kind: 'glb', source: 'orbital', spin_seconds: 1, grow_seconds: 1 })]);
+check('export glb of an orbital show (turn, the LUMO grows, turn)', show.suggestedFilename() === 'h2-orbital-show.glb', show.suggestedFilename());
 check('no page errors', errors.length === 0, errors.join(' | '));
 
 await client.close();

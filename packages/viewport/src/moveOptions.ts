@@ -11,6 +11,9 @@ interface MoveOptions {
   /** Next scope (M during a move). */
   cycleScope: () => MoveScope;
   setEnd: (which: 0 | 1, mode: EndMode) => void;
+  /** Atoms to mark in the view as "these would move" (hovering a choice of what moves). Not saved. */
+  highlight: number[] | null;
+  setHighlight: (atoms: number[] | null) => void;
 }
 
 const KEY = 'clausto.moving.v1';
@@ -41,6 +44,8 @@ export const useMoveOptions = create<MoveOptions>((set, get) => {
   };
   return {
     ...read(),
+    highlight: null,
+    setHighlight: (highlight) => set({ highlight }),
     setScope: (scope) => (set({ scope }), save()),
     cycleScope: () => {
       const scope = MOVE_SCOPES[(MOVE_SCOPES.indexOf(get().scope) + 1) % MOVE_SCOPES.length];

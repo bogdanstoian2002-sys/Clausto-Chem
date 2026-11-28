@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { moleculeFromAtoms, vibrationAnimation, type Vec3 } from '@clausto/core';
+import { moleculeFromAtoms, orbitalShowAnimation, vibrationAnimation, type Vec3 } from '@clausto/core';
 import { buildSkinnedScene } from './glb';
 
 const water = moleculeFromAtoms([
@@ -145,5 +145,38 @@ describe('export options', () => {
     expect((pot.material as THREE.MeshStandardMaterial).vertexColors).toBe(true);
     // the molecule's centre (y = 0.393) moved to the origin, and the surface with it
     expect(plus.geometry.getAttribute('position').getY(2)).toBeCloseTo(1 - 1.18 / 3, 5);
+  });
+
+  it('turns the whole model and grows the surface out of the atoms in an orbital show', () => {
+    const anim = orbitalShowAnimation(water.atoms.map((a) => a.position), { spinSeconds: 1, growSeconds: 1, hold: 0.2, fps: 10 });
+    // a small lobe above the oxygen
+    const positions = Float32Array.from([-0.3, 0.2, 0.9, 0.3, 0.2, 0.9, 0, 0.5, 0.9]);
+    const indices = Uint32Array.from([0, 1, 2]);
+    const { scene, clip } = buildSkinnedScene(water, anim, { bonds: false, surfaces: [{ name: 'surface_plus', positions, indices, color: '#3b7ddd', opacity: 1 }] });
+    const lobe = scene.children.find((c) => c.name === 'surface_plus') as THREE.SkinnedMesh;
+    expect(lobe.isSkinnedMesh).toBe(true);
+    // atoms keep their places: no atom tracks, a turn on the root and a growth per surface bone
+    expect(clip!.tracks.map((t) => t.name)).toEqual(['molecule.quaternion', 'surface_1.scale', 'surface_2.scale', 'surface_3.scale']);
+    const mixer = new THREE.AnimationMixer(scene);
+    mixer.clipAction(clip!).play();
+    const at = (t: number) => {
+      mixer.setTime(t);
+      scene.updateMatrixWorld(true);
+      lobe.skeleton.update();
+      return lobe.getVertexPosition(2, new THREE.Vector3());
+    };
+    const shift = -1.18 / 3;
+    // before growing: shrunk into the oxygen (at the origin, after centring)
+    const start = at(0);
+    expect(start.distanceTo(new THREE.Vector3(0, shift, 0))).toBeLessThan(0.3);
+    // after the first full turn and the growth: back at full size, where it was
+    const T = clip!.duration;
+    const end = at(T - 0.001);
+    expect(end.x).toBeCloseTo(0, 2);
+    expect(end.y).toBeCloseTo(0.5 + shift, 2);
+    expect(end.z).toBeCloseTo(0.9, 2);
+    // halfway through the second turn the lobe is on the other side
+    const half = at(0.2 + 1 + 0.12 + 1 + 0.2 + 0.5);
+    expect(half.z).toBeCloseTo(-0.9, 1);
   });
 });

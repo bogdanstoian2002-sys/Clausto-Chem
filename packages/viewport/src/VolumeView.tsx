@@ -1,11 +1,17 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import { type Vec3, grownPoints, isDummySymbol, surfaceAnchors } from '@clausto/core';
 import { isosurface, sampleGrid } from './isosurface';
 import { type VolumeEntry, useShownVolume } from './volume';
 import type { SurfaceMesh } from './glb';
+import { useStage } from './stage';
+import { useEditor } from './store';
 
 /** Positive lobe blue, negative red (density: one translucent surface). */
 const COLORS = { plus: '#3b7ddd', minus: '#e0453a', density: '#7fb2ff' };
+
+const geo = (g: THREE.BufferGeometry) => g.getAttribute('position') as THREE.BufferAttribute;
 
 function geometryFor(mesh: { positions: Float32Array; indices: Uint32Array }) {
   const g = new THREE.BufferGeometry();
@@ -75,6 +81,39 @@ export function VolumeView() {
     }
     return { plus, minus: v.signed ? make(-1) : null, colored };
   }, [v?.cube, v?.field, v?.iso, v?.signed, v?.mapped, v?.mapGrid]); // eslint-disable-line react-hooks/exhaustive-deps
+  // an orbital show grows the surface out of the atoms: each point moves in from a blend of its nearest atoms
+  const group = useRef<THREE.Group>(null);
+  const grown = useRef<{ g: number; atoms?: Vec3[]; parts?: { geo: THREE.BufferGeometry; full: Float32Array; anchors: ReturnType<typeof surfaceAnchors> }[] }>({ g: 1 });
+  useEffect(() => {
+    grown.current = { g: 1 };
+  }, [geoms]);
+  useFrame(() => {
+    if (!geoms) return;
+    const g = useStage.getState().grow;
+    const st = grown.current;
+    if (g === st.g) return;
+    if (!st.parts) {
+      const atoms = useEditor
+        .getState()
+        .mol.atoms.filter((a) => !a.hidden && !isDummySymbol(a.element))
+        .map((a) => a.position);
+      if (!atoms.length) return;
+      st.atoms = atoms;
+      st.parts = [geoms.plus, geoms.minus].filter((x): x is THREE.BufferGeometry => !!x).map((geo) => {
+        const full = (geo.getAttribute('position').array as Float32Array).slice();
+        return { geo, full, anchors: surfaceAnchors(full, atoms) };
+      });
+    }
+    for (const p of st.parts) {
+      const attr = geo(p.geo);
+      grownPoints(p.full, st.atoms!, p.anchors, g, attr.array as Float32Array);
+      attr.needsUpdate = true;
+    }
+    if (group.current) group.current.visible = g > 0.003;
+    st.g = g;
+    // how far the surface has grown (tests read it)
+    document.documentElement.dataset.surfaceGrow = g.toFixed(2);
+  });
   useEffect(() => {
     // how many triangles are drawn (tests read it)
     document.documentElement.dataset.surfaceTriangles = String(geoms ? ((geoms.plus.index?.count ?? 0) + (geoms.minus?.index?.count ?? 0)) / 3 : 0);
@@ -100,7 +139,7 @@ export function VolumeView() {
     />
   );
   return (
-    <group>
+    <group ref={group}>
       <mesh geometry={geoms.plus} renderOrder={transparent ? 2 : 0}>
         {geoms.colored ? material('#ffffff', true) : material(v.signed ? COLORS.plus : COLORS.density)}
       </mesh>

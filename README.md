@@ -5,7 +5,7 @@ Open-source 3D molecular builder, animator and computational chemistry visualize
 What it does today:
 
 - **Build** molecules atom by atom or from fragments (periodic table, substituents, rings, solvents, ligands, ions), drag one atom onto another to bond them, and tidy the geometry with a force field.
-- **Edit like Blender, measure like GaussView**: G/R/S with axis locks, G then B to slide along a bond, click a bond and type its length (choose which end moves and what comes along), a Blender-style outliner with collections and per-atom hiding, and GaussView-style atom labels (C11).
+- **Edit like Blender, measure like GaussView**: G/R/S with axis locks, G then B to slide along a bond, click a bond and type its length, or pick 3 or 4 atoms and type an angle or dihedral, and choose what moves (one side, the other, both half each, a single atom; the atoms light up as you point), a Blender-style outliner with collections and per-atom hiding, and GaussView-style atom labels (C11). Select an atom in each of two molecules and press S: each molecule moves whole, no group needed.
 - **Calculation guide**: pick what Gaussian should run (optimization, frequencies, transition state, IRC, scan, UV-Vis, NMR, charges), an option and a method, read what each does and a rough time for your molecule, and Clausto writes the route line, Link 0 and scan lines into the .gjf.
 - **Tabs**: every molecule you open gets its own tab above the 3D view, keeping its own undo history, selection, keyframes, Gaussian output and camera. They come back after a reload or a crash. Copy and paste atoms between tabs (Ctrl+C / Ctrl+V, Shift+D duplicates), or paste .xyz, Gaussian input or coordinate lines copied from another program. Ctrl+M makes the mirror image (the other enantiomer); View > Stereo labels writes R / S and E / Z on the molecule, worked out from its 3D shape.
 - **Gaussian**: write `.gjf` input, open `.log`/`.out` results (energies, steps, IRC paths, vibrations), and run Python reports over a folder of outputs (desktop app).
@@ -15,7 +15,8 @@ What it does today:
 - **Electrostatic potential (MEP)**: tick Colour by potential on the density and the surface is coloured red (electron rich) to blue (positive), computed exactly from the checkpoint's density matrix (no cubegen potential run), with an adjustable colour range. Already ran cubegen? Open the density .cube, then the potential .cube on the same grid, and it colours the surface the same way. Any surface saves as a .cube for GaussView or VMD.
 - **Relaxed scans**: energy against the scanned bond, angle or dihedral; click a point to see that geometry.
 - **UV-Vis, NMR and charges**: TD-DFT excited states as a UV-Vis spectrum with their orbital excitations (H→L 98%), NMR shifts vs. TMS with equivalent nuclei grouped, and Mulliken / ESP / NBO / Hirshfeld / CM5 charges coloured on the atoms.
-- **Animate and export**: vibrations, optimisation steps and keyframe animations as `.mp4`, `.gif` or an animated `.glb` that PowerPoint plays; still pictures as `.png`.
+- **Animate and export**: vibrations, optimisation steps and keyframe animations as `.mp4`, `.gif` or an animated `.glb` that PowerPoint plays; still pictures as `.png`. The orbital show turns the molecule a full circle, grows the HOMO (or any orbital, or the MEP) out of every atom, and turns it again, in the video and in the `.glb`.
+- **Light or dark**: the gear at the top right switches the theme; the 3D view follows unless you picked its colour.
 - **Work with Claude**: the Clausto connector lets Claude in the Claude app build, animate and export in Clausto while you watch (see [apps/mcp](apps/mcp/README.md)).
 - Runs in the browser, installs as an app, and ships as a desktop app for Windows, macOS and Linux.
 

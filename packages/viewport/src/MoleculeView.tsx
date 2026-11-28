@@ -1,6 +1,9 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import { useStage } from './stage';
 import { useEditor } from './store';
+import { useMoveOptions } from './moveOptions';
 import { atomColor, atomRadius, bondSegments, showsBonds } from './appearance';
 
 export { atomColor, atomRadius, bondSegments };
@@ -157,6 +160,39 @@ function SelectionHalo() {
   );
 }
 
+/** Atoms that a choice under the pointer would move (what moves when a distance or angle changes), in teal. */
+function MovingHint() {
+  const mol = useEditor((s) => s.mol);
+  const style = useEditor((s) => s.style);
+  const atoms = useMoveOptions((o) => o.highlight);
+  const ref = useRef<THREE.InstancedMesh>(null!);
+  const n = atoms?.length ?? 0;
+  const cap = Math.max(16, 2 ** Math.ceil(Math.log2(n + 1)));
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    document.documentElement.dataset.movingHint = '0';
+    if (!mesh) return;
+    const m = new THREE.Matrix4();
+    let k = 0;
+    for (const i of atoms ?? []) {
+      const a = mol.atoms[i];
+      if (!a || a.hidden) continue;
+      const r = atomRadius(a.element, style) * 1.32 + 0.16;
+      m.makeScale(r, r, r).setPosition(a.position[0], a.position[1], a.position[2]);
+      mesh.setMatrixAt(k++, m);
+    }
+    mesh.count = k;
+    mesh.instanceMatrix.needsUpdate = true;
+    document.documentElement.dataset.movingHint = String(k);
+  }, [mol, style, atoms]);
+  if (!n) return null;
+  return (
+    <instancedMesh key={cap} ref={ref} args={[sphereGeo, undefined, cap]} frustumCulled={false} raycast={() => null} renderOrder={3}>
+      <meshBasicMaterial color="#19c6b4" transparent opacity={0.4} depthWrite={false} />
+    </instancedMesh>
+  );
+}
+
 function FrozenMarkers() {
   const mol = useEditor((s) => s.mol);
   const style = useEditor((s) => s.style);
@@ -188,13 +224,31 @@ export function MoleculeView() {
   const bonds = useDisplay((s) => s.bonds);
   const axes = useDisplay((s) => s.axes);
   const stereo = useDisplay((s) => s.stereo);
+  const stage = useRef<THREE.Group>(null!);
+  // an orbital show turns everything together about the vertical axis through the molecule's centre
+  useFrame(() => {
+    const g = stage.current;
+    if (!g) return;
+    const { spin, center } = useStage.getState();
+    if (spin === 0) {
+      if (g.position.lengthSq() || g.rotation.y) (g.position.set(0, 0, 0), g.rotation.set(0, 0, 0));
+      return;
+    }
+    // x' = R(x − c) + c, so the group sits at c − R·c
+    const c = Math.cos(spin);
+    const sn = Math.sin(spin);
+    const [cx, , cz] = center;
+    g.rotation.set(0, spin, 0);
+    g.position.set(cx - (c * cx + sn * cz), 0, cz - (-sn * cx + c * cz));
+  });
   return (
-    <group>
+    <group ref={stage}>
       <Atoms />
       {showsBonds(style) && bonds && <Bonds />}
       {axes && <CartesianAxes />}
       {!recording && <FrozenMarkers />}
       {!recording && <SelectionHalo />}
+      {!recording && <MovingHint />}
       <AtomLabels />
       <MeasureOverlay />
       {stereo && <StereoOverlay />}

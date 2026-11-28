@@ -4,7 +4,7 @@ export const SERVER_INSTRUCTIONS = `Clausto is a 3D molecule builder, Gaussian i
 - Atom numbers are 1-based, as in Clausto's labels (C1, H14) and Gaussian files. They change when atoms are deleted or hydrogens removed: call get_scene again rather than guessing.
 - Start with get_scene. Use view_image to check your work visually, especially after building or before exporting.
 - Building: add_atom grows from a hydrogen (the H is replaced), add_fragment adds substituents, rings, solvents, ligands and ions; then hydrogens(action "add") and clean_geometry (force field). For a known molecule you can also write its xyz and use load_structure.
-- Animations: keyframes (pose with transform_atoms / set_geometry, keyframes add, repeat), or from an open Gaussian output: vibration (a normal mode) or optimisation (the steps or IRC path). Preview with play_animation, then export mp4/gif (video for slides) or glb (animated 3D model PowerPoint plays).
+- Animations: keyframes (pose with transform_atoms / set_geometry, keyframes add, repeat), or from an open Gaussian output: vibration (a normal mode) or optimisation (the steps or IRC path), or an orbital show (turn, the shown orbital grows out of the atoms, turn). Preview with play_animation, then export mp4/gif (video for slides) or glb (animated 3D model PowerPoint plays).
 - Exports save a file on the user's computer; tell the user the file name you got back. Videos at 1920 px take tens of seconds.
 - Call get_guide for worked recipes before a bigger build, an animation or an export.`;
 
@@ -35,10 +35,11 @@ For a molecule you know well (drugs, natural products), writing a good xyz and c
 - Orbitals: when the user opens the .fchk (formchk job.chk), show_surface draws any MO (HOMO, LUMO, HOMO-1, an MO number) or the density on the molecule and lists orbital energies; what "esp" colours the density by the electrostatic potential (MEP). Ask for the .fchk when they want to see orbitals; a .cube from cubegen works too.
 
 ## Animations
-Three sources:
+Four sources:
 - keyframes: your own poses. Group pieces that should move rigidly (group_atoms), pose with transform_atoms (translate / rotate) and set_geometry, call keyframes add (time in seconds), pose again, add again. Between keyframes each group or separate molecule turns as one piece, so rotations don't squash. A simple approach-and-react animation: two molecules apart (keyframe at 0 s), moved together (1.5 s), bonded product (3 s). Pieces turn the short way between two keyframes, so for a spin add a keyframe every 90° (a full turn: 0, 90, 180, 270 and 360°, e.g. 0.75 s apart).
 - vibration: a normal mode of an open Gaussian freq output (mode 1 is the lowest frequency; imaginary modes come first). amplitude 1 is standard; 1.2-1.5 reads better in slides.
 - optimisation: the geometry steps of an opt (or the points of an IRC, which play as a reaction path). skip_steps leaves noisy steps out; seconds_per_step sets the pace.
+- orbital: an orbital show. Show the surface first (show_surface: what HOMO, LUMO, an orbital number, density, or esp for the density coloured by the potential), then the molecule turns a full circle, the surface grows out of every atom, and it turns again. spin_seconds and grow_seconds set the pace. The glb keeps the turn and the growth.
 
 play_animation previews it in the view. Then export:
 - mp4 (1920 px, 30 fps by default): best for PowerPoint / Keynote / Google Slides (Insert > Video, then Loop).

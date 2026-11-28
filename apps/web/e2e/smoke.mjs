@@ -506,6 +506,22 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   const gjson = JSON.parse(gbuf.subarray(20, 20 + gbuf.readUInt32LE(12)).toString('utf8'));
   const gnames = [...(gjson.nodes ?? []).map((n) => n.name), ...(gjson.meshes ?? []).map((m) => m.name)];
   check('a .glb export carries the potential-coloured density surface', gnames.includes('density_potential') && gjson.meshes.some((m) => m.primitives.some((p) => p.attributes.COLOR_0 !== undefined)), [...new Set(gnames)].join(', '));
+  // the orbital show: a turn, the surface grows out of the atoms, a turn; the .glb keeps both
+  await page.selectOption('#anim-source', 'orbital');
+  await page.fill('#show-spin', '1');
+  await page.fill('#show-grow', '1');
+  await page.click('#anim-play');
+  await page.waitForTimeout(150);
+  const growing = await page.evaluate(() => document.documentElement.dataset.surfaceGrow);
+  await page.click('#anim-play');
+  await page.waitForTimeout(150);
+  const grownBack = await page.evaluate(() => document.documentElement.dataset.surfaceGrow);
+  check('the orbital show starts with the surface not grown, and stopping puts it back', +growing < 0.5 && grownBack === '1.00', `${growing} → ${grownBack}`);
+  const [showDl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('#export-glb')]);
+  const sbuf = readFileSync(await showDl.path());
+  const sjson = JSON.parse(sbuf.subarray(20, 20 + sbuf.readUInt32LE(12)).toString('utf8'));
+  const chans = sjson.animations?.[0]?.channels.map((c) => `${sjson.nodes[c.target.node].name}.${c.target.path}`) ?? [];
+  check('the orbital show .glb turns the model and grows the surface', showDl.suggestedFilename() === 'h2-orbital-show.glb' && chans[0] === 'molecule.rotation' && chans.filter((c) => /^surface_\d+\.scale$/.test(c)).length === 2, `${showDl.suggestedFilename()}: ${chans.join(', ')}`);
   await page.selectOption('#anim-source', 'keyframes');
   await page.getByRole('button', { name: 'Remove the surface' }).click();
   check('the checkpoint surface can be removed', !(await page.locator('.volume-panel').count()));
@@ -683,6 +699,60 @@ await page.getByRole('button', { name: 'Element and fragment builder' }).click()
 await page.getByRole('option').nth(1).click();
 await page.waitForTimeout(250);
 check('picking a geometry closes the periodic table', (await page.getByRole('grid', { name: 'Periodic table' }).count()) === 0);
+// two molecules: S and G then B move each one whole (no group needed); the angle chooser says and shows what turns
+await page.evaluate(() => {
+  const st = window.clausto.getState();
+  const P = [[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0], [4, 0.5, 0], [4.96, 0.5, 0], [3.76, 1.43, 0]];
+  const atoms = P.map((position, i) => ({ element: i % 3 ? 'H' : 'O', position }));
+  const bonds = [[0, 1], [0, 2], [3, 4], [3, 5]].map(([a, b]) => ({ a, b, order: 1 }));
+  st.load({ ...st.mol, atoms, bonds, groups: [] }, 'two-waters.gjf');
+  window.clausto.setState({ selection: [0, 3] });
+});
+{
+  const box = await page.locator('.stage canvas').boundingBox();
+  await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2);
+  const p0 = (await state()).pos;
+  await page.keyboard.press('s');
+  s = await state();
+  const hint = s.t?.hint ?? '';
+  await page.keyboard.type('1.5');
+  await page.keyboard.press('Enter');
+  s = await state();
+  check('S on an atom in each of two molecules moves each molecule whole', Math.abs(gap(s.pos, 0, 3) - 1.5 * gap(p0, 0, 3)) < 1e-6 && Math.abs(gap(s.pos, 0, 1) - 0.96) < 1e-6 && Math.abs(gap(s.pos, 3, 5) - gap(p0, 3, 5)) < 1e-6 && /each side whole/.test(hint), `${gap(s.pos, 0, 3).toFixed(3)} Å; ${hint}`);
+  await page.keyboard.press('g');
+  await page.keyboard.press('b');
+  const pull = (await state()).t?.text ?? '';
+  await page.keyboard.type('6');
+  await page.keyboard.press('Enter');
+  s = await state();
+  check('G then B pulls the two molecules apart to the typed distance, shapes kept', /^Pull apart O1···O4/.test(pull) && Math.abs(gap(s.pos, 0, 3) - 6) < 1e-6 && Math.abs(gap(s.pos, 3, 4) - 0.96) < 1e-6, `${pull}; ${gap(s.pos, 0, 3).toFixed(3)} Å`);
+  await page.evaluate(() => window.clausto.setState({ selection: [1, 0, 2] }));
+  await tab(page, 'Build');
+  const only = page.getByRole('radio', { name: /^Only H3/ });
+  await only.hover();
+  await page.waitForTimeout(150);
+  const lit = await page.evaluate(() => document.documentElement.dataset.movingHint);
+  await only.click();
+  const a0 = (await state()).pos;
+  await page.fill('#internal-coordinate', '115');
+  await page.press('#internal-coordinate', 'Enter');
+  s = await state();
+  const moved = s.pos.map((p, i) => (gap([p, a0[i]], 0, 1) > 1e-9 ? i : -1)).filter((i) => i >= 0);
+  check('the angle asks what turns: "Only H3" lights up H3 and moves only it', lit === '1' && JSON.stringify(moved) === '[2]', `lit ${lit}, moved ${moved}`);
+  await page.getByRole('radio', { name: /^Both sides, half each/ }).click();
+  await page.mouse.move(box.x + 40, box.y + 40);
+}
+// Settings: light or dark theme; the 3D view follows unless its colour was picked
+await page.click('#settings-button');
+await page.getByRole('radio', { name: 'Light theme' }).click();
+const lightBg = await page.evaluate(() => [document.documentElement.dataset.theme, JSON.parse(localStorage.getItem('clausto.display.v1')).background]);
+await page.getByRole('radio', { name: 'Dark theme' }).click();
+const darkBg = await page.evaluate(() => [document.documentElement.dataset.theme, JSON.parse(localStorage.getItem('clausto.display.v1')).background, getComputedStyle(document.body).backgroundColor]);
+check('Settings switches light and dark, and the 3D view follows', lightBg.join() === 'light,#f1f5f9' && darkBg[0] === 'dark' && darkBg[1] === '#14161b', `${lightBg} / ${darkBg}`);
+if (outDir) await page.screenshot({ path: join(outDir, 'clausto-settings.png') });
+await page.getByRole('radio', { name: 'System theme' }).click();
+await page.getByRole('button', { name: 'Background #14161b' }).first().click();
+await page.keyboard.press('Escape');
 await page.evaluate(() => {
   const st = window.clausto.getState();
   st.setTool('select');

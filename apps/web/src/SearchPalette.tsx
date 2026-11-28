@@ -11,6 +11,7 @@ import { copy } from './clipboard';
 import { SAMPLES } from './samples';
 import { keys } from './lib/utils';
 import { useFolder } from './Folder';
+import { useTheme } from './theme';
 
 export interface PaletteItem {
   label: string;
@@ -92,6 +93,9 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
     cmd('Save picture with transparent background', 'Ctrl+Shift+P', () => hooks.onPicture!(true), 'screenshot image png transparent alpha slides');
   }
   cmd('Display settings', 'View', () => window.dispatchEvent(new Event('clausto:display')), 'background colour color lighting material opacity hide elements');
+  cmd('Light theme', 'Settings', () => useTheme.getState().setChoice('light'), 'theme appearance white bright day mode');
+  cmd('Dark theme', 'Settings', () => useTheme.getState().setChoice('dark'), 'theme appearance black night mode');
+  cmd('Theme follows the system', 'Settings', () => useTheme.getState().setChoice('system'), 'theme appearance auto system mode');
   cmd('Add animation keyframe', 'I', () => s.addKeyframe(), 'pose key frame animate timeline');
   cmd('Clear keyframes', 'Animate', s.clearKeyframes, 'reset animation');
   cmd('Stop animation preview', 'Animate', () => s.play(null), 'pause');

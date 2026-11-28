@@ -6,9 +6,15 @@ import { HARTREE_TO_KCAL } from '@clausto/io';
 import { exportGlb, exportStill, surfaceMeshes, useEditor, useVolumes } from '@clausto/viewport';
 import { canRecordVideo, canSaveMp4, recordAnimation, renderGif, renderMp4 } from './video';
 import { baseName, saveFile } from './save';
-import { components, keyframeBonds, rigidKeyframeAnimation, trajectoryAnimation, vibrationAnimation, type AtomAnimation, type Bond, type Molecule } from '@clausto/core';
+import { components, keyframeBonds, orbitalShowAnimation, rigidKeyframeAnimation, trajectoryAnimation, vibrationAnimation, type AtomAnimation, type Bond, type Molecule } from '@clausto/core';
 
-export type AnimSource = 'keyframes' | 'vibration' | 'optimisation' | 'still';
+export type AnimSource = 'keyframes' | 'vibration' | 'optimisation' | 'orbital' | 'still';
+
+/** The shown tab has an orbital or density surface on (what an orbital show grows). */
+function surfaceShown(): boolean {
+  const v = useVolumes.getState().byTab[useEditor.getState().activeTab];
+  return !!v?.visible;
+}
 
 /**
  * Pieces that should turn as one between keyframes: your groups, then each remaining separate molecule.
@@ -25,14 +31,22 @@ export function rigidGroups(mol: Molecule, bonds: Bond[] = mol.bonds): number[][
 /** What to animate when the tab opens or a file loads: your keyframes if any, else what the open output has. */
 function defaultSource(): AnimSource {
   const { keyframes, log } = useEditor.getState();
+  if (!keyframes.length && !log?.modes.length && surfaceShown()) return 'orbital';
   if (keyframes.length || !log) return 'keyframes';
   return log.modes.length ? 'vibration' : log.frames.length > 1 ? 'optimisation' : 'keyframes';
 }
 
 /** Build the animation for a source from the current editor state (throws with a readable message when it can't). */
-export function animationFor(source: AnimSource, opts: { secondsPerStep: number; modeIndex: number | null; skipSteps?: Set<number> }): AtomAnimation | null {
+export function animationFor(source: AnimSource, opts: { secondsPerStep: number; modeIndex: number | null; skipSteps?: Set<number>; spinSeconds?: number; growSeconds?: number }): AtomAnimation | null {
   const s = useEditor.getState();
   if (source === 'still') return null;
+  if (source === 'orbital') {
+    if (!surfaceShown()) throw new Error('Show an orbital or density first: open a .fchk or .cube and pick the orbital in the energy ladder');
+    return orbitalShowAnimation(
+      s.mol.atoms.map((a) => a.position),
+      { spinSeconds: opts.spinSeconds, growSeconds: opts.growSeconds },
+    );
+  }
   if (source === 'keyframes') {
     const changing = keyframeBonds(s.keyframes);
     const kept = changing ? changing.filter((b) => b.visibility.every((v) => v === 1)) : s.mol.bonds;
@@ -67,6 +81,10 @@ export function Animator() {
   const lastEnergy = log?.frames.map((x) => x.energy).filter((e) => e !== undefined).at(-1);
   const [source, setSource] = useState<AnimSource>(defaultSource);
   const [secondsPerStep, setSecondsPerStep] = useState(0.25);
+  const [spinSeconds, setSpinSeconds] = useState(4);
+  const [growSeconds, setGrowSeconds] = useState(2.5);
+  const activeTab = useEditor((s) => s.activeTab);
+  const hasSurface = useVolumes((v) => !!v.byTab[activeTab]?.visible);
   const [skipSteps, setSkipSteps] = useState<Set<number>>(new Set());
   useEffect(() => {
     setSkipSteps(new Set());
@@ -80,16 +98,20 @@ export function Animator() {
   const [videoWidth, setVideoWidth] = useState(1920);
   const [fps, setFps] = useState(30);
   const [detail, setDetail] = useState<'auto' | 'low' | 'medium' | 'high' | 'ultra'>('auto');
-  const effective: AnimSource = (source === 'vibration' && !hasModes) || (source === 'optimisation' && !hasSteps) ? 'keyframes' : source;
+  const effective: AnimSource = (source === 'vibration' && !hasModes) || (source === 'optimisation' && !hasSteps) || (source === 'orbital' && !hasSurface) ? 'keyframes' : source;
   const modeIndex = mode ?? 0;
   // file-name part: an IRC plays its reaction path through the same "steps" source
-  const tag = effective === 'optimisation' && log?.irc ? 'reaction-path' : effective;
+  const tag = effective === 'optimisation' && log?.irc ? 'reaction-path' : effective === 'orbital' ? 'orbital-show' : effective;
+  // a surface shown later (a .fchk opened in this tab): offer the show
+  useEffect(() => {
+    if (hasSurface && !useEditor.getState().keyframes.length && !useEditor.getState().log?.modes.length) setSource('orbital');
+  }, [hasSurface]);
   const [mp4, setMp4] = useState(false);
   useEffect(() => void canSaveMp4().then(setMp4), []);
 
   const build = () => {
     try {
-      return { anim: animationFor(effective, { secondsPerStep, modeIndex, skipSteps }) };
+      return { anim: animationFor(effective, { secondsPerStep, modeIndex, skipSteps, spinSeconds, growSeconds }) };
     } catch (e) {
       say((e as Error).message);
       return null;
@@ -137,7 +159,7 @@ export function Animator() {
     const name = `${baseName(useEditor.getState().fileName)}-${tag}.webm`;
     return run('Recording', async () => {
       say(`Recording ${name}… keep this tab visible`);
-      const blob = await recordAnimation(r.anim!, { loops: 2 });
+      const blob = await recordAnimation(r.anim!, { loops: r.anim!.stage ? 1 : 2 });
       const note = await saveFile(name, await blob.arrayBuffer());
       return `${note} (${(blob.size / 1024 / 1024).toFixed(1)} MB). PowerPoint: Insert > Video > This Device.`;
     });
@@ -159,7 +181,9 @@ export function Animator() {
     if (!r?.anim) return;
     const name = `${baseName(useEditor.getState().fileName)}-${tag}.gif`;
     return run('GIF', async () => {
-      const gif = await renderGif(r.anim!, { width: Math.min(videoWidth, 960), onProgress: (f) => say(`Rendering ${name}… ${Math.round(f * 100)}%`) });
+      // an orbital show is long: a smaller, calmer GIF keeps the file and the memory it takes reasonable
+      const show = !!r.anim!.stage;
+      const gif = await renderGif(r.anim!, { width: Math.min(videoWidth, show ? 640 : 960), fps: show ? 15 : undefined, onProgress: (f) => say(`Rendering ${name}… ${Math.round(f * 100)}%`) });
       const note = await saveFile(name, gif.buffer.slice(gif.byteOffset, gif.byteOffset + gif.byteLength) as ArrayBuffer);
       return `${note} (${(gif.length / 1024).toFixed(0)} KB). Works in any PowerPoint or Google Slides: Insert > Pictures.`;
     });
@@ -182,6 +206,7 @@ export function Animator() {
         <select id="anim-source" value={effective} onChange={(e) => setSource(e.target.value as AnimSource)} style={{ display: 'block', width: '100%', marginTop: 3 }}>
           <option value="keyframes">My keyframes</option>
           <option value="vibration" disabled={!hasModes}>Vibration{hasModes ? ` ${modeIndex + 1} (${log!.modes[modeIndex].frequency.toFixed(0)} cm⁻¹)` : ' (open a freq .log)'}</option>
+          <option value="orbital" disabled={!hasSurface}>Orbital show: turn, grow the surface, turn{hasSurface ? '' : ' (show an orbital first)'}</option>
           <option value="optimisation" disabled={!hasSteps}>{log?.irc ? `Reaction path (IRC, ${log.frames.length} points)` : `Optimisation steps${hasSteps ? ` (${log!.frames.length})` : ' (open an opt .log)'}`}</option>
           <option value="still">No animation (still model)</option>
         </select>
@@ -212,6 +237,21 @@ export function Animator() {
           <div className="row-inline">
             <button id="add-keyframe" onClick={() => addKeyframe()}>+ Keyframe</button>
             {keyframes.length > 0 && <button onClick={clearKeyframes}>Clear</button>}
+          </div>
+        </>
+      )}
+      {effective === 'orbital' && (
+        <>
+          <p className="muted small">The molecule turns a full circle, the surface grows out of every atom, then it turns again with the surface on. Pick the orbital (HOMO, LUMO…) first in the energy ladder on the 3D view; a density coloured by the potential works too.</p>
+          <div className="row">
+            <label>
+              Seconds per turn
+              <input id="show-spin" type="number" min={1} max={30} step={0.5} value={spinSeconds} onChange={(e) => setSpinSeconds(Math.min(30, Math.max(1, Number.parseFloat(e.target.value) || 4)))} />
+            </label>
+            <label>
+              Seconds to grow
+              <input id="show-grow" type="number" min={0.5} max={20} step={0.5} value={growSeconds} onChange={(e) => setGrowSeconds(Math.min(20, Math.max(0.5, Number.parseFloat(e.target.value) || 2.5)))} />
+            </label>
           </div>
         </>
       )}

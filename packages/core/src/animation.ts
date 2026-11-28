@@ -14,6 +14,20 @@ export interface AtomAnimation {
    * (0 = gone, 1 = fully drawn) at each frame. Absent when the bonds never change (then use the molecule's).
    */
   bonds?: AnimatedBond[];
+  /** Motion of the whole scene and of the shown surface (an orbital show), sampled at the same times. */
+  stage?: StageTrack;
+}
+
+/**
+ * The whole scene turning like a turntable, and the orbital or density surface growing out of the atoms.
+ * The atoms keep their places relative to each other; everything turns together.
+ */
+export interface StageTrack {
+  /** Turn about the vertical (Y) axis through `center`, radians, at each time. */
+  spin: number[];
+  /** How far the surface has grown out of the atoms, 0 (not there) to 1 (full), at each time. */
+  grow: number[];
+  center: Vec3;
 }
 
 export interface AnimatedBond extends Bond {

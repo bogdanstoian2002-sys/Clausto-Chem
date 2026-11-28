@@ -2,26 +2,21 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Viewport, useDisplay, useEditor, useMoveOptions } from '@clausto/viewport';
 import {
   ELEMENTS,
-  END_MODES,
-  END_MODE_LABEL,
   FRAGMENTS,
   MOVE_SCOPES,
   MOVE_SCOPE_LABEL,
   angleDeg,
   dihedralDeg,
   distance,
-  endAtoms,
   extractAtoms,
   findBond,
   bondOrderName,
   formula,
-  groupOf,
   massAndElectrons,
   pointGroup,
   spinMismatch,
   spinName,
   type BondOrder,
-  type EndMode,
   type MoveScope,
 } from '@clausto/core';
 import { parseXyz, writeByFormat, type WriteFormat } from '@clausto/io';
@@ -38,6 +33,9 @@ import { TabBar, requestCloseTab } from './TabBar';
 import { copyAtoms, pasteAtoms, watchCopyPaste } from './copyPaste';
 import { loadSession, watchSession } from './session';
 import { CalcGuide, openCalcGuide } from './calc/CalcGuide';
+import { WhatMoves } from './WhatMoves';
+import { SettingsButton } from './SettingsButton';
+import { useTheme } from './theme';
 import { copy } from './clipboard';
 import { isDesktop, showInFolder } from './desktop';
 import { FolderPanel, useFolder, useFolderPicker } from './Folder';
@@ -274,6 +272,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
         <div className="contents max-sm:hidden">
           <ClaudeButton />
         </div>
+        <SettingsButton />
         <Tip label="Keyboard shortcuts" shortcut="?" side="bottom">
           <Button variant="ghost" size="icon-sm" onClick={onHelp} aria-label="Keyboard shortcuts">
             <KeyboardIcon />
@@ -687,9 +686,6 @@ function Measurements() {
   if (sel.length === 4 && p.length === 4) [kind, value] = ['Dihedral', dihedralDeg(p[0], p[1], p[2], p[3])];
   const unit = kind === 'Distance' ? 'Å' : '°';
   const shown = kind ? value.toFixed(kind === 'Distance' ? 4 : 2) : '';
-  const ends = useMoveOptions((o) => o.ends);
-  const setEnd = useMoveOptions((o) => o.setEnd);
-  const moving = kind ? endAtoms(mol, sel, ends) : null;
   return (
     <section>
       <h2>
@@ -723,41 +719,8 @@ function Measurements() {
             />
             <span>{unit}</span>
           </span>
-          <span className="muted small">Type a new value and press Enter. Choose what each end does:</span>
-          {[0, 1].map((w) => {
-            const atom = sel[w === 0 ? 0 : sel.length - 1];
-            const count = moving?.[w].length ?? 0;
-            return (
-              <span key={w} className="grid grid-cols-[3.2rem_1fr] items-center gap-2">
-                <span className="font-mono text-xs text-foreground">{label(atom)}</span>
-                <select
-                  id={`end-${w}`}
-                  aria-label={`What ${label(atom)} does`}
-                  value={ends[w]}
-                  onChange={(e) => setEnd(w as 0 | 1, e.target.value as EndMode)}
-                  className="m-0! h-7!"
-                  title={count > 1 ? `${count} atoms move on this side` : undefined}
-                >
-                  {END_MODES.map((m) => (
-                    <option key={m} value={m}>
-                      {END_MODE_LABEL[m]}
-                      {m === 'group' && groupOf(mol, atom) < 0 ? ' (not in a group)' : ''}
-                    </option>
-                  ))}
-                </select>
-              </span>
-            );
-          })}
-          <span className="muted small">
-            {moving && !moving[0].length && !moving[1].length
-              ? 'Both ends stay put: set one of them to move.'
-              : moving && moving[0].length && moving[1].length
-                ? `Both ends move, half each (${moving[0].length + moving[1].length} atoms).`
-                : moving
-                  ? `${label(moving[0].length ? sel[0] : sel[sel.length - 1])}'s side moves (${moving[0].length || moving[1].length} atom${(moving[0].length || moving[1].length) === 1 ? '' : 's'}).`
-                  : ''}
-            {kind === 'Distance' && ' Or press G then B to drag it.'}
-          </span>
+          <span className="muted small">Type a new value and press Enter.</span>
+          <WhatMoves mol={mol} sel={sel} />
         </div>
       ) : (
         <p className="muted small">Pick 2, 3 or 4 atoms (Shift+click) to measure and set a distance, angle or dihedral.</p>
@@ -882,7 +845,9 @@ function JobPanel() {
 
 /** Short task-by-task tutorial at the top of the help. */
 const HOW_TO: [string, string][] = [
-  ['Change a bond length', 'Click the bond (both atoms get selected), type the length under Selection and pick which side moves. Or press G then B and drag.'],
+  ['Change a bond length', 'Click the bond (both atoms get selected), type the length under Selection and pick what moves (one side, the other, both half each, or a single atom: pointing at a choice lights up the atoms it moves). Or press G then B and drag.'],
+  ['Change an angle or dihedral', 'Shift+click its 3 or 4 atoms, type the new value under Selection and pick what turns: atom 3 with everything attached to it (1 and 2 stay), atom 1 with its side, both half each, or only one atom.'],
+  ['Pull two molecules apart', 'Select an atom in each and press S (or G then B, then type the distance): each molecule moves whole and keeps its shape, no group needed. With two bonded atoms the two halves of the molecule move. M switches to moving only the atoms.'],
   ['Make bonds longer or shorter', 'Select 2 or more atoms and press S, then move the mouse or type a factor (S 0.9 Enter = 10% shorter).'],
   ['Slide one atom along its bond', 'Select it, press G then B. Press B again to use its next bond; type a number for the exact length.'],
   ['Move a whole piece', 'While moving, press M to take along only the atoms, their group, or everything attached to them.'],
@@ -896,6 +861,8 @@ const HOW_TO: [string, string][] = [
   ['Make a structure symmetric', 'The point group shows under the formula in the Build tab. When the molecule is nearly more symmetric (within 0.1 Å), click "symmetrize to …" to make it exact.'],
   ['Make the other enantiomer', 'Ctrl+M (or the mirror button on the left) flips the molecule left to right. View > Stereo labels shows R / S and E / Z, so you can check which one you have.'],
   ['Assign an IR band', 'Open the frequency .log, Results tab: click a band in the IR spectrum (or a row of the table) to watch that vibration. Scale × matches an experimental spectrum; Copy data pastes it into Excel.'],
+  ['Make an orbital video', 'Show the HOMO (or any orbital, or the MEP) from the .fchk, then Animate tab > Orbital show: the molecule turns a full circle, the orbital grows out of every atom, and it turns again. Save it as .mp4 or .gif, or Export .glb: PowerPoint plays the turn and the growth.'],
+  ['Switch to a light or dark look', 'The gear at the top right: Light, Dark, or follow the system. The 3D view follows the theme unless you picked its colour yourself (right-click the view for more).'],
   ['Work on several molecules', 'Each file you open gets its own tab above the 3D view, with its own undo. + starts a new molecule; middle-click or × closes a tab; drag tabs to reorder.'],
 ];
 
@@ -909,14 +876,14 @@ const SHORTCUTS: [string, string][] = [
   ['A, Alt+A', 'Select all (toggle), deselect all'],
   ['B then drag', 'Box select'],
   ['G / R / S', 'Move / rotate / scale the selection'],
-  ['…then B', 'Move along a bond (one atom: along its bonds, B again picks the next; two bonded atoms: stretch the bond). Type the bond length'],
+  ['…then B', 'Move along a bond (one atom: along its bonds, B again picks the next; two bonded atoms: stretch the bond; an atom in each of two molecules: pull them apart). Type the length'],
   ['…then M', 'What moves along: only the selected atoms, their group, or everything attached'],
   ['…then X, Y or Z', 'Lock to that axis (a third press unlocks)'],
   ['…then Shift+X/Y/Z', 'Lock to the plane perpendicular to that axis'],
   ['…press X/Y/Z again', 'Use the selection’s own (local) axis: along the bond for one atom, the ring normal is local Z'],
   ['…then type a number', 'Exact Å, degrees or factor (e.g. G Z 1.5 Enter)'],
   ['Enter or click / Esc or right-click', 'Confirm / cancel'],
-  ['S with 2 or more atoms', 'Spread or squeeze them: the bonds between them get longer or shorter (S 1.1 Enter = 10% longer)'],
+  ['S with 2 or more atoms', 'Spread or squeeze them: the bonds between them get longer or shorter (S 1.1 Enter = 10% longer). Two atoms, or atoms of separate molecules: each side or molecule moves whole and keeps its shape (M: only the atoms)'],
   ['X or Delete', 'Delete selected atoms'],
   ['H / Shift+H / Alt+H', 'Hide the selection / hide everything else / show all again'],
   ['Tab (mouse over the view)', 'Object mode (pick whole groups) / Edit mode (pick single atoms)'],
@@ -1045,6 +1012,7 @@ const IMPORTANT = /saved|exported|export failed|failed|cleaned|could not|error|i
 
 function FullApp() {
   const fileInput = useRef<HTMLInputElement>(null);
+  const theme = useTheme((t) => t.resolved);
   useEffect(() => initClaude(), []);
   useEffect(() => watchUnsaved(), []);
   useEffect(() => watchCopyPaste(), []);
@@ -1249,7 +1217,7 @@ function FullApp() {
             </div>
           </DialogContent>
         </Dialog>
-        <Toaster position="bottom-right" theme="system" offset={{ bottom: 72, right: 'calc(var(--side-w) + 16px)' }} mobileOffset={{ bottom: 88, left: 12, right: 12 }} toastOptions={{ classNames: { toast: '!bg-popover !border-border !text-popover-foreground', description: '!text-muted-foreground', actionButton: '!bg-primary !text-primary-foreground !font-medium' } }} />
+        <Toaster position="bottom-right" theme={theme} offset={{ bottom: 72, right: 'calc(var(--side-w) + 16px)' }} mobileOffset={{ bottom: 88, left: 12, right: 12 }} toastOptions={{ classNames: { toast: '!bg-popover !border-border !text-popover-foreground', description: '!text-muted-foreground', actionButton: '!bg-primary !text-primary-foreground !font-medium' } }} />
       </div>
     </TooltipProvider>
   );

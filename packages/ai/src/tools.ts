@@ -20,11 +20,13 @@ const vec3 = (description: string) => ({ type: 'array', items: { type: 'number' 
 
 export const GEOMETRIES = ['tetrahedral', 'trigonal', 'linear', 'bent', 'pyramidal', 'square', 'tbp', 'octahedral', 'single', 'atom'] as const;
 export const BOND_ORDERS = ['single', 'double', 'triple', 'aromatic', 'dative', 'none'] as const;
-export const ANIMATION_SOURCES = ['keyframes', 'vibration', 'optimisation'] as const;
+export const ANIMATION_SOURCES = ['keyframes', 'vibration', 'optimisation', 'orbital'] as const;
 export const EXPORT_KINDS = ['gjf', 'xyz', 'mol', 'sdf', 'png', 'png_transparent', 'glb', 'mp4', 'gif', 'obj', 'stl'] as const;
 
 const animationProps = {
-  source: { type: 'string', enum: ANIMATION_SOURCES, description: 'keyframes = your poses; vibration = a normal mode of the open .log; optimisation = the geometry steps (or IRC path) of the open .log' },
+  source: { type: 'string', enum: ANIMATION_SOURCES, description: 'keyframes = your poses; vibration = a normal mode of the open .log; optimisation = the geometry steps (or IRC path) of the open .log; orbital = an orbital show (the molecule turns a full circle, the shown orbital or density grows out of every atom, then it turns again; show_surface first)' },
+  spin_seconds: { type: 'number', minimum: 1, maximum: 30, description: 'For source "orbital": seconds per full turn (default 4)' },
+  grow_seconds: { type: 'number', minimum: 0.5, maximum: 20, description: 'For source "orbital": seconds for the surface to grow (default 2.5)' },
   mode: { type: 'integer', minimum: 1, description: 'Vibration number (1 = lowest frequency), for source "vibration"' },
   amplitude: { type: 'number', minimum: 0.05, maximum: 3, description: 'Vibration amplitude (default 1)' },
   seconds_per_step: { type: 'number', minimum: 0.02, maximum: 5, description: 'For source "optimisation" (default 0.25)' },

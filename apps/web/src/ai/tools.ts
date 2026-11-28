@@ -148,6 +148,9 @@ function sceneText(includeAtoms: boolean): string {
 
 const VIEWS: Record<string, Vec3> = { front: [0, 0, 1], back: [0, 0, -1], top: [0, 1, 0.0001], bottom: [0, -1, 0.0001], left: [-1, 0, 0], right: [1, 0, 0] };
 
+/** File-name part for an animation source, as the Animate tab names its files. */
+const fileTag = (source: AnimSource | 'still') => (source === 'orbital' ? 'orbital-show' : source);
+
 function animFromArgs(a: Args): { source: AnimSource; anim: ReturnType<typeof animationFor> } {
   const s = st();
   const source = (str(a.source) || (s.keyframes.length >= 2 ? 'keyframes' : s.log?.modes.length ? 'vibration' : 'keyframes')) as AnimSource;
@@ -158,7 +161,7 @@ function animFromArgs(a: Args): { source: AnimSource; anim: ReturnType<typeof an
   if (amp !== undefined) s.setModeAmplitude(amp);
   if (mode !== undefined) s.setMode(mode - 1);
   const skip = Array.isArray(a.skip_steps) ? new Set((a.skip_steps as number[]).map((n) => n - 1)) : undefined;
-  const anim = animationFor(source, { secondsPerStep: num(a.seconds_per_step) ?? 0.25, modeIndex: mode !== undefined ? mode - 1 : null, skipSteps: skip });
+  const anim = animationFor(source, { secondsPerStep: num(a.seconds_per_step) ?? 0.25, modeIndex: mode !== undefined ? mode - 1 : null, skipSteps: skip, spinSeconds: num(a.spin_seconds), growSeconds: num(a.grow_seconds) });
   return { source, anim };
 }
 
@@ -633,20 +636,21 @@ export const HANDLERS: Record<string, Handler> = {
       const r = a.source ? animFromArgs(a) : { source: 'still' as const, anim: null };
       s.play(null);
       const data = await exportGlb(st().mol, r.anim, { style: s.style, exclude: exclude ?? useDisplay.getState().hidden, surfaces: surfaceMeshes(useVolumes.getState().byTab[s.activeTab]) });
-      const note = await saveFile(`${base}${r.anim ? `-${r.source}` : ''}.glb`, data);
+      const note = await saveFile(`${base}${r.anim ? `-${fileTag(r.source)}` : ''}.glb`, data);
       return `${note}: ${(data.byteLength / 1024).toFixed(0)} KB${r.anim ? `, ${r.anim.times[r.anim.times.length - 1].toFixed(2)} s animation` : ''}. PowerPoint: Insert > 3D Models > This Device.`;
     }
     if (kind === 'mp4' || kind === 'gif') {
       const { source, anim } = animFromArgs(a);
       if (!anim) throw new Error('Nothing to animate');
-      const name = `${base}-${source}.${kind}`;
+      const name = `${base}-${fileTag(source)}.${kind}`;
       return withHidden(exclude, async () => {
         if (kind === 'mp4') {
           const fps = num(a.fps);
           const mp4 = await renderMp4(anim, { width: Math.round(width ?? 1920), fps: fps === 24 || fps === 60 ? fps : 30, onProgress: (f) => st().say(`Claude is rendering ${name}… ${Math.round(f * 100)}%`) });
           return `${await saveFile(name, bytes(mp4))} (${(mp4.length / 1024 / 1024).toFixed(1)} MB). PowerPoint: Insert > Video > This Device, then Playback > Loop.`;
         }
-        const gif = await renderGif(anim, { width: Math.round(Math.min(width ?? 960, 1280)), onProgress: (f) => st().say(`Claude is rendering ${name}… ${Math.round(f * 100)}%`) });
+        // an orbital show is long: a smaller, calmer GIF, as in the Animate tab
+        const gif = await renderGif(anim, { width: Math.round(Math.min(width ?? 960, anim.stage ? 640 : 1280)), fps: anim.stage ? 15 : undefined, onProgress: (f) => st().say(`Claude is rendering ${name}… ${Math.round(f * 100)}%`) });
         return `${await saveFile(name, bytes(gif))} (${(gif.length / 1024).toFixed(0)} KB).`;
       });
     }

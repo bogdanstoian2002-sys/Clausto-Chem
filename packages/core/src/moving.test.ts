@@ -9,7 +9,10 @@ import {
   endAtoms,
   moveAtomsToGroup,
   perceiveBonds,
+  rigidPieces,
+  scalePieces,
   scopeAtoms,
+  separatePair,
   selectedBond,
   setInternalCoordinate,
   slideAtoms,
@@ -123,5 +126,67 @@ describe('typing a distance, angle or dihedral', () => {
         expect(distance(p[1], p[2])).toBeCloseTo(distance(chain().atoms[1].position, chain().atoms[2].position), 9);
       }
     }
+  });
+});
+
+describe('spreading pieces apart (S on two molecules)', () => {
+  // the chain plus a separate water (5 O, 6 H, 7 H)
+  const two = (): Molecule => {
+    const atoms: Atom[] = [
+      ...chain().atoms.slice(0, 5),
+      { element: 'O', position: [8, 0, 0] },
+      { element: 'H', position: [8.96, 0, 0] },
+      { element: 'H', position: [7.76, 0.93, 0] },
+    ];
+    return { ...emptyMolecule(), atoms, bonds: perceiveBonds(atoms) };
+  };
+  const shapeKept = (a: Molecule, b: Molecule, piece: number[]) => {
+    for (const i of piece) for (const j of piece) expect(distance(a.atoms[i].position, a.atoms[j].position)).toBeCloseTo(distance(b.atoms[i].position, b.atoms[j].position), 9);
+  };
+
+  it('splits a selected pair into its two sides, whatever the groups', () => {
+    const m = createGroup(two(), [3, 4], 'Tail');
+    // two atoms in separate molecules: each whole molecule
+    const apart = rigidPieces(m, [3, 5], 'group')!;
+    expect(apart.kind).toBe('sides');
+    expect(apart.pieces.map((p) => [...p].sort())).toEqual([
+      [0, 1, 2, 3, 4],
+      [5, 6, 7],
+    ]);
+    // a bond: its two halves
+    const bond = rigidPieces(m, [1, 2], 'atoms')!;
+    expect(bond.kind).toBe('sides');
+    expect(bond.pieces.map((p) => [...p].sort())).toEqual([
+      [0, 1],
+      [2, 3, 4],
+    ]);
+    // two atoms of one molecule that are not bonded: no clean split
+    expect(rigidPieces(m, [0, 3], 'atoms')).toBeNull();
+    expect(separatePair(m, [3, 5])).toEqual([3, 5]);
+    expect(separatePair(m, [0, 3])).toBeNull();
+    expect(separatePair(m, [1, 2])).toBeNull();
+  });
+
+  it('uses groups when what moves is their group, else the molecules touched', () => {
+    let m = createGroup(two(), [0, 1], 'Head');
+    m = createGroup(m, [2, 3, 4], 'Tail');
+    expect(rigidPieces(m, [0, 1, 3], 'group')).toEqual({ kind: 'groups', pieces: [[0, 1], [2, 3, 4]] });
+    expect(rigidPieces(m, [0, 1, 3], 'atoms')).toBeNull();
+    expect(rigidPieces(m, [0, 1, 5], 'atoms')).toEqual({ kind: 'molecules', pieces: [[0, 1, 2, 3, 4], [5, 6, 7]] });
+  });
+
+  it('moves each piece whole so the gap scales and the shapes stay', () => {
+    const m = two();
+    const { pieces } = rigidPieces(m, [3, 5], 'atoms')!;
+    const center: [number, number, number] = [(m.atoms[3].position[0] + 8) / 2, (m.atoms[3].position[1] + 0) / 2, (m.atoms[3].position[2] + 0) / 2];
+    const d0 = distance(m.atoms[3].position, m.atoms[5].position);
+    const out = scalePieces(m, pieces, [3, 5], center, 1.5);
+    expect(distance(out.atoms[3].position, out.atoms[5].position)).toBeCloseTo(d0 * 1.5, 9);
+    pieces.forEach((p) => shapeKept(m, out, p));
+    // along an axis only the x part of the gap grows
+    const ax = scalePieces(m, pieces, [3, 5], center, 2, [1, 0, 0]);
+    expect(ax.atoms[5].position[1]).toBeCloseTo(0, 9);
+    expect(ax.atoms[5].position[0] - ax.atoms[3].position[0]).toBeCloseTo(2 * (8 - m.atoms[3].position[0]), 9);
+    pieces.forEach((p) => shapeKept(m, ax, p));
   });
 });

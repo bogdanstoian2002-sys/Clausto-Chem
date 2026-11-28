@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { poseAt, animationDuration, type AtomAnimation, type Molecule } from '@clausto/core';
 import { useEditor } from './store';
+import { applyStage, resetStage } from './stage';
 
 /** Animates the selected vibrational mode by displacing atoms along its normal coordinates (1 cycle per second). */
 export function ModeAnimator() {
@@ -30,7 +31,11 @@ export function AnimationPlayer() {
   useFrame(({ clock }) => {
     const { playing, mol } = useEditor.getState();
     if (!playing) {
-      state.current = null;
+      if (state.current) {
+        state.current = null;
+        // an orbital show leaves the view as it was
+        if (!useEditor.getState().recording) resetStage();
+      }
       return;
     }
     if (!state.current || state.current.anim !== playing) state.current = { anim: playing, start: clock.elapsedTime, base: mol };
@@ -39,6 +44,7 @@ export function AnimationPlayer() {
     const t = anim.times[0] + ((clock.elapsedTime - start) % (span + 0.4)); // short hold at the end of each loop
     if (anim.frames[0].length !== base.atoms.length) return;
     useEditor.setState({ mol: poseAt(base, anim, t) });
+    applyStage(anim, t);
   });
   return null;
 }

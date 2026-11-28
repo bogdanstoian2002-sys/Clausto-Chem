@@ -17,3 +17,4 @@ export * from './copy';
 export * from './symmetry';
 export * from './orbitals';
 export * from './potential';
+export * from './show';

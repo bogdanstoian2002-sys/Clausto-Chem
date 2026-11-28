@@ -5,16 +5,21 @@ import * as THREE from 'three';
 import {
   type Axis,
   type Molecule,
+  type PieceKind,
   type Vec3,
   AXIS_VECTORS,
   MOVE_SCOPE_LABEL,
+  MOVE_SCOPES,
   centroid,
   distance,
   endAtoms,
   localAxes,
   normalize,
+  rigidPieces,
+  scalePieces,
   scopeAtoms,
   selectedBond,
+  separatePair,
   slideAtoms,
   slideBonds,
   sub,
@@ -28,8 +33,11 @@ import { atomRadius } from './MoleculeView';
 import { useDisplay } from './display';
 import { useMoveOptions } from './moveOptions';
 
-/** G then B: slide the selection along one of its bonds, or stretch the bond between two selected atoms. */
-type Slide = { kind: 'bond'; fixed: number; moving: number } | { kind: 'stretch'; a: number; b: number };
+/**
+ * G then B: slide the selection along one of its bonds, or stretch the bond between two selected atoms
+ * (or pull apart two selected atoms of separate molecules, each with its whole molecule).
+ */
+type Slide = { kind: 'bond'; fixed: number; moving: number } | { kind: 'stretch'; a: number; b: number; bonded: boolean };
 
 type Mode = 'grab' | 'rotate' | 'scale';
 
@@ -45,6 +53,10 @@ interface ActiveTransform {
   slide: number;
   /** For a stretch: the atoms each end takes along. */
   ends: [number[], number[]];
+  /** S on a pair of atoms or on separate molecules: the pieces that move apart whole (each keeps its shape). */
+  pieces: { kind: PieceKind; pieces: number[][] } | null;
+  /** The pieces are in use (M switches to scaling the atoms themselves, and back). */
+  whole: boolean;
   center: Vec3;
   startPx: [number, number];
   axis: Axis | null;
@@ -200,18 +212,23 @@ export function Controller() {
     if (s) {
       const m = t.startMol;
       const count = t.slides.length > 1 ? ` (${t.slide + 1} of ${t.slides.length})` : '';
-      if (s.kind === 'stretch') return `Stretch bond ${atomName(m, s.a)}–${atomName(m, s.b)}${count}: ${value}`;
+      if (s.kind === 'stretch') return s.bonded ? `Stretch bond ${atomName(m, s.a)}–${atomName(m, s.b)}${count}: ${value}` : `Pull apart ${atomName(m, s.a)}···${atomName(m, s.b)}${count}: ${value}`;
       return `Move along bond ${atomName(m, s.fixed)}–${atomName(m, s.moving)}${count}: ${value}`;
     }
     const name = t.axis ? `${t.local ? 'local ' : ''}${t.axis.toUpperCase()}` : '';
     const axisText = t.axis ? (t.plane ? ` plane ⟂${name}` : ` along ${name}`) : '';
+    if (t.pieces && t.whole) {
+      const what = t.pieces.kind === 'sides' ? `${atomName(t.startMol, t.selection[0])}···${atomName(t.startMol, t.selection[1])}` : `${t.pieces.pieces.length} ${t.pieces.kind}`;
+      return `Scale apart ${what}${axisText}: ${value}`;
+    }
     return `${MODE_LABEL[t.mode]}${axisText}: ${value}`;
   };
   const hintText = (t: ActiveTransform) => {
     const s = t.slide >= 0 ? t.slides[t.slide] : null;
-    const bond = t.mode !== 'grab' ? '' : s ? (t.slides.length > 1 ? 'B next bond · ' : 'B off the bond · ') : t.slides.length ? 'B along a bond · ' : '';
+    const bond = t.mode !== 'grab' ? '' : s ? (t.slides.length > 1 ? 'B next bond · ' : 'B off the bond · ') : t.slides.length ? (t.slides[0].kind === 'stretch' && !t.slides[0].bonded ? 'B pull apart · ' : 'B along a bond · ') : '';
     // a stretch moves each end as set under Selection, so M does not apply there
-    const scope = s?.kind === 'stretch' ? '' : `M takes along: ${MOVE_SCOPE_LABEL[useMoveOptions.getState().scope].toLowerCase()} · `;
+    const label = t.pieces && t.whole ? (t.pieces.kind === 'sides' ? 'each side whole' : `each of the ${t.pieces.kind} whole`) : MOVE_SCOPE_LABEL[useMoveOptions.getState().scope].toLowerCase();
+    const scope = s?.kind === 'stretch' ? '' : `M takes along: ${label} · `;
     return `${bond}${scope}${s ? 'type the length' : 'type a number'} · Enter confirm · Esc cancel`;
   };
   /** Work out which atoms move, after the start or a change of bond or "what moves". */
@@ -222,6 +239,7 @@ export function Controller() {
       t.ends = endAtoms(t.startMol, [s.a, s.b], useMoveOptions.getState().ends);
       t.indices = [...t.ends[0], ...t.ends[1]];
     } else if (s) t.indices = slideAtoms(t.startMol, t.selection, s, scope);
+    else if (t.pieces && t.whole) t.indices = t.pieces.pieces.flat();
     else t.indices = scopeAtoms(t.startMol, t.selection, scope);
   };
 
@@ -313,7 +331,10 @@ export function Controller() {
         f = num;
         value = `×${num} (typed)`;
       } else value = `×${f.toFixed(3)}`;
-      mol = scaleAtoms(t.startMol, t.indices, t.center, f, axisVec && !t.plane ? axisVec : undefined);
+      const along = axisVec && !t.plane ? axisVec : undefined;
+      mol = t.pieces && t.whole ? scalePieces(t.startMol, t.pieces.pieces, t.selection, t.center, f, along) : scaleAtoms(t.startMol, t.indices, t.center, f, along);
+      // two atoms: show the length they end up at
+      if (t.selection.length === 2) value += ` · ${distance(mol.atoms[t.selection[0]].position, mol.atoms[t.selection[1]].position).toFixed(3)} Å`;
     }
     st.preview(mol);
     st.setTransform({ mode: t.mode, text: statusText(t, value), hint: hintText(t) });
@@ -331,8 +352,14 @@ export function Controller() {
       return;
     }
     const pair = selectedBond(st.mol, st.selection);
-    // two bonded atoms: B stretches their bond; otherwise B walks through the bonds to the rest of the molecule
-    const slides: Slide[] = pair ? [{ kind: 'stretch', a: pair[0], b: pair[1] }] : slideBonds(st.mol, st.selection).map((b) => ({ kind: 'bond' as const, ...b }));
+    const apart = separatePair(st.mol, st.selection);
+    // two bonded atoms: B stretches their bond; two atoms of separate molecules: B pulls the molecules apart;
+    // otherwise B walks through the bonds to the rest of the molecule
+    const slides: Slide[] = pair
+      ? [{ kind: 'stretch', a: pair[0], b: pair[1], bonded: true }]
+      : [...(apart ? [{ kind: 'stretch' as const, a: apart[0], b: apart[1], bonded: false }] : []), ...slideBonds(st.mol, st.selection).map((b) => ({ kind: 'bond' as const, ...b }))];
+    // S on two atoms, or on atoms of separate molecules: each side moves whole, no group needed
+    const pieces = mode === 'scale' ? rigidPieces(st.mol, st.selection, useMoveOptions.getState().scope) : null;
     const center = centroid(st.mol.atoms, st.selection);
     const c = toScreen(center);
     let startPx = pointer.current;
@@ -348,6 +375,8 @@ export function Controller() {
       slides,
       slide: -1,
       ends: [[], []],
+      pieces,
+      whole: !!pieces,
       center,
       startPx,
       axis: null,
@@ -388,8 +417,20 @@ export function Controller() {
 
   /** M: change what moves along with the selection, during a move or before one. */
   const cycleScope = () => {
-    const scope = useMoveOptions.getState().cycleScope();
     const t = active.current;
+    if (t?.pieces && t.slide < 0) {
+      // with pieces, M goes: each piece whole → only the atoms → their group → everything attached → each piece whole
+      const opts = useMoveOptions.getState();
+      if (t.whole) {
+        t.whole = false;
+        opts.setScope('atoms');
+      } else if (opts.scope === MOVE_SCOPES[MOVE_SCOPES.length - 1]) t.whole = true;
+      else opts.cycleScope();
+      recompute(t);
+      if (!t.whole && t.indices.length < 2) return cycleScope();
+      return update();
+    }
+    const scope = useMoveOptions.getState().cycleScope();
     if (t) {
       recompute(t);
       if (t.mode !== 'grab' && t.indices.length < 2) {

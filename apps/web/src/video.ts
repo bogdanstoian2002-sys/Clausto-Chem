@@ -1,4 +1,4 @@
-import { useDisplay, useEditor } from '@clausto/viewport';
+import { applyStage, resetStage, useDisplay, useEditor } from '@clausto/viewport';
 import { animationDuration, poseAt, type AtomAnimation } from '@clausto/core';
 import { encodeGif, type GifFrame } from './gif';
 import { muxMp4, type Mp4Sample } from './mp4';
@@ -45,6 +45,7 @@ export async function recordAnimation(anim: AtomAnimation, opts: { loops?: numbe
   stream.getTracks().forEach((t) => t.stop());
   useEditor.setState({ recording: false });
   useEditor.getState().play(null);
+  resetStage();
   const raw = new Uint8Array(await new Blob(chunks).arrayBuffer());
   return new Blob([withWebmDuration(raw, ms) as BlobPart], { type: 'video/webm' });
 }
@@ -178,6 +179,7 @@ async function gifFrom(canvas: HTMLCanvasElement, anim: AtomAnimation, opts: { w
   try {
     for (let k = 0; k < n; k++) {
       useEditor.setState({ mol: poseAt(base, anim, anim.times[0] + k / fps) });
+      applyStage(anim, anim.times[0] + k / fps);
       await nextFrame();
       await nextFrame();
       ctx.drawImage(canvas, 0, 0, w, h);
@@ -188,6 +190,7 @@ async function gifFrom(canvas: HTMLCanvasElement, anim: AtomAnimation, opts: { w
   } finally {
     useEditor.setState({ recording: false });
     useEditor.getState().play(null);
+    resetStage();
   }
   return encodeGif(frames, w, h, Math.round(100 / fps));
 }
@@ -266,6 +269,7 @@ async function mp4From(canvas: HTMLCanvasElement, anim: AtomAnimation, opts: { w
       if (failure) throw failure;
       const t = loops > 1 ? (k / fps) % span : Math.min(span, k / fps);
       useEditor.setState({ mol: poseAt(base, anim, anim.times[0] + t) });
+      applyStage(anim, anim.times[0] + t);
       await nextFrame();
       await nextFrame();
       ctx.drawImage(canvas, 0, 0, w, h);
@@ -282,6 +286,7 @@ async function mp4From(canvas: HTMLCanvasElement, anim: AtomAnimation, opts: { w
     if (encoder.state !== 'closed') encoder.close();
     useEditor.setState({ recording: false });
     useEditor.getState().play(null);
+    resetStage();
   }
   if (!avcC) throw new Error('The video encoder gave no H.264 settings');
   return muxMp4({ width: w, height: h, fps, avcC, samples });

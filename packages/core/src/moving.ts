@@ -1,8 +1,8 @@
-import { type Molecule, neighbors } from './molecule';
+import { type Molecule, centroid, neighbors } from './molecule';
 import { expandToGroups, groupOf } from './edit';
 import { sideOf } from './internal';
 import { rotateAtoms, translateAtoms } from './transform';
-import { type Vec3, angleDeg, cross, dihedralDeg, distance, length, normalize, perpendicular, scale, sub } from './vec';
+import { type Vec3, angleDeg, cross, dihedralDeg, distance, dot, length, normalize, perpendicular, scale, sub } from './vec';
 
 /**
  * What a move, rotate or scale takes along (GaussView's "translate atom / translate group"):
@@ -74,6 +74,74 @@ export function selectedBond(mol: Molecule, selection: number[]): [number, numbe
   if (selection.length !== 2) return null;
   const [a, b] = selection;
   return mol.bonds.some((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a)) ? [a, b] : null;
+}
+
+/** What the pieces of a spread-apart scale are: each side of a selected pair, the user's groups, or whole molecules. */
+export type PieceKind = 'sides' | 'groups' | 'molecules';
+
+/**
+ * The pieces S (scale) pushes apart or pulls together while each keeps its own shape, so two molecules can be
+ * spread out without making groups first. Two selected atoms give the two sides: everything attached to each
+ * (for a bond, its two halves; for atoms in separate molecules, the two molecules), whatever the groups say.
+ * Otherwise the selection's groups (when what moves is "their group"), or the separate molecules it touches.
+ * Null when that leaves a single piece: then S scales the atoms as usual.
+ */
+export function rigidPieces(mol: Molecule, selection: number[], scope: MoveScope): { kind: PieceKind; pieces: number[][] } | null {
+  const sel = [...new Set(selection)];
+  if (sel.length < 2) return null;
+  if (sel.length === 2) {
+    const [a, b] = sel;
+    const A = sideOf(mol, b, a);
+    // in a ring (or two atoms of one molecule that are not bonded) the sides overlap: no clean split
+    if (!A.includes(b)) {
+      const B = sideOf(mol, a, b);
+      if (!B.some((i) => A.includes(i)) && (A.length > 1 || B.length > 1)) return { kind: 'sides', pieces: [A, B] };
+    }
+    return null;
+  }
+  if (scope === 'group' && mol.groups.length) {
+    const seen = new Map<string, number[]>();
+    for (const i of sel) {
+      const g = groupOf(mol, i);
+      const key = g >= 0 ? `g${g}` : `a${i}`;
+      if (!seen.has(key)) seen.set(key, g >= 0 ? [...mol.groups[g].atoms] : [i]);
+    }
+    const pieces = [...seen.values()];
+    return pieces.length > 1 && pieces.some((p) => p.length > 1) ? { kind: 'groups', pieces } : null;
+  }
+  const done = new Set<number>();
+  const pieces: number[][] = [];
+  for (const i of sel) {
+    if (done.has(i)) continue;
+    const piece = connectedAtoms(mol, [i]);
+    piece.forEach((j) => done.add(j));
+    pieces.push(piece);
+  }
+  return pieces.length > 1 ? { kind: 'molecules', pieces } : null;
+}
+
+/**
+ * Scale the gaps between rigid pieces about `center`: each piece moves as a whole, so that the middle of its
+ * selected atoms scales by `factor` (along `axis` only, when given). Bond lengths and angles inside each piece stay.
+ */
+export function scalePieces(mol: Molecule, pieces: number[][], selection: number[], center: Vec3, factor: number, axis?: Vec3): Molecule {
+  const sel = new Set(selection);
+  const u = axis ? normalize(axis) : null;
+  let m = mol;
+  for (const piece of pieces) {
+    const own = piece.filter((i) => sel.has(i));
+    let d = sub(centroid(mol.atoms, own.length ? own : piece), center);
+    if (u) d = scale(u, dot(d, u));
+    m = translateAtoms(m, piece, scale(d, factor - 1));
+  }
+  return m;
+}
+
+/** Two selected atoms that are not bonded but sit in separate molecules (G then B pulls the molecules apart). */
+export function separatePair(mol: Molecule, selection: number[]): [number, number] | null {
+  if (selection.length !== 2 || selectedBond(mol, selection)) return null;
+  const [a, b] = selection;
+  return connectedAtoms(mol, [a]).includes(b) ? null : [a, b];
 }
 
 function endSet(mol: Molecule, mode: EndMode, end: number, attached: number[], keep: number[]): number[] {
