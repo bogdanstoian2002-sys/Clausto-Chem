@@ -1,9 +1,9 @@
-import { type WaveEntry, useShownVolume, useShownWave, useVolumes } from '@clausto/viewport';
+import { type VolumeEntry, type WaveEntry, useShownVolume, useShownWave, useVolumes } from '@clausto/viewport';
 import { EyeIcon, EyeOffIcon, XIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { type FchkFile, HARTREE_TO_EV, isSigned } from '@clausto/io';
 import { defaultIso } from './cube';
-import { type Spin, forgetCheckpoint, isOpenShell, moKey, occupation, orbitalLabel, selectionLabel, showFromCheckpoint } from './checkpoint';
+import { type Spin, forgetCheckpoint, isOpenShell, mapPotential, moKey, occupation, orbitalLabel, selectionLabel, showFromCheckpoint } from './checkpoint';
 
 // the isovalue slider is logarithmic: 1e-4 … 0.5
 const LO = Math.log10(1e-4);
@@ -111,6 +111,68 @@ function OrbitalLadder({ tab, wave }: { tab: number; wave: WaveEntry }) {
   );
 }
 
+/** Colour the density surface by the electrostatic potential: the switch, the colour scale and its range. */
+function EspControls({ tab, wave, v }: { tab: number; wave: WaveEntry; v: VolumeEntry }) {
+  const { update, updateWave } = useVolumes.getState();
+  const on = !!wave.esp;
+  const stale = on && (!v.mapped || v.mapped.iso !== v.iso);
+  const busy = wave.espProgress !== undefined;
+  useEffect(() => {
+    if (!stale || busy) return;
+    // after the isovalue settles, compute the potential on the new surface (one at a time)
+    const t = setTimeout(() => void mapPotential(tab), 350);
+    return () => clearTimeout(t);
+  }, [stale, busy, tab, v.iso]);
+  const range = v.mapped?.range;
+  return (
+    <>
+      <label className="row-inline" title="The electrostatic potential on the density surface: red where it is negative (electron rich), blue where it is positive">
+        <input
+          id="esp-toggle"
+          type="checkbox"
+          checked={on}
+          onChange={(e) => {
+            updateWave(tab, { esp: e.target.checked });
+            if (!e.target.checked) update(tab, { mapped: undefined });
+          }}
+        />
+        Colour by potential (MEP)
+      </label>
+      {on && wave.espProgress !== undefined && (
+        <div className="mo-progress" role="status">
+          Computing the potential… {Math.round(wave.espProgress * 100)}%
+          <progress max={1} value={wave.espProgress} />
+        </div>
+      )}
+      {on && range !== undefined && (
+        <div className="esp-scale">
+          <div className="esp-bar" aria-hidden />
+          <div className="row-inline esp-ends">
+            <span className="mono">−{range}</span>
+            <span className="mono ml-auto">+{range}</span>
+          </div>
+          <label className="row-inline">
+            <span>Range ±</span>
+            <input
+              id="esp-range"
+              type="number"
+              min={0.001}
+              max={1}
+              step={0.005}
+              value={range}
+              onChange={(e) => {
+                const r = +e.target.value;
+                if (r > 0 && v.mapped) update(tab, { mapped: { ...v.mapped, range: r } });
+              }}
+            />
+            <span className="muted">a.u.</span>
+          </label>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** On the 3D view, top left: the surface from a .cube or .fchk file, with its isovalue, opacity, orbital and visibility. */
 export function VolumePanel() {
   const shown = useShownVolume();
@@ -171,6 +233,7 @@ export function VolumePanel() {
           </span>
         )
       )}
+      {wave && v?.source === 'density' && <EspControls tab={tab} wave={wave} v={v} />}
       {v && (
         <>
           <label className="row-inline" title={v.signed ? 'Surfaces at +value (blue) and −value (red)' : 'Surface at this density'}>

@@ -95,7 +95,7 @@ export function shellFunctions(l: number, pure: boolean): Monomial[][] {
 export const basisCount = (shells: BasisShell[]) => shells.reduce((n, s) => n + (s.pure && s.l >= 2 ? 2 * s.l + 1 : ((s.l + 1) * (s.l + 2)) / 2), 0);
 
 /** A shell made ready to evaluate: primitive weights with every normalization folded in, and how far out it matters. */
-interface PreparedShell {
+export interface PreparedShell {
   l: number;
   x: number;
   y: number;
@@ -111,7 +111,7 @@ interface PreparedShell {
 
 const CUTOFF = 1e-9;
 
-function prepare(shells: BasisShell[]): PreparedShell[] {
+export function prepareShells(shells: BasisShell[]): PreparedShell[] {
   let first = 0;
   return shells.map((s) => {
     const { l } = s;
@@ -220,7 +220,7 @@ const pointAt = (g: Grid, i: number, j: number, k: number): Vec3 => [
 
 /** The values of basis functions at one point (bohr), for checks. */
 export function basisValues(shells: BasisShell[], point: Vec3): Float64Array {
-  const ev = makeEvaluator(prepare(shells), basisCount(shells));
+  const ev = makeEvaluator(prepareShells(shells), basisCount(shells));
   ev.out.fill(0);
   ev.at(point[0], point[1], point[2]);
   return ev.out;
@@ -228,7 +228,7 @@ export function basisValues(shells: BasisShell[], point: Vec3): Float64Array {
 
 /** One orbital, Σ c_μ χ_μ, on the grid. */
 export function orbitalJob(shells: BasisShell[], coefficients: ArrayLike<number>, grid: Grid): GridJob {
-  const prepared = prepare(shells);
+  const prepared = prepareShells(shells);
   const ev = makeEvaluator(prepared, basisCount(shells));
   const [, n1, n2] = grid.n;
   const values = new Float32Array(grid.n[0] * n1 * n2);
@@ -256,7 +256,7 @@ export function orbitalJob(shells: BasisShell[], coefficients: ArrayLike<number>
  */
 export function densityJob(shells: BasisShell[], coefficients: ArrayLike<number>, occupations: { orbital: number; n: number }[], grid: Grid): GridJob {
   const nbasis = basisCount(shells);
-  const prepared = prepare(shells);
+  const prepared = prepareShells(shells);
   const ev = makeEvaluator(prepared, nbasis);
   const [, n1, n2] = grid.n;
   const values = new Float32Array(grid.n[0] * n1 * n2);
@@ -311,7 +311,7 @@ export function gridAround(positions: Vec3[], margin = 6.5, points = 80 ** 3, mi
 }
 
 /** The 1D overlap ∫ (x−A)^i (x−B)^j e^(−a(x−A)² − b(x−B)²) dx for all i ≤ imax, j ≤ jmax (Obara–Saika). */
-function overlap1d(a: number, b: number, A: number, B: number, imax: number, jmax: number): number[][] {
+export function overlap1d(a: number, b: number, A: number, B: number, imax: number, jmax: number): number[][] {
   const p = a + b;
   const P = (a * A + b * B) / p;
   const s: number[][] = Array.from({ length: imax + 1 }, () => new Array(jmax + 1).fill(0));
@@ -327,7 +327,7 @@ function overlap1d(a: number, b: number, A: number, B: number, imax: number, jma
 
 /** The overlap matrix ⟨χ_μ|χ_ν⟩ of the basis, row after row: 1 on the diagonal when the normalization is right. */
 export function overlapMatrix(shells: BasisShell[]): Float64Array {
-  const prepared = prepare(shells);
+  const prepared = prepareShells(shells);
   const n = basisCount(shells);
   const S = new Float64Array(n * n);
   for (const s1 of prepared)

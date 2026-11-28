@@ -337,6 +337,7 @@ export function CalcGuide() {
                   <input type="checkbox" checked={c.checkpoint} onChange={(e) => set({ checkpoint: e.target.checked })} className="accent-primary" />
                   Save a checkpoint file (%chk) for restarts and orbital pictures
                 </label>
+                {c.checkpoint && <span>After the run, formchk job.chk job.fchk and open the .fchk here to see any orbital or the density.</span>}
                 <span>
                   Use the cores of one node on a cluster. About {memHint} GB suits {est.basisFunctions} basis functions.
                 </span>

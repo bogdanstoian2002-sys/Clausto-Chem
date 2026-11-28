@@ -1,6 +1,6 @@
-import { type Grid, type Vec3, densityJob, distance, gridAround, moleculeFromAtoms, orbitalJob } from '@clausto/core';
+import { type Grid, type Vec3, densityJob, densityMatrix, distance, espJob, gridAround, moleculeFromAtoms, orbitalJob } from '@clausto/core';
 import { BOHR_TO_ANGSTROM, type CubeFile, type FchkFile, parseFchk } from '@clausto/io';
-import { type WaveEntry, useEditor, useVolumes } from '@clausto/viewport';
+import { type WaveEntry, isosurface, useEditor, useVolumes } from '@clausto/viewport';
 import { defaultIso } from './cube';
 import type { OrbitalReply, OrbitalRequest } from './orbitalWorker';
 import { type Spin, moKey, occupation, selectionLabel } from './orbitalNames';
@@ -10,7 +10,7 @@ export * from './orbitalNames';
 const POINTS: Record<WaveEntry['quality'], number> = { coarse: 50 ** 3, medium: 80 ** 3, fine: 110 ** 3 };
 
 /** What to compute for a selection: one orbital, or a density over occupied orbitals. */
-function requestFor(f: FchkFile, key: string, grid: Grid): OrbitalRequest {
+function requestFor(f: FchkFile, key: string, grid: Grid): OrbitalRequest & { kind: 'mo' | 'density' } {
   if (key.startsWith('mo:')) {
     const [, spin, i] = key.split(':');
     const set = spin === 'beta' && f.beta ? f.beta : f.alpha;
@@ -80,21 +80,99 @@ function inWorker(req: OrbitalRequest, onProgress: (p: number) => void, isStale:
   });
 }
 
-/** Fill the grid on this thread, a few planes at a time so the app stays responsive. */
+/** Compute on this thread, a slice at a time so the app stays responsive. */
 async function onThisThread(req: OrbitalRequest, onProgress: (p: number) => void, isStale: () => boolean): Promise<Float32Array | null> {
-  const { grid } = req;
-  const job = req.kind === 'mo' ? orbitalJob(req.shells, req.coefficients, grid) : densityJob(req.shells, req.coefficients, req.occupations ?? [], grid);
+  let fill: (k: number) => void;
+  let total: number;
+  let values: Float32Array;
+  if (req.kind === 'esp') {
+    const job = espJob(req.shells, req.density, req.nuclei, req.points);
+    total = Math.ceil(job.values.length / 64);
+    fill = (k) => job.fill(64 * k, 64 * k + 64);
+    values = job.values;
+  } else {
+    const job = req.kind === 'mo' ? orbitalJob(req.shells, req.coefficients, req.grid) : densityJob(req.shells, req.coefficients, req.occupations ?? [], req.grid);
+    total = req.grid.n[0];
+    fill = job.fill;
+    values = job.values;
+  }
   let last = performance.now();
-  for (let i = 0; i < grid.n[0]; i++) {
-    job.fill(i);
+  for (let k = 0; k < total; k++) {
+    fill(k);
     if (performance.now() - last > 60) {
-      onProgress((i + 1) / grid.n[0]);
+      onProgress((k + 1) / total);
       await new Promise((r) => setTimeout(r, 0));
       if (isStale()) return null;
       last = performance.now();
     }
   }
-  return job.values;
+  return values;
+}
+
+/** The total density matrix: occupied orbitals with their electrons (α and β together for unrestricted runs). */
+function totalDensity(f: FchkFile): Float64Array {
+  const occ = (spin: Spin, count: number) => Array.from({ length: count }, (_, i) => ({ orbital: i, n: occupation(f, spin, i) }));
+  const P = densityMatrix(f.alpha.coefficients, f.nbasis, occ('alpha', f.alphaElectrons));
+  if (f.beta) {
+    const Pb = densityMatrix(f.beta.coefficients, f.nbasis, occ('beta', f.betaElectrons));
+    for (let k = 0; k < P.length; k++) P[k] += Pb[k];
+  }
+  return P;
+}
+
+const densities = new WeakMap<FchkFile, Float64Array>();
+const espRunning = new Map<number, number>();
+
+/** A tidy colour range for potentials from lo to hi: symmetric, two significant figures. */
+export function niceRange(lo: number, hi: number): number {
+  const m = Math.max(Math.abs(lo), Math.abs(hi), 1e-4);
+  const e = 10 ** Math.floor(Math.log10(m) - 1);
+  return +(Math.ceil(m / e) * e).toPrecision(2);
+}
+
+/**
+ * Colour the tab's density surface by the electrostatic potential (the MEP), computed at each vertex of the surface
+ * at the current isovalue. Call again after the isovalue changes.
+ */
+export async function mapPotential(tab: number): Promise<void> {
+  const vols = useVolumes.getState();
+  const wave = vols.waves[tab];
+  const v = vols.byTab[tab];
+  if (!wave || !v || v.source !== 'density') return;
+  const me = ++ticket;
+  espRunning.set(tab, me);
+  const f = wave.fchk;
+  const iso = v.iso;
+  const mesh = isosurface(v.cube.fields[0], v.cube.n, iso, v.cube.origin, v.cube.axes);
+  const points = Float64Array.from(mesh.positions, (x) => x / BOHR_TO_ANGSTROM);
+  let P = densities.get(f);
+  if (!P) {
+    P = totalDensity(f);
+    densities.set(f, P);
+  }
+  const nuclei = f.atoms.map((a, k) => ({ charge: f.nuclearCharges[k] ?? 0, position: a.position.map((x) => x / BOHR_TO_ANGSTROM) as Vec3 }));
+  const isStale = () => espRunning.get(tab) !== me || useVolumes.getState().byTab[tab]?.source !== 'density' || !useVolumes.getState().waves[tab]?.esp;
+  const onProgress = (p: number) => useVolumes.getState().updateWave(tab, { espProgress: p });
+  vols.updateWave(tab, { espProgress: 0 });
+  const req: OrbitalRequest = { kind: 'esp', shells: f.shells, density: P, nuclei, points };
+  const values = (await inWorker(req, onProgress, isStale)) ?? (isStale() ? null : await onThisThread(req, onProgress, isStale));
+  const stale = isStale();
+  if (espRunning.get(tab) === me) {
+    espRunning.delete(tab);
+    useVolumes.getState().updateWave(tab, { espProgress: undefined });
+  }
+  if (!values || stale) return;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const x of values) {
+    if (x < lo) lo = x;
+    if (x > hi) hi = x;
+  }
+  const now = useVolumes.getState().byTab[tab];
+  if (!now || now.iso !== iso) return;
+  // keep a range the person set, when there was one
+  const range = now.mapped?.range && now.mapped.label === 'potential' ? now.mapped.range : niceRange(lo, hi);
+  useVolumes.getState().update(tab, { mapped: { iso, values, range, label: 'potential' } });
 }
 
 /** Computed grids, by tab, then by selection and quality; a few per tab so going back to an orbital is instant. */

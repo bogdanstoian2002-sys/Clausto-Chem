@@ -465,6 +465,16 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   await page.waitForFunction(() => /^±/.test(document.querySelector('#iso-value')?.textContent ?? '±') === false, null, { timeout: 10000 }).catch(() => {});
   const iso = await page.locator('#iso-value').textContent().catch(() => '');
   check('Density draws the electron density at 0.0004', iso === '4.0e-4', iso);
+  await page.locator('#esp-toggle').check();
+  await page.waitForFunction(() => document.documentElement.dataset.surfaceColored === 'true', null, { timeout: 15000 }).catch(() => {});
+  const colored = await page.evaluate(() => document.documentElement.dataset.surfaceColored);
+  const range = await page.locator('#esp-range').inputValue().catch(() => '');
+  check('Colour by potential maps the electrostatic potential onto the density', colored === 'true' && +range > 0, `coloured ${colored}, range ±${range}`);
+  await page.locator('#iso-slider').fill('400');
+  await page.waitForFunction(() => document.documentElement.dataset.surfaceColored === 'false', null, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction(() => document.documentElement.dataset.surfaceColored === 'true', null, { timeout: 15000 }).catch(() => {});
+  const recolored = await page.evaluate(() => document.documentElement.dataset.surfaceColored);
+  check('after the isovalue changes, the potential is computed again on the new surface', recolored === 'true', recolored);
   if (outDir) await page.screenshot({ path: join(outDir, 'clausto-fchk.png') });
   await page.getByRole('button', { name: 'Remove the surface' }).click();
   check('the checkpoint surface can be removed', !(await page.locator('.volume-panel').count()));

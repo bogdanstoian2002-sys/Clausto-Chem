@@ -261,11 +261,11 @@ export const TOOLS: ToolDef[] = [
     name: 'show_surface',
     title: 'Show an orbital or density surface',
     description:
-      'For a .fchk (formatted checkpoint) opened on this tab: compute and draw a molecular orbital or the electron / spin density as a surface on the molecule, as GaussView does (blue +, red −). what: "HOMO", "LUMO", "HOMO-1", "LUMO+2", an MO number, "density" or "spin". Also sets the isovalue (0.02 is usual for orbitals, 0.0004 for the density), the opacity, hides or removes the surface (this also works for a .cube). With no arguments it lists the orbitals near the gap with their energies.',
+      'For a .fchk (formatted checkpoint) opened on this tab: compute and draw a molecular orbital or the electron / spin density as a surface on the molecule, as GaussView does (blue +, red −). what: "HOMO", "LUMO", "HOMO-1", "LUMO+2", an MO number, "density", "spin", or "esp" for the density coloured by the electrostatic potential (the MEP map: red negative, blue positive). Also sets the isovalue (0.02 is usual for orbitals, 0.0004 for the density), the opacity, hides or removes the surface (this also works for a .cube). With no arguments it lists the orbitals near the gap with their energies.',
     inputSchema: {
       type: 'object',
       properties: {
-        what: { type: 'string', description: 'HOMO, LUMO, HOMO-n, LUMO+n, an MO number (1-based), density or spin' },
+        what: { type: 'string', description: 'HOMO, LUMO, HOMO-n, LUMO+n, an MO number (1-based), density, spin or esp' },
         spin: { type: 'string', enum: ['alpha', 'beta'], description: 'For unrestricted (UHF, UB3LYP) checkpoints: which orbitals (default alpha)' },
         isovalue: { type: 'number', minimum: 0.00001, maximum: 0.5 },
         opacity: { type: 'number', minimum: 0.2, maximum: 1 },

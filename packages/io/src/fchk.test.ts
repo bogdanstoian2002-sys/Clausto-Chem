@@ -18,6 +18,7 @@ describe('parseFchk', () => {
     expect(Array.from(f.alpha.energies)).toEqual([-0.578, 0.67]);
     expect(f.alpha.coefficients[2]).toBeCloseTo(1.21146407, 8);
     expect(f.beta).toBeUndefined();
+    expect(f.nuclearCharges).toEqual([1, 1]);
     expect(f.alphaElectrons).toBe(1);
     expect(f.energy).toBeCloseTo(-1.116714325063, 10);
   });

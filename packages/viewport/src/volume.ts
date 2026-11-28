@@ -17,6 +17,11 @@ export interface VolumeEntry {
   opacity: number;
   /** For a surface computed from a checkpoint: what it shows, e.g. "mo:alpha:24", "density". */
   source?: string;
+  /**
+   * A value per vertex of the surface at isovalue iso (e.g. the electrostatic potential on the density), drawn as
+   * colours from red (−range) to blue (+range).
+   */
+  mapped?: { iso: number; values: Float32Array; range: number; label: string };
 }
 
 /** A checkpoint's orbitals, from which surfaces are computed on demand. */
@@ -29,6 +34,10 @@ export interface WaveEntry {
   progress?: number;
   /** Points on the grid: 'coarse' ≈ 50³, 'medium' ≈ 80³, 'fine' ≈ 110³. */
   quality: 'coarse' | 'medium' | 'fine';
+  /** Colour the density surface by the electrostatic potential. */
+  esp?: boolean;
+  /** 0…1 while the potential is being computed. */
+  espProgress?: number;
 }
 
 /** Surfaces by tab id: each tab can show one grid, and keeps it while another tab is shown. */

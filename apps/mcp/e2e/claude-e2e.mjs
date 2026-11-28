@@ -155,6 +155,9 @@ await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'h2.
 await page.waitForSelector('.mo-ladder', { timeout: 10000 });
 r = await call('show_surface', { what: 'LUMO', isovalue: 0.05 });
 check('show_surface draws the LUMO from the .fchk and lists the orbitals', !r.isError && /Showing LUMO \(MO 2\) from h2\.fchk at isovalue ±0\.050/.test(r.text) && /HOMO \(MO 1\) -15\.73 eV, 2 e/.test(r.text), r.text.replace(/\n/g, ' / '));
+r = await call('show_surface', { what: 'esp' });
+check('show_surface esp colours the density by the potential', !r.isError && /Showing Electron density/.test(r.text) && /Coloured by the electrostatic potential \(MEP\): -?\d/.test(r.text), r.text.replace(/\n/g, ' / ').slice(0, 220));
+r = await call('show_surface', { what: 'LUMO', isovalue: 0.05 });
 r = await call('get_scene', { include_atoms: false });
 check('get_scene mentions the surface', /Surface: LUMO \(MO 2\) from h2\.fchk at ±0\.050/.test(r.text), (/^Surface: .*$/m.exec(r.text) ?? [''])[0]);
 check('no page errors', errors.length === 0, errors.join(' | '));

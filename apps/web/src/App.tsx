@@ -891,6 +891,7 @@ const HOW_TO: [string, string][] = [
   ['Set up a Gaussian calculation', 'Build tab > Gaussian job > Calculation guide: pick optimization, frequencies, a scan, UV-Vis… and a method, read what each does and a rough time, then put the line in the .gjf.'],
   ['Bring a molecule into another', 'Select atoms, Ctrl+C, switch tab, Ctrl+V. Pasting .xyz or Gaussian input text copied from another program works too.'],
   ['Read UV-Vis, NMR or charges', 'Open the .log of a TD, NMR or Pop job: the Results tab shows the UV-Vis spectrum (click a state for its orbital excitations), shifts vs. TMS (click to select the atoms) and charges (tick Colour atoms by charge).'],
+  ['Make an electrostatic potential map', 'Open the .fchk, click Density in the panel on the view, then tick Colour by potential (MEP): red is electron rich, blue electron poor. Range ± sets the colour scale.'],
   ['See a HOMO, LUMO or density', 'Open the .fchk (formchk job.chk makes it): the HOMO appears, and the panel on the view lists every orbital by energy; click one, or Density. Blue is +, red is −; drag Isovalue to grow or shrink the lobes. A .cube from cubegen opens the same way.'],
   ['Make a structure symmetric', 'The point group shows under the formula in the Build tab. When the molecule is nearly more symmetric (within 0.1 Å), click "symmetrize to …" to make it exact.'],
   ['Make the other enantiomer', 'Ctrl+M (or the mirror button on the left) flips the molecule left to right. View > Stereo labels shows R / S and E / Z, so you can check which one you have.'],

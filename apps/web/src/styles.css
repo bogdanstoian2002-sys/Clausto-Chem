@@ -310,5 +310,9 @@ button.broom { font-weight: 600; }
 .mo-row .mo-num, .mo-row .mo-e { font-family: ui-monospace, Menlo, Consolas, monospace; text-align: right; }
 .mo-row .mo-occ { color: var(--primary); text-align: center; letter-spacing: -1px; }
 .mo-progress { display: grid; gap: 2px; color: var(--muted-foreground); }
+.esp-scale { display: grid; gap: 2px; }
+.esp-bar { height: 8px; border-radius: 4px; background: linear-gradient(90deg, hsl(0 85% 50%), hsl(60 85% 50%), hsl(120 85% 50%), hsl(180 85% 50%), hsl(240 85% 50%)); }
+.esp-scale input[type=number] { width: 64px; font-size: 11.5px; padding: 1px 4px; }
+.volume-panel input[type=checkbox] { accent-color: var(--primary); }
 .mo-progress progress { width: 100%; height: 4px; accent-color: var(--primary); }
 @media (max-width: 767px) { .volume-panel { width: 190px; top: 6px; left: 6px; } .mo-ladder { max-height: 130px; } }

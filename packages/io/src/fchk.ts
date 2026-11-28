@@ -16,6 +16,8 @@ export interface FchkFile {
   basisName: string;
   /** Atoms, positions in Å. */
   atoms: Atom[];
+  /** Nuclear charges (smaller than the atomic number where an ECP replaces core electrons). */
+  nuclearCharges: number[];
   charge: number;
   multiplicity: number;
   alphaElectrons: number;
@@ -105,6 +107,7 @@ export function parseFchk(text: string): FchkFile {
     method,
     basisName,
     atoms,
+    nuclearCharges: arrays.get('Nuclear charges') ?? numbers,
     charge: scalars.get('Charge') ?? 0,
     multiplicity: scalars.get('Multiplicity') ?? 1,
     alphaElectrons: scalars.get('Number of alpha electrons') ?? 0,

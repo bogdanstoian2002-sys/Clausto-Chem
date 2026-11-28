@@ -1,6 +1,6 @@
 /** Runs Claude's tool calls (see @clausto/ai TOOLS) on the open molecule. Atom numbers in and out are 1-based. */
 import { exportGlb, exportStill, openTabs, stereoOf, useDisplay, useEditor, useVolumes, type RenderStyle } from '@clausto/viewport';
-import { forgetCheckpoint, frontierList, parseSelection, selectionLabel, showFromCheckpoint, type Spin } from '../checkpoint';
+import { forgetCheckpoint, frontierList, mapPotential, parseSelection, selectionLabel, showFromCheckpoint, type Spin } from '../checkpoint';
 import { TMS_DEFAULT, excitations, homoNumber, nmrPeaks, scanPoints } from '../spectra';
 import {
   FRAGMENTS,
@@ -532,9 +532,16 @@ export const HANDLERS: Record<string, Handler> = {
     const what = str(a.what).trim();
     if (what) {
       if (!wave) throw new Error('No .fchk is open on this tab. Ask for the formatted checkpoint (formchk job.chk job.fchk) and open it, or open a .cube from cubegen.');
-      const key = parseSelection(wave.fchk, what, spin);
+      const mep = /^(esp|mep|(electrostatic\s*)?potential)$/i.test(what);
+      const key = mep ? 'density' : parseSelection(wave.fchk, what, spin);
       await showFromCheckpoint(tab, key);
       if (vols().waves[tab]?.selected !== key || vols().byTab[tab]?.source !== key) throw new Error('The surface was not finished: something else was picked meanwhile');
+      if (mep) {
+        vols().updateWave(tab, { esp: true });
+        const iso = num(a.isovalue);
+        if (iso !== undefined) vols().update(tab, { iso });
+        await mapPotential(tab);
+      } else if (key === 'density' && vols().waves[tab]?.esp) vols().updateWave(tab, { esp: false });
     }
     const v = vols().byTab[tab];
     const iso = num(a.isovalue);
@@ -548,6 +555,16 @@ export const HANDLERS: Record<string, Handler> = {
     if (now) {
       const shows = w && now.source ? selectionLabel(w.fchk, now.source) : now.cube.orbitals?.length ? `MO ${now.cube.orbitals[now.field]}` : now.signed ? 'an orbital' : 'a density';
       lines.push(`Showing ${shows} from ${now.name} at isovalue ${now.signed ? '±' : ''}${now.iso.toPrecision(2)}, opacity ${now.opacity}${now.visible ? '' : ' (hidden)'}.`);
+      const m = now.mapped;
+      if (m && m.iso === now.iso) {
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (const x of m.values) {
+          lo = Math.min(lo, x);
+          hi = Math.max(hi, x);
+        }
+        lines.push(`Coloured by the electrostatic potential (MEP): ${lo.toFixed(4)} to ${hi.toFixed(4)} a.u. on the surface, colour scale ±${m.range} (red negative, electron rich; blue positive).`);
+      }
     }
     if (w) lines.push(`Orbitals${w.fchk.beta ? ` (${spin})` : ''}: ${frontierList(w.fchk, spin)}.`);
     return lines.join('\n');

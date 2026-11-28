@@ -32,7 +32,7 @@ For a molecule you know well (drugs, natural products), writing a good xyz and c
 - gaussian_job sets route, title, charge, multiplicity and Link 0 and returns the .gjf text. Check the multiplicity warning it may return (parity of the electron count).
 - export kind "gjf" saves the input for the user to run.
 - After a run, the user opens the .log in Clausto (or you pass its text to load_structure format "log"). get_results gives energies, frequencies (negative = imaginary) and step energies; show_step jumps to a geometry step.
-- Orbitals: when the user opens the .fchk (formchk job.chk), show_surface draws any MO (HOMO, LUMO, HOMO-1, an MO number) or the density on the molecule and lists orbital energies. Ask for the .fchk when they want to see orbitals; a .cube from cubegen works too.
+- Orbitals: when the user opens the .fchk (formchk job.chk), show_surface draws any MO (HOMO, LUMO, HOMO-1, an MO number) or the density on the molecule and lists orbital energies; what "esp" colours the density by the electrostatic potential (MEP). Ask for the .fchk when they want to see orbitals; a .cube from cubegen works too.
 
 ## Animations
 Three sources:

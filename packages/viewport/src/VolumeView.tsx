@@ -14,6 +14,24 @@ function geometryFor(mesh: { positions: Float32Array; indices: Uint32Array }) {
   return g;
 }
 
+/** GaussView's potential colours: red at −range (electron rich), through yellow and green, to blue at +range. */
+export function rainbow(value: number, range: number, out: THREE.Color): THREE.Color {
+  const x = Math.min(1, Math.max(0, (value + range) / (2 * range)));
+  return out.setHSL((x * 240) / 360, 0.85, 0.5, THREE.SRGBColorSpace);
+}
+
+function colorsFor(values: Float32Array, range: number): THREE.BufferAttribute {
+  const c = new THREE.Color();
+  const out = new Float32Array(values.length * 3);
+  values.forEach((v, i) => {
+    rainbow(v, range, c);
+    out[3 * i] = c.r;
+    out[3 * i + 1] = c.g;
+    out[3 * i + 2] = c.b;
+  });
+  return new THREE.BufferAttribute(out, 3);
+}
+
 /** The shown tab's orbital or density surface (from a .cube file). */
 export function VolumeView() {
   const shown = useShownVolume();
@@ -22,11 +40,17 @@ export function VolumeView() {
     if (!v) return null;
     const values = v.cube.fields[v.field] ?? v.cube.fields[0];
     const make = (sign: 1 | -1) => geometryFor(isosurface(values, v.cube.n, v.iso, v.cube.origin, v.cube.axes, sign));
-    return { plus: make(1), minus: v.signed ? make(-1) : null };
-  }, [v?.cube, v?.field, v?.iso, v?.signed]); // eslint-disable-line react-hooks/exhaustive-deps
+    const plus = make(1);
+    // a value per vertex (the potential on the density) colours the surface, when it was computed for this isovalue
+    const m = v.mapped;
+    const colored = !v.signed && !!m && m.iso === v.iso && m.values.length === plus.getAttribute('position').count;
+    if (colored) plus.setAttribute('color', colorsFor(m.values, m.range));
+    return { plus, minus: v.signed ? make(-1) : null, colored };
+  }, [v?.cube, v?.field, v?.iso, v?.signed, v?.mapped]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // how many triangles are drawn (tests read it)
     document.documentElement.dataset.surfaceTriangles = String(geoms ? ((geoms.plus.index?.count ?? 0) + (geoms.minus?.index?.count ?? 0)) / 3 : 0);
+    document.documentElement.dataset.surfaceColored = String(!!geoms?.colored);
     return () => {
       geoms?.plus.dispose();
       geoms?.minus?.dispose();
@@ -34,13 +58,23 @@ export function VolumeView() {
   }, [geoms]);
   if (!v || !geoms || !v.visible) return null;
   const transparent = v.opacity < 0.99;
-  const material = (color: string) => (
-    <meshStandardMaterial color={color} roughness={0.35} metalness={0.05} side={THREE.DoubleSide} transparent={transparent} opacity={v.opacity} depthWrite={!transparent} />
+  const material = (color: string, vertexColors = false) => (
+    <meshStandardMaterial
+      key={vertexColors ? 'mapped' : 'plain'}
+      color={color}
+      vertexColors={vertexColors}
+      roughness={0.35}
+      metalness={0.05}
+      side={THREE.DoubleSide}
+      transparent={transparent}
+      opacity={v.opacity}
+      depthWrite={!transparent}
+    />
   );
   return (
     <group>
       <mesh geometry={geoms.plus} renderOrder={transparent ? 2 : 0}>
-        {material(v.signed ? COLORS.plus : COLORS.density)}
+        {geoms.colored ? material('#ffffff', true) : material(v.signed ? COLORS.plus : COLORS.density)}
       </mesh>
       {geoms.minus && (
         <mesh geometry={geoms.minus} renderOrder={transparent ? 2 : 0}>
