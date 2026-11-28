@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { ExcitedState } from '@clausto/io';
-import { excitations, nmrPeaks, orbitalName, uvVisCurve, uvVisRange } from './spectra';
+import { parseGaussianLog, type ExcitedState } from '@clausto/io';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { excitations, nmrPeaks, orbitalName, scanPoints, uvVisCurve, uvVisRange } from './spectra';
 
 const state = (energyEv: number, f: number, transitions: ExcitedState['transitions'] = [], label = 'Singlet-A'): ExcitedState => ({ state: 1, label, energyEv, wavelengthNm: 1239.84198 / energyEv, f, transitions });
 
@@ -44,5 +46,16 @@ describe('NMR', () => {
     expect(peaks[0].shift).toBeCloseTo(22.47);
     expect(peaks[2].shift).toBeCloseTo(1.85);
     expect(peaks[3].shift).toBeUndefined();
+  });
+});
+
+describe('relaxed scan', () => {
+  it('measures the scanned bond on each optimised point, energies vs the lowest', () => {
+    const log = parseGaussianLog(readFileSync(join(__dirname, '..', '..', '..', 'packages', 'io', 'fixtures', 'scan-h2-synthetic.log'), 'utf8'));
+    const pts = scanPoints(log);
+    expect(pts.map((p) => p.frame)).toEqual([1, 3, 5, 7]);
+    expect(pts.map((p) => +p.x.toFixed(2))).toEqual([0.7, 0.8, 0.9, 1]);
+    expect(pts[0].dE).toBe(0);
+    expect(pts[3].dE).toBeCloseTo(0.019 * 627.5095, 1);
   });
 });

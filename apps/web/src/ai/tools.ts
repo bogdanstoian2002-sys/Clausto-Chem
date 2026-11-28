@@ -1,6 +1,6 @@
 /** Runs Claude's tool calls (see @clausto/ai TOOLS) on the open molecule. Atom numbers in and out are 1-based. */
 import { exportGlb, exportStill, openTabs, stereoOf, useDisplay, useEditor, type RenderStyle } from '@clausto/viewport';
-import { TMS_DEFAULT, excitations, homoNumber, nmrPeaks } from '../spectra';
+import { TMS_DEFAULT, excitations, homoNumber, nmrPeaks, scanPoints } from '../spectra';
 import {
   FRAGMENTS,
   angleDeg,
@@ -482,6 +482,11 @@ export const HANDLERS: Record<string, Handler> = {
       out.push(`Vibrations (${log.modes.length}${imag ? `, ${imag} imaginary` : ', no imaginary'}; number: cm-1 symmetry IR):`);
       out.push(log.modes.map((m, i) => `${i + 1}: ${m.frequency.toFixed(1)} ${m.symmetry || '?'} ${m.irIntensity?.toFixed(1) ?? '—'}`).join('\n'));
     } else out.push('No vibrations (not a freq job).');
+    const scan = scanPoints(log);
+    if (scan.length >= 2) {
+      const c = log.scans[0];
+      out.push(`Relaxed scan of ${c.kind === 'B' ? 'bond' : c.kind === 'A' ? 'angle' : 'dihedral'} ${c.atoms.map((x) => x + 1).join('-')} (${c.kind === 'B' ? 'Å' : '°'} : kcal/mol vs lowest, step): ${scan.map((p) => `${p.x.toFixed(c.kind === 'B' ? 3 : 1)}: ${p.dE.toFixed(2)} (${p.frame + 1})`).join(', ')}`);
+    }
     const homo = homoNumber(log);
     if (log.excited?.length) {
       out.push(`Excited states (${log.excited.length}; number: nm eV f label, main excitations):`);

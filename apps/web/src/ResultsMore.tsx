@@ -2,7 +2,7 @@ import { type MouseEvent, useEffect, useMemo, useState } from 'react';
 import { divergingColor, useAnnotations, useEditor } from '@clausto/viewport';
 import type { ChargeScheme, GaussianLog } from '@clausto/io';
 import { copy } from './clipboard';
-import { TMS_DEFAULT, excitations, homoNumber, nmrPeaks, uvVisCurve, uvVisRange } from './spectra';
+import { TMS_DEFAULT, excitations, homoNumber, nmrPeaks, scanPoints, uvVisCurve, uvVisRange } from './spectra';
 
 const atomName = (log: GaussianLog, mol: { atoms: { element: string }[] }, i: number) => `${mol.atoms[i]?.element ?? log.nmr.find((s) => s.atom === i)?.element ?? '?'}${i + 1}`;
 
@@ -275,6 +275,65 @@ export function ChargesSection({ log }: { log: GaussianLog }) {
           <span>+{range.toFixed(2)}</span>
         </div>
       )}
+    </div>
+  );
+}
+
+const SCAN_NAME = { B: 'bond', A: 'angle', D: 'dihedral' } as const;
+
+/**
+ * Relaxed scan (opt=modredundant … S): energy against the scanned bond, angle or dihedral, one dot per optimised
+ * point. Clicking a dot shows that geometry.
+ */
+export function ScanSection({ log, frame, onPick }: { log: GaussianLog; frame: number; onPick: (i: number) => void }) {
+  const pts = useMemo(() => scanPoints(log), [log]);
+  if (pts.length < 2) return null;
+  const scan = log.scans[0];
+  const unit = scan.kind === 'B' ? 'Å' : '°';
+  const what = `${SCAN_NAME[scan.kind]} ${scan.atoms.map((a) => a + 1).join('-')}`;
+  const W = 250;
+  const H = 120;
+  const L = 34;
+  const R = 8;
+  const T = 14;
+  const B = 20;
+  const xs = pts.map((p) => p.x);
+  const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+  const maxE = Math.max(...pts.map((p) => p.dE), 0.01);
+  const x = (v: number) => L + ((W - L - R) * (v - x0)) / (x1 - x0 || 1);
+  const y = (e: number) => T + ((H - T - B) * (maxE - e)) / maxE;
+  const path = pts.map((p, k) => `${k ? 'L' : 'M'}${x(p.x).toFixed(1)},${y(p.dE).toFixed(1)}`).join(' ');
+  const digits = scan.kind === 'B' ? 2 : 0;
+  const cur = pts.find((p) => p.frame === frame);
+  const top = pts.reduce((a, b) => (b.dE > a.dE ? b : a));
+  const rows = [`${what} (${unit})\tEnergy (kcal/mol, vs lowest)\tStep`, ...pts.map((p) => `${p.x.toFixed(4)}\t${p.dE.toFixed(3)}\t${p.frame + 1}`)];
+  return (
+    <div className="scan">
+      <h3 className="small">
+        Scan of the {what}: {pts.length} points
+        <span className="muted"> · highest {top.dE.toFixed(1)} kcal/mol at {top.x.toFixed(digits === 0 ? 0 : 2)} {unit}</span>
+      </h3>
+      <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Energy against the scanned ${what}: click a point to show that geometry`}>
+        <line x1={L} x2={W - R} y1={y(0)} y2={y(0)} className="grid" />
+        <text x={L - 3} y={y(maxE) + 4} className="tick" textAnchor="end">{maxE.toFixed(maxE < 10 ? 1 : 0)}</text>
+        <text x={L - 3} y={y(0) + 4} className="tick" textAnchor="end">0</text>
+        <text x={L} y={H - 5} className="tick">{x0.toFixed(digits)}{unit}</text>
+        <text x={W - R} y={H - 5} className="tick" textAnchor="end">{x1.toFixed(digits)}{unit}</text>
+        <path d={path} className="line" />
+        {pts.map((p) => (
+          <circle key={p.frame} cx={x(p.x)} cy={y(p.dE)} r={p.frame === frame ? 4.5 : 3} className={p.frame === frame ? 'dot on' : 'dot'} onClick={() => onPick(p.frame)} data-frame={p.frame}>
+            <title>{`${p.x.toFixed(digits + 2)} ${unit}: ${p.dE.toFixed(2)} kcal/mol (step ${p.frame + 1})`}</title>
+          </circle>
+        ))}
+        {cur && <line x1={x(cur.x)} x2={x(cur.x)} y1={T} y2={H - B} className="cursor" />}
+        <text x={W - R} y={T - 3} className="tick halo" textAnchor="end">ΔE, kcal/mol</text>
+      </svg>
+      <div className="row-inline small ir-controls">
+        {cur ? <span>Showing {cur.x.toFixed(digits + 2)} {unit}, {cur.dE.toFixed(2)} kcal/mol</span> : <span className="muted">Click a point to see that geometry</span>}
+        <button type="button" className="link small ml-auto" onClick={() => copy(rows.join('\n'), 'the scan (paste into Excel)')}>
+          Copy data
+        </button>
+      </div>
     </div>
   );
 }

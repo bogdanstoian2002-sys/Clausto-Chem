@@ -1,4 +1,5 @@
-import type { ExcitedState, GaussianLog, NmrShielding } from '@clausto/io';
+import { HARTREE_TO_KCAL, type ExcitedState, type GaussianLog, type NmrShielding } from '@clausto/io';
+import { angleDeg, dihedralDeg, distance } from '@clausto/core';
 
 /* ---------- UV-Vis (TD-DFT) ---------- */
 
@@ -99,4 +100,34 @@ export function nmrPeaks(nmr: NmrShielding[], reference: Partial<Record<string, 
     flush();
   }
   return out.sort((a, b) => a.element.localeCompare(b.element) || (b.shift ?? -b.shielding) - (a.shift ?? -a.shielding));
+}
+
+/* ---------- relaxed scans ---------- */
+
+export interface ScanPoint {
+  /** Index into log.frames of the optimised geometry. */
+  frame: number;
+  /** The scanned coordinate at that point: Å for a bond, degrees for an angle or dihedral. */
+  x: number;
+  /** Energy relative to the lowest point, kcal/mol. */
+  dE: number;
+}
+
+/**
+ * The points of a relaxed scan: each optimised geometry with the scanned coordinate measured on it and its energy
+ * relative to the lowest one. Dihedrals are unwrapped so a scan through 180° stays continuous.
+ */
+export function scanPoints(log: GaussianLog): ScanPoint[] {
+  const scan = log.scans?.[0];
+  if (!scan) return [];
+  const pts = log.frames.flatMap((f, frame) => {
+    if (!f.optimized || f.energy === undefined) return [];
+    const p = scan.atoms.map((i) => f.atoms[i]?.position);
+    if (p.some((x) => !x)) return [];
+    const x = scan.kind === 'B' ? distance(p[0], p[1]) : scan.kind === 'A' ? angleDeg(p[0], p[1], p[2]) : dihedralDeg(p[0], p[1], p[2], p[3]);
+    return [{ frame, x, e: f.energy }];
+  });
+  if (scan.kind === 'D') for (let k = 1; k < pts.length; k++) while (Math.abs(pts[k].x - pts[k - 1].x) > 180) pts[k].x += pts[k].x < pts[k - 1].x ? 360 : -360;
+  const min = Math.min(...pts.map((p) => p.e));
+  return pts.map((p) => ({ frame: p.frame, x: p.x, dE: (p.e - min) * HARTREE_TO_KCAL }));
 }

@@ -302,3 +302,19 @@ describe('excited states, NMR and charges', () => {
     expect(log.charges.APT).toBeUndefined();
   });
 });
+
+describe('relaxed scans', () => {
+  const scan = parseGaussianLog(readFileSync(join(__dirname, '..', 'fixtures', 'scan-h2-synthetic.log'), 'utf8'));
+  it('reads the scanned coordinate and marks each optimised point', () => {
+    expect(scan.scans).toEqual([{ kind: 'B', atoms: [0, 1], steps: 3, stepSize: 0.1 }]);
+    expect(scan.frames).toHaveLength(8);
+    expect(scan.frames.filter((f) => f.optimized).map((f) => f.energy)).toEqual([-1.117, -1.115, -1.108, -1.098]);
+  });
+  it('reads dihedral and angle scans, skipping frozen lines', () => {
+    const t = parseGaussianLog([' The following ModRedundant input section has been read:', ' B       1       2 F', ' D       1       2       3       4 S  36 10.0000', ' A 1 2 3 S 5 -2.0', '', ' Charge =  0 Multiplicity = 1'].join('\n'));
+    expect(t.scans).toEqual([
+      { kind: 'D', atoms: [0, 1, 2, 3], steps: 36, stepSize: 10 },
+      { kind: 'A', atoms: [0, 1, 2], steps: 5, stepSize: -2 },
+    ]);
+  });
+});

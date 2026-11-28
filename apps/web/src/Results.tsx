@@ -4,7 +4,7 @@ import { SkipBackIcon, SkipForwardIcon } from 'lucide-react';
 import { copy } from './clipboard';
 import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, type GaussianLog } from '@clausto/io';
 import { broadenIr, irPeaks, irRange, irTable, suggestedScale } from './irSpectrum';
-import { ChargesSection, NmrSection, UvVisSection } from './ResultsMore';
+import { ChargesSection, NmrSection, ScanSection, UvVisSection } from './ResultsMore';
 
 const fmtE = (v?: number) => (v === undefined ? '—' : v.toFixed(6));
 
@@ -261,6 +261,7 @@ export function Results() {
             <input id="step-slider" type="range" min={0} max={log.frames.length - 1} value={frame} onChange={(e) => setFrame(+e.target.value)} />
             <button onClick={() => setFrame(log.frames.length - 1)} title={log.irc ? 'Last point' : 'Final geometry'} aria-label={log.irc ? 'Last point' : 'Final geometry'}><SkipForwardIcon className="size-3.5" /></button>
           </div>
+          <ScanSection log={log} frame={frame} onPick={setFrame} />
           <EnergyChart log={log} frame={frame} onPick={setFrame} />
           {crit && (
             <div className="crit">

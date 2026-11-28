@@ -409,6 +409,18 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   if (outDir) await page.screenshot({ path: join(outDir, 'clausto-charges.png') });
   await page.getByLabel('Colour atoms by charge').uncheck();
 }
+// relaxed scan: energy against the scanned bond, click a point to show it
+{
+  const scanLog = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'scan-h2-synthetic.log'));
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'h2-scan.log', mimeType: 'text/plain', buffer: scanLog });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'h2-scan.log');
+  await tab(page, 'Results');
+  const dots = await page.locator('.scan circle.dot').count();
+  const title = await page.locator('.scan h3').textContent();
+  await page.locator('.scan circle.dot[data-frame="3"]').click();
+  const f = await page.evaluate(() => window.clausto.getState().frame);
+  check('a relaxed scan plots energy against the scanned bond; clicking a point shows it', dots === 4 && /bond 1-2: 4 points/.test(title) && f === 3, `${dots} dots, ${title}, frame ${f}`);
+}
 // MP2 output: shows the correlated energy next to the SCF one, and orbitals from the MP2 table
 const mp2 = String(logText).split('\n').slice(0, 1).join('\n') + [
   '', ' ----------', ' #P MP2/STO-3G Density', ' ----------',

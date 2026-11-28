@@ -89,6 +89,14 @@ export interface NmrShielding {
   anisotropy?: number;
 }
 
+/** A scanned coordinate from the ModRedundant input ("B 1 2 S 10 0.1"): atoms from 0. */
+export interface ScanCoordinate {
+  kind: 'B' | 'A' | 'D';
+  atoms: number[];
+  steps: number;
+  stepSize: number;
+}
+
 export type ChargeScheme = 'Mulliken' | 'APT' | 'ESP' | 'Hirshfeld' | 'CM5' | 'NBO';
 
 export interface GaussianLog {
@@ -115,6 +123,8 @@ export interface GaussianLog {
   nmr: NmrShielding[];
   /** Atomic charges by scheme (the last table of each), one per atom in file order. */
   charges: Partial<Record<ChargeScheme, number[]>>;
+  /** Coordinates scanned by opt=modredundant (relaxed scan), in input order. */
+  scans: ScanCoordinate[];
 }
 
 function sameGeometry(a: Atom[], b: Atom[]): boolean {
@@ -142,6 +152,7 @@ export function parseGaussianLog(text: string): GaussianLog {
     excited: [],
     nmr: [],
     charges: {},
+    scans: [],
   };
   let job = 1;
   let sawStandard = false;
@@ -376,6 +387,23 @@ export function parseGaussianLog(text: string): GaussianLog {
         if (/^\s*$/.test(l) || /^ Frequencies --/.test(l)) break;
       }
       log.modes.push(...block);
+      i = k - 1;
+      continue;
+    }
+
+    // relaxed scan: "B 1 2 S 10 0.1000", "D 1 2 3 4 S 36 10.0" in the echoed ModRedundant input
+    if (/^ The following ModRedundant input section has been read:/.test(line)) {
+      let k = i + 1;
+      for (; k < lines.length; k++) {
+        const r = /^\s*([BAD])\s+((?:\d+\s+){2,4})S\s+(\d+)\s+(-?\d*\.?\d+)/.exec(lines[k]);
+        if (r) {
+          const atoms = r[2].trim().split(/\s+/).map((x) => +x - 1);
+          const kind = r[1] as ScanCoordinate['kind'];
+          if (atoms.length === { B: 2, A: 3, D: 4 }[kind]) log.scans.push({ kind, atoms, steps: +r[3], stepSize: num(r[4]) });
+          continue;
+        }
+        if (!/^\s*[BADLXF]\s+[\d\s*]+[A-Z]*/.test(lines[k]) || /^\s*$/.test(lines[k])) break;
+      }
       i = k - 1;
       continue;
     }
