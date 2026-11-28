@@ -3,7 +3,7 @@ import { PlayIcon, SquareIcon, XIcon } from 'lucide-react';
 import { LIGHTING_LABEL, MATERIAL_LABEL, QUALITY_LABEL, useDisplay } from '@clausto/viewport';
 import { ElementList, useElementsPresent } from './DisplayPanel';
 import { HARTREE_TO_KCAL } from '@clausto/io';
-import { exportGlb, exportStill, useEditor } from '@clausto/viewport';
+import { exportGlb, exportStill, surfaceMeshes, useEditor, useVolumes } from '@clausto/viewport';
 import { canRecordVideo, canSaveMp4, recordAnimation, renderGif, renderMp4 } from './video';
 import { baseName, saveFile } from './save';
 import { components, keyframeBonds, rigidKeyframeAnimation, trajectoryAnimation, vibrationAnimation, type AtomAnimation, type Bond, type Molecule } from '@clausto/core';
@@ -104,10 +104,12 @@ export function Animator() {
       useEditor.setState({ busy: true });
       play(null);
       const mol = useEditor.getState().mol;
-      const data = await exportGlb(mol, r.anim, { style, exclude: excluded, detail: detail === 'auto' ? undefined : detail });
+      // the orbital or density surface goes along when it is shown (hide it with its eye to leave it out)
+      const surfaces = surfaceMeshes(useVolumes.getState().byTab[st.activeTab]);
+      const data = await exportGlb(mol, r.anim, { style, exclude: excluded, detail: detail === 'auto' ? undefined : detail, surfaces });
       const suffix = r.anim ? `-${tag}` : '';
       const note = await saveFile(`${baseName(st.fileName)}${suffix}.glb`, data);
-      say(`${note}: ${(data.byteLength / 1024).toFixed(0)} KB .glb${r.anim ? ` with a ${r.anim.times[r.anim.times.length - 1].toFixed(2)} s animation` : ''}. In PowerPoint: Insert > 3D Models > This Device.`);
+      say(`${note}: ${(data.byteLength / 1024).toFixed(0)} KB .glb${r.anim ? ` with a ${r.anim.times[r.anim.times.length - 1].toFixed(2)} s animation` : ''}${surfaces.length ? ' and the surface' : ''}. In PowerPoint: Insert > 3D Models > This Device.`);
     } catch (e) {
       say(`Export failed: ${(e as Error).message}`);
     } finally {
@@ -166,7 +168,8 @@ export function Animator() {
   const onStill = (format: 'obj' | 'stl') =>
     run('Export', async () => {
       play(null);
-      const data = await exportStill(useEditor.getState().mol, format, { style, exclude: excluded });
+      const surfaces = surfaceMeshes(useVolumes.getState().byTab[useEditor.getState().activeTab]);
+      const data = await exportStill(useEditor.getState().mol, format, { style, exclude: excluded, surfaces });
       const note = await saveFile(`${baseName(useEditor.getState().fileName)}.${format}`, data);
       return format === 'stl' ? `${note}: shape only, STL has no colours (good for 3D printing)` : `${note}: one object per element`;
     });

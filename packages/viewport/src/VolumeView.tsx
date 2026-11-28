@@ -1,7 +1,8 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { isosurface, sampleGrid } from './isosurface';
-import { useShownVolume } from './volume';
+import { type VolumeEntry, useShownVolume } from './volume';
+import type { SurfaceMesh } from './glb';
 
 /** Positive lobe blue, negative red (density: one translucent surface). */
 const COLORS = { plus: '#3b7ddd', minus: '#e0453a', density: '#7fb2ff' };
@@ -30,6 +31,25 @@ function colorsFor(values: Float32Array, range: number): THREE.BufferAttribute {
     out[3 * i + 2] = c.b;
   });
   return new THREE.BufferAttribute(out, 3);
+}
+
+/** A tab's surface as meshes for a 3D file (.glb, .obj, .stl): the lobes, or the density with its potential colours. */
+export function surfaceMeshes(v: VolumeEntry | undefined): SurfaceMesh[] {
+  if (!v || !v.visible) return [];
+  const values = v.cube.fields[v.field] ?? v.cube.fields[0];
+  const out: SurfaceMesh[] = [];
+  const plus = isosurface(values, v.cube.n, v.iso, v.cube.origin, v.cube.axes, 1);
+  let colors: Float32Array | undefined;
+  const g = v.mapGrid;
+  const m = v.mapped;
+  const mapped = !v.signed && g ? sampleGrid(g.values, v.cube.n, v.cube.origin, v.cube.axes, plus.positions) : !v.signed && m && m.iso === v.iso && m.values.length === plus.positions.length / 3 ? m.values : null;
+  if (mapped) {
+    const attr = colorsFor(mapped, g?.range ?? m?.range ?? 0.05);
+    colors = attr.array as Float32Array;
+  }
+  out.push({ name: v.signed ? 'surface_plus' : mapped ? 'density_potential' : 'density', ...plus, color: v.signed ? COLORS.plus : COLORS.density, colors, opacity: v.opacity });
+  if (v.signed) out.push({ name: 'surface_minus', ...isosurface(values, v.cube.n, v.iso, v.cube.origin, v.cube.axes, -1), color: COLORS.minus, opacity: v.opacity });
+  return out;
 }
 
 /** The shown tab's orbital or density surface (from a .cube file). */

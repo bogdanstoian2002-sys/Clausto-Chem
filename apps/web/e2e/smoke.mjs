@@ -499,6 +499,14 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   const [cubeDl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByRole('button', { name: 'Save the grid as a .cube file' }).click()]);
   const saved = readFileSync(await cubeDl.path(), 'utf8');
   check('the computed density saves as a .cube that opens again', cubeDl.suggestedFilename() === 'h2-density.cube' && /^\s*2\s+-?\d/m.test(saved.split('\n')[2]) && saved.split('\n').length > 1000, `${cubeDl.suggestedFilename()}, ${saved.split('\n').length} lines`);
+  await tab(page, 'Animate');
+  await page.selectOption('#anim-source', 'still');
+  const [glbDl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('#export-glb')]);
+  const gbuf = readFileSync(await glbDl.path());
+  const gjson = JSON.parse(gbuf.subarray(20, 20 + gbuf.readUInt32LE(12)).toString('utf8'));
+  const gnames = [...(gjson.nodes ?? []).map((n) => n.name), ...(gjson.meshes ?? []).map((m) => m.name)];
+  check('a .glb export carries the potential-coloured density surface', gnames.includes('density_potential') && gjson.meshes.some((m) => m.primitives.some((p) => p.attributes.COLOR_0 !== undefined)), [...new Set(gnames)].join(', '));
+  await page.selectOption('#anim-source', 'keyframes');
   await page.getByRole('button', { name: 'Remove the surface' }).click();
   check('the checkpoint surface can be removed', !(await page.locator('.volume-panel').count()));
 }

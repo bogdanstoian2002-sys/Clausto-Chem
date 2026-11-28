@@ -28,6 +28,19 @@ export interface GlbOptions {
   material?: Material;
   /** 0.1 to 1; below 1 the materials are exported as transparent (alpha blend). */
   opacity?: number;
+  /** Orbital or density surfaces to put in the file too (in the molecule's coordinates, Å). */
+  surfaces?: SurfaceMesh[];
+}
+
+/** A surface as triangles, with one colour or a colour per vertex (a mapped potential). */
+export interface SurfaceMesh {
+  name: string;
+  positions: Float32Array;
+  indices: Uint32Array;
+  color: string;
+  /** rgb per vertex, linear, 0…1. */
+  colors?: Float32Array;
+  opacity: number;
 }
 
 const DETAIL = { low: [12, 8, 8], medium: [20, 14, 12], high: [32, 22, 16], ultra: [48, 32, 24] } as const;
@@ -200,6 +213,29 @@ export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opt
     mesh.frustumCulled = false;
     scene.add(mesh);
     mesh.bind(skeleton, new THREE.Matrix4());
+  }
+
+  // surfaces are static: plain meshes, moved with the molecule's centring
+  for (const sf of opts.surfaces ?? []) {
+    if (!sf.indices.length) continue;
+    const g = new THREE.BufferGeometry();
+    const pos = Float32Array.from(sf.positions, (v, k) => v + shift[k % 3]);
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setIndex(new THREE.BufferAttribute(sf.indices, 1));
+    if (sf.colors) g.setAttribute('color', new THREE.BufferAttribute(sf.colors, 3));
+    g.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(sf.colors ? '#ffffff' : sf.color),
+      vertexColors: !!sf.colors,
+      roughness: 0.35,
+      metalness: 0.05,
+      side: THREE.DoubleSide,
+      transparent: sf.opacity < 0.995,
+      opacity: sf.opacity,
+    });
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.name = sf.name;
+    scene.add(mesh);
   }
 
   let clip: THREE.AnimationClip | null = null;

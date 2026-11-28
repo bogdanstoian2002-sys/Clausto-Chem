@@ -128,4 +128,22 @@ describe('export options', () => {
     expect(mat.opacity).toBeCloseTo(0.5);
     expect(() => buildSkinnedScene(water, null, { exclude: ['H', 'O'] })).toThrow(/unticked/);
   });
+
+  it('carries orbital surfaces as plain meshes, centred with the molecule', () => {
+    const positions = Float32Array.from([0, 0, 1, 1, 0, 1, 0, 1, 1]);
+    const indices = Uint32Array.from([0, 1, 2]);
+    const { scene } = buildSkinnedScene(water, null, {
+      surfaces: [
+        { name: 'surface_plus', positions, indices, color: '#3b7ddd', opacity: 0.8 },
+        { name: 'density_potential', positions, indices, color: '#ffffff', colors: new Float32Array(9).fill(0.5), opacity: 1 },
+      ],
+    });
+    const plus = scene.children.find((c) => c.name === 'surface_plus') as THREE.Mesh;
+    const pot = scene.children.find((c) => c.name === 'density_potential') as THREE.Mesh;
+    expect((plus as THREE.SkinnedMesh).isSkinnedMesh).toBeFalsy();
+    expect((plus.material as THREE.MeshStandardMaterial).transparent).toBe(true);
+    expect((pot.material as THREE.MeshStandardMaterial).vertexColors).toBe(true);
+    // the molecule's centre (y = 0.393) moved to the origin, and the surface with it
+    expect(plus.geometry.getAttribute('position').getY(2)).toBeCloseTo(1 - 1.18 / 3, 5);
+  });
 });

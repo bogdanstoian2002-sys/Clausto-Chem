@@ -1,5 +1,5 @@
 /** Runs Claude's tool calls (see @clausto/ai TOOLS) on the open molecule. Atom numbers in and out are 1-based. */
-import { exportGlb, exportStill, openTabs, stereoOf, useDisplay, useEditor, useVolumes, type RenderStyle } from '@clausto/viewport';
+import { exportGlb, exportStill, openTabs, stereoOf, surfaceMeshes, useDisplay, useEditor, useVolumes, type RenderStyle } from '@clausto/viewport';
 import { forgetCheckpoint, frontierList, mapPotential, parseSelection, selectionLabel, showFromCheckpoint, type Spin } from '../checkpoint';
 import { TMS_DEFAULT, excitations, homoNumber, nmrPeaks, scanPoints } from '../spectra';
 import {
@@ -626,13 +626,13 @@ export const HANDLERS: Record<string, Handler> = {
     }
     if (kind === 'obj' || kind === 'stl') {
       s.play(null);
-      const data = await exportStill(s.mol, kind, { style: s.style, exclude: exclude ?? useDisplay.getState().hidden });
+      const data = await exportStill(s.mol, kind, { style: s.style, exclude: exclude ?? useDisplay.getState().hidden, surfaces: surfaceMeshes(useVolumes.getState().byTab[s.activeTab]) });
       return saveFile(`${base}.${kind}`, data);
     }
     if (kind === 'glb') {
       const r = a.source ? animFromArgs(a) : { source: 'still' as const, anim: null };
       s.play(null);
-      const data = await exportGlb(st().mol, r.anim, { style: s.style, exclude: exclude ?? useDisplay.getState().hidden });
+      const data = await exportGlb(st().mol, r.anim, { style: s.style, exclude: exclude ?? useDisplay.getState().hidden, surfaces: surfaceMeshes(useVolumes.getState().byTab[s.activeTab]) });
       const note = await saveFile(`${base}${r.anim ? `-${r.source}` : ''}.glb`, data);
       return `${note}: ${(data.byteLength / 1024).toFixed(0)} KB${r.anim ? `, ${r.anim.times[r.anim.times.length - 1].toFixed(2)} s animation` : ''}. PowerPoint: Insert > 3D Models > This Device.`;
     }
