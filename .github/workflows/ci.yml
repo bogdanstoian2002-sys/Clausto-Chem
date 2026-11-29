@@ -1,15 +1,11 @@
 name: CI
-# Free GitHub accounts get 2,000 Actions minutes a month for private repositories, so this does not run on every
-# push to a pull request (the same checks run locally before each push). It runs when a pull request is opened or
-# marked ready for review, on merges to main, and from "Run workflow" on the Actions tab. A newer run cancels an
-# older one for the same branch.
+# The repository is public, so GitHub-hosted runners cost nothing. A newer push cancels the older run of the
+# same branch.
 on:
   workflow_dispatch:
   pull_request:
-    types: [opened, reopened, ready_for_review]
   push:
     branches: [main]
-    paths-ignore: ['docs/**', '**/*.md']
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
