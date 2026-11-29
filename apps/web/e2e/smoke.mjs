@@ -634,6 +634,8 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
     /18\.9/.test(chart) && /C–O bond TS ‡/.test(chart) && ['proline-enamine.log', 'nitrosobenzene.log', 'proline-aminoxylation-ts.log'].every((n) => names.includes(n)) && svgDl?.suggestedFilename() === 'reaction-profile.svg' && /ΔG \(kcal\/mol\)/.test(svgText) && /<svg /.test(svgText),
     `${chart.replace(/\s+/g, ' ')} | ${names.join(', ')} | ${svgDl?.suggestedFilename()}`,
   );
+  const kin = await page.locator('#profile-kinetics').innerText().catch(() => '');
+  check('the profile turns the barrier into a rate and half-life (Eyring)', /Highest barrier 18\.9 kcal\/mol, Enamine \+ PhNO → C–O bond TS: k = 0\.0[89]\d? s⁻¹, half-life [78](\.\d)? s at 298\.15 K/.test(kin), kin);
   await page.selectOption('#profile-kind', 'qhG');
   const qhChart = await page.locator('#profile-chart').innerText().catch(() => '');
   await page.selectOption('#profile-thermo-state', 'M');

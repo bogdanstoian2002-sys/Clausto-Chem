@@ -125,7 +125,7 @@ export function stepFormula(step: ProfileStep, sources: ProfileSource[]): string
   return formulaOf(sum);
 }
 
-const isTs = (step: ProfileStep, sources: ProfileSource[]) => {
+export const isTs = (step: ProfileStep, sources: ProfileSource[]) => {
   const map = byKey(sources);
   return step.parts.some((k) => map.get(k)?.ts);
 };

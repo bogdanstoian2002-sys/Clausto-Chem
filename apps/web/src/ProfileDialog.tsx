@@ -9,10 +9,14 @@ import { saveFile } from './save';
 import { useFolder } from './Folder';
 import { ThermoControls } from './ThermoSection';
 import { describeThermo, thermoOptions, useThermo } from './thermoSettings';
+import { energySpan, eyring, formatDuration, formatRate, highestBarrier } from './kinetics';
+import { HARTREE_TO_KCAL } from '@clausto/io';
 import {
   KINDS,
   PAPER,
   applyThermo,
+  isTs,
+  relativeEnergies,
   UNITS,
   countsFromFormula,
   kindsAvailable,
@@ -57,9 +61,11 @@ interface ProfileStore {
   /** Picked by hand; otherwise the best one every state has. */
   kind: EnergyKind | null;
   unit: Unit;
+  /** Read the states as a catalytic cycle (energy span, turnover frequency). */
+  cycle: boolean;
   set: (p: Partial<Omit<ProfileStore, 'set'>>) => void;
 }
-const useProfile = create<ProfileStore>((set) => ({ steps: [], kind: null, unit: 'kcal/mol', set: (p) => set(p) }));
+const useProfile = create<ProfileStore>((set) => ({ steps: [], kind: null, unit: 'kcal/mol', cycle: false, set: (p) => set(p) }));
 
 /** Set the states (and energy) the profile opens with, e.g. for a sample; outputs are `tab:<id>` keys. */
 export function presetProfile(steps: ProfileStep[], kind: EnergyKind | null = null) {
@@ -102,7 +108,7 @@ export function ProfileDialog() {
   const [raw, setSources] = useState<ProfileSource[]>([]);
   const thermo = useThermo();
   const sources = useMemo(() => applyThermo(raw, thermoOptions(thermo)), [raw, thermo]);
-  const { steps, kind: picked, unit, set } = useProfile();
+  const { steps, kind: picked, unit, cycle, set } = useProfile();
 
   useEffect(() => {
     const show = () => {
@@ -127,6 +133,18 @@ export function ProfileDialog() {
   const kind: EnergyKind = picked && kinds.includes(picked) ? picked : (kinds[0] ?? 'E');
   const drawing = useMemo(() => (open && steps.length ? profileSvg(steps, sources, kind, unit, pageColors()) : null), [open, steps, sources, kind, unit]);
   const warnings = useMemo(() => profileWarnings(steps, sources), [steps, sources]);
+  const kinetics = useMemo(() => {
+    if ((kind !== 'G' && kind !== 'qhG') || steps.length < 2) return null;
+    const rel = relativeEnergies(steps, sources, kind, 'kcal/mol');
+    if (rel.some((v) => v === undefined)) return null;
+    const e = rel as number[];
+    const ts = steps.map((s) => isTs(s, sources));
+    // G is at the temperature the files printed it at; qh-G at the one chosen
+    const fileT = sources.find((s) => s.thermo?.fileTemperature)?.thermo?.fileTemperature ?? 298.15;
+    const T = kind === 'qhG' ? thermo.temperature : fileT;
+    return { T, barrier: highestBarrier(e, ts), span: steps.length >= 3 ? energySpan(e, ts, T) : null };
+  }, [kind, steps, sources, thermo.temperature]);
+  const inUnit = (kcal: number) => `${((kcal / HARTREE_TO_KCAL) * UNITS[unit]).toFixed(unit === 'eV' ? 3 : 1)} ${unit}`;
   const byKey = useMemo(() => new Map(sources.map((s) => [s.key, s])), [sources]);
 
   const update = (i: number, p: Partial<ProfileStep>) => set({ steps: steps.map((s, k) => (k === i ? { ...s, ...p } : s)) });
@@ -241,6 +259,27 @@ export function ProfileDialog() {
               {warnings.map((w) => (
                 <p key={w} className="bad-text small">{w}</p>
               ))}
+              {kinetics?.barrier && (
+                <div className="small profile-kinetics" id="profile-kinetics">
+                  <p>
+                    Highest barrier <b>{inUnit(kinetics.barrier.barrier)}</b>, {steps[kinetics.barrier.from].label} → {steps[kinetics.barrier.ts].label}: k = {formatRate(eyring(kinetics.barrier.barrier, kinetics.T))}, half-life{' '}
+                    {formatDuration(Math.LN2 / eyring(kinetics.barrier.barrier, kinetics.T))} at {kinetics.T} K (Eyring, first order).
+                  </p>
+                  {steps.length >= 3 && (
+                    <label className="row-inline" title="The last state is the first one again plus the product: the energy span model (Kozuch and Shaik) then gives the turnover frequency">
+                      <input type="checkbox" id="profile-cycle" checked={cycle} onChange={(e) => set({ cycle: e.target.checked })} />
+                      Catalytic cycle (the last state is the catalyst again, with the product)
+                    </label>
+                  )}
+                  {cycle && kinetics.span && (
+                    <p id="profile-span">
+                      Energy span <b>{inUnit(kinetics.span.span)}</b> between {steps[kinetics.span.tdi].label} and {steps[kinetics.span.tdts].label}
+                      {kinetics.span.tdts < kinetics.span.tdi ? ' (in the next turn)' : ''}: TOF {formatRate(kinetics.span.tof)} at {kinetics.T} K.
+                      {kinetics.span.reaction > 0 ? ' The cycle goes uphill overall, so it cannot turn over on its own.' : ''}
+                    </p>
+                  )}
+                </div>
+              )}
               <div className="row-inline small flex-wrap gap-2">
                 <Button size="sm" variant="outline" id="profile-copy" onClick={() => copy(profileTable(steps, sources, kind, unit), 'the profile (paste into Excel)')} disabled={!steps.length}>Copy table</Button>
                 <Button size="sm" variant="outline" id="profile-svg" onClick={() => void save('svg')} disabled={!steps.length} title="For papers and slides: scales without blurring">Save .svg</Button>
