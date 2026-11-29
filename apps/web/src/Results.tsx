@@ -5,6 +5,7 @@ import { copy } from './clipboard';
 import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, type GaussianLog } from '@clausto/io';
 import { broadenIr, irPeaks, irRange, irTable, suggestedScale } from './irSpectrum';
 import { ChargesSection, NboSection, NmrSection, ScanSection, UvVisSection } from './ResultsMore';
+import { ThermoSection } from './ThermoSection';
 import { formatDuration } from './calc/calcData';
 import { ircInput, isTsSearch, pushedInput } from './modeTools';
 import { openInputs } from './newInputs';
@@ -391,6 +392,7 @@ export function Results() {
           {mode !== null && <ModeTools log={log} mode={mode} />}
         </div>
       )}
+      <ThermoSection log={log} />
       <UvVisSection log={log} />
       <NmrSection log={log} />
       <ChargesSection log={log} />

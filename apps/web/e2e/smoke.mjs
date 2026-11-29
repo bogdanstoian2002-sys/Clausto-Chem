@@ -600,6 +600,12 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   check('the transition state sample opens with its 69 steps, one imaginary frequency and where it comes from', ts.frames === 69 && ts.imaginary === 1 && /GoodVibes/.test(ts.message), JSON.stringify(ts));
   // its imaginary vibration: confirmed as a TS, then pushed both ways into two new optimizations (same method)
   await tab(page, 'Results');
+  const g298 = await page.locator('#thermo-g').innerText();
+  await page.fill('#thermo-t', '350');
+  const g350 = await page.locator('#thermo-g').innerText();
+  const note350 = await page.locator('#thermo-note').innerText();
+  await page.fill('#thermo-t', '298.15');
+  check('the free energy is recomputed like GoodVibes: G and qh-G at 298.15 K and at 350 K', /-879\.145547/.test(g298) && /-879\.143350/.test(g298) && /-879\.156966/.test(g350) && /-879\.153964/.test(g350) && /printed its values at 298\.15 K/.test(note350), `${g298} | ${g350} | ${note350}`);
   await page.locator('.mode-table tr.imag').first().click();
   const tsCheck = await page.locator('#freq-check').textContent();
   const before = await page.evaluate(() => window.clausto.getState().tabs.length);
@@ -628,6 +634,13 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
     /18\.9/.test(chart) && /C–O bond TS ‡/.test(chart) && ['proline-enamine.log', 'nitrosobenzene.log', 'proline-aminoxylation-ts.log'].every((n) => names.includes(n)) && svgDl?.suggestedFilename() === 'reaction-profile.svg' && /ΔG \(kcal\/mol\)/.test(svgText) && /<svg /.test(svgText),
     `${chart.replace(/\s+/g, ' ')} | ${names.join(', ')} | ${svgDl?.suggestedFilename()}`,
   );
+  await page.selectOption('#profile-kind', 'qhG');
+  const qhChart = await page.locator('#profile-chart').innerText().catch(() => '');
+  await page.selectOption('#profile-thermo-state', 'M');
+  const molarChart = await page.locator('#profile-chart').innerText().catch(() => '');
+  await page.selectOption('#profile-thermo-state', 'atm');
+  await page.selectOption('#profile-kind', 'G');
+  check('the profile can use quasi-harmonic G, and 1 M lowers a barrier where two molecules meet by 1.9 kcal/mol', /19\.4/.test(qhChart) && /17\.[56]/.test(molarChart) && /ΔG\(qh\)/.test(qhChart), `${qhChart.replace(/\s+/g, ' ')} | ${molarChart.replace(/\s+/g, ' ')}`);
   await page.keyboard.press('Escape');
   for (let k = 0; k < 3; k++) await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
 }
@@ -1024,12 +1037,13 @@ await page.setInputFiles('input[webkitdirectory]', folderDir);
 await page.waitForFunction(() => document.querySelectorAll('.folder-table tbody tr').length === 3 && !document.querySelector('.folder p')?.textContent?.includes('reading'));
 const folderRows = await page.locator('.folder-table tbody tr').allInnerTexts();
 check('folder lists outputs in order with relative energies', /^a\s+✓\s+0\.00/.test(folderRows[0]) && /^b\s+✓\s+1\.00/.test(folderRows[1]) && /^c\s+✗/.test(folderRows[2]), folderRows.map((r) => r.replace(/\s+/g, ' ')).join(' | '));
+check('folder shows Boltzmann populations of conformers', /84\.4%/.test(folderRows[0]) && /15\.6%/.test(folderRows[1]) && !/%/.test(folderRows[2]), folderRows.map((r) => r.replace(/\s+/g, ' ')).join(' | '));
 await page.locator('.folder-table tbody tr').nth(1).click();
 await page.waitForFunction(() => window.clausto.getState().fileName === 'b.log');
 check('clicking a folder row opens that output', true);
 [dl] = await Promise.all([page.waitForEvent('download'), page.click('#folder-csv')]);
 const csvText = readFileSync(await dl.path(), 'utf8').trim().split('\n');
-check('folder table saves as CSV', csvText.length === 4 && csvText[0].startsWith('file,formula,status') && csvText[2].includes('series/b.log') && dl.suggestedFilename() === 'series-energies.csv', csvText[2]);
+check('folder table saves as CSV', csvText.length === 4 && csvText[0].startsWith('file,formula,status') && csvText[0].includes('population at 298.15 K (%)') && /,84\.\d+,dE$/.test(csvText[1]) && csvText[2].includes('series/b.log') && dl.suggestedFilename() === 'series-energies.csv', csvText[2]);
 // Inside a claude.ai preview, saves go through the viewer's downloads capability; .glb/.gjf get zipped
 await page.evaluate(() => { window.claude = { use: async () => ({ save: async (r) => { window.__saved = { filename: r.filename, bytes: Array.from(new Uint8Array(await r.data.arrayBuffer())) }; return { status: 'saved' }; } }) }; });
 await saveAs(page, 'xyz');

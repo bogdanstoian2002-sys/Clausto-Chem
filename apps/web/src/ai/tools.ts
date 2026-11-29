@@ -36,7 +36,8 @@ import {
   type Molecule,
   type Vec3,
 } from '@clausto/core';
-import { HARTREE_TO_EV, HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, parseByName, parseGaussianLog, parseXyz, writeByFormat, type WriteFormat } from '@clausto/io';
+import { HARTREE_TO_EV, HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, parseByName, parseGaussianLog, parseXyz, thermochemistry, thermoInput, writeByFormat, type WriteFormat } from '@clausto/io';
+import { describeThermo, thermoOptions, useThermo } from '../thermoSettings';
 import type { ToolContent } from '@clausto/ai';
 import { animationFor, type AnimSource } from '../Animator';
 import { renderGif, renderMp4, renderPicture } from '../video';
@@ -481,6 +482,12 @@ export const HANDLERS: Record<string, Handler> = {
     if (t.electronicPlusZPE !== undefined) out.push(`E + ZPE: ${t.electronicPlusZPE.toFixed(6)} Ha`);
     if (t.electronicPlusEnthalpy !== undefined) out.push(`Enthalpy H: ${t.electronicPlusEnthalpy.toFixed(6)} Ha`);
     if (t.electronicPlusGibbs !== undefined) out.push(`Gibbs G: ${t.electronicPlusGibbs.toFixed(6)} Ha`);
+    const ti = thermoInput(log);
+    if (ti) {
+      const ts = useThermo.getState();
+      const r = thermochemistry(ti, thermoOptions(ts));
+      out.push(`Recomputed like GoodVibes (${describeThermo(ts)}): H ${r.enthalpy.toFixed(6)}, T·S ${r.ts.toFixed(6)}, G ${r.gibbs.toFixed(6)}; quasi-harmonic T·S ${r.qhTs.toFixed(6)}, qh-G ${r.qhGibbs.toFixed(6)} Ha (${ti.frequencies.filter((f) => f < 100).length} modes below 100 cm-1)`);
+    }
     const fo = frontierOrbitals(log);
     if (fo.homo !== undefined && fo.lumo !== undefined) out.push(`HOMO ${(fo.homo * HARTREE_TO_EV).toFixed(3)} eV, LUMO ${(fo.lumo * HARTREE_TO_EV).toFixed(3)} eV, gap ${fo.gapEv?.toFixed(3)} eV`);
     if (log.dipole) out.push(`Dipole: ${log.dipole.total.toFixed(3)} D`);

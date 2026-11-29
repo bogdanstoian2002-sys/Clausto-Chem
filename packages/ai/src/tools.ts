@@ -249,7 +249,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'get_results',
     title: 'Read the Gaussian results',
-    description: 'Summary of the open Gaussian output: termination, route, energies (SCF, ZPE, H, G), HOMO/LUMO, dipole, every step energy, and every vibration (frequency, symmetry, IR intensity), excited states (TD-DFT: nm, eV, f, orbital excitations), NMR shifts, atomic charges and the strongest NBO donor → acceptor interactions (E(2)) when the job printed them.',
+    description: 'Summary of the open Gaussian output: termination, route, energies (SCF, ZPE, H, G, and quasi-harmonic G recomputed like GoodVibes), HOMO/LUMO, dipole, every step energy, and every vibration (frequency, symmetry, IR intensity), excited states (TD-DFT: nm, eV, f, orbital excitations), NMR shifts, atomic charges and the strongest NBO donor → acceptor interactions (E(2)) when the job printed them.',
     inputSchema: { type: 'object', properties: {} },
     readOnly: true,
   },

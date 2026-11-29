@@ -36,6 +36,8 @@ export interface VibrationalMode {
   displacements: Vec3[];
 }
 
+type NumberKey<T> = { [K in keyof T]-?: T[K] extends number | undefined ? K : never }[keyof T];
+
 export interface Thermochemistry {
   zeroPointCorrection?: number;
   thermalEnergyCorrection?: number;
@@ -45,6 +47,18 @@ export interface Thermochemistry {
   electronicPlusThermalEnergy?: number;
   electronicPlusEnthalpy?: number;
   electronicPlusGibbs?: number;
+  /** The conditions and molecular data Gaussian used, for recomputing the corrections (see thermo.ts). */
+  temperature?: number;
+  /** atm */
+  pressure?: number;
+  /** amu */
+  molecularMass?: number;
+  /** Mass of each atom (amu) as Gaussian used it, isotopes included. */
+  atomMasses?: number[];
+  symmetryNumber?: number;
+  /** Kelvin: three for a non-linear molecule, one for a linear one. */
+  rotationalTemperatures?: number[];
+  linear?: boolean;
 }
 
 /** One point on an IRC reaction path. */
@@ -188,7 +202,7 @@ export function parseGaussianLog(text: string): GaussianLog {
   // freq=HPModes: 5-decimal displacements printed before the usual 2-decimal table
   const hpModes: { frequency: number; displacements: Vec3[] }[] = [];
   let lastOrientation: 'input' | 'standard' | null = null;
-  const thermoKeys: [RegExp, keyof Thermochemistry][] = [
+  const thermoKeys: [RegExp, NumberKey<Thermochemistry>][] = [
     [/^ Zero-point correction=\s+(\S+)/, 'zeroPointCorrection'],
     [/^ Thermal correction to Energy=\s+(\S+)/, 'thermalEnergyCorrection'],
     [/^ Thermal correction to Enthalpy=\s+(\S+)/, 'enthalpyCorrection'],
@@ -537,6 +551,24 @@ export function parseGaussianLog(text: string): GaussianLog {
     for (const [re, key] of thermoKeys) {
       const t = re.exec(line);
       if (t) log.thermo[key] = num(t[1]);
+    }
+    if (line.startsWith(' Temperature ') || line.startsWith(' Atom ') || line.startsWith(' Molecular mass') || line.startsWith(' Rotational ') || line.startsWith(' Full point group')) {
+      const th = log.thermo;
+      let t = /^ Temperature\s+(\S+) Kelvin\.\s+Pressure\s+(\S+) Atm\./.exec(line);
+      if (t) {
+        // a new thermochemistry section: its masses replace the earlier ones
+        th.temperature = num(t[1]);
+        th.pressure = num(t[2]);
+        th.atomMasses = [];
+      } else if ((t = /^ Atom\s+\d+ has atomic number\s+\d+ and mass\s+(\S+)/.exec(line))) (th.atomMasses ??= []).push(num(t[1]));
+      else if ((t = /^ Molecular mass:\s+(\S+) amu/.exec(line))) th.molecularMass = num(t[1]);
+      else if ((t = /^ Rotational symmetry number\s+(\d+)/.exec(line))) th.symmetryNumber = Number(t[1]);
+      else if ((t = /^ Rotational temperatures? \(Kelvin\)\s+(.*)$/.exec(line))) {
+        const v = t[1].trim().split(/\s+/).map(Number).filter((x) => Number.isFinite(x));
+        if (v.length) th.rotationalTemperatures = v;
+        // a linear molecule has one ("Rotational temperature"), or prints asterisks for the missing axis
+        th.linear = v.length < 3 || undefined;
+      } else if ((t = /^ Full point group\s+(\S+)/.exec(line))) th.linear = /^(D\*H|C\*V)$/i.test(t[1]) || undefined;
     }
 
     // Clausto's samples computed with PySCF end with their own line

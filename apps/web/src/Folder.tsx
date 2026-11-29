@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { useEditor } from '@clausto/viewport';
 import { formula, fuzzyScore } from '@clausto/core';
-import { HARTREE_TO_EV, HARTREE_TO_KCAL, HARTREE_TO_KJ, bestEnergy, frontierOrbitals, moleculeFromLog, parseByName, parseGaussianLog } from '@clausto/io';
+import { HARTREE_TO_EV, HARTREE_TO_KCAL, HARTREE_TO_KJ, bestEnergy, frontierOrbitals, moleculeFromLog, parseByName, parseGaussianLog, thermoInput, type ThermoInput } from '@clausto/io';
 import { saveFile } from './save';
 import { isTsSearch } from './modeTools';
 import { openProfile } from './ProfileDialog';
+import { conformerPopulations } from './boltzmann';
+import { describeThermo, qhGibbs, useThermo } from './thermoSettings';
 import { folderFiles, isDesktop, openNativeFolder, pickScript, pythonInfo, rereadFolder, runScript } from './desktop';
 
 const STRUCTURE = /\.(xyz|gjf|com|mol|sdf)$/i;
@@ -31,6 +33,8 @@ export interface FolderEntry {
     steps: number;
     formula: string;
     gapEv?: number;
+    /** Frequency-job data for the quasi-harmonic G (populations, energy profile). */
+    thermo?: ThermoInput;
   };
   error?: string;
 }
@@ -74,6 +78,7 @@ export function summarize(text: string): NonNullable<FolderEntry['summary']> {
     steps: log.frames.length,
     formula: f,
     gapEv: frontierOrbitals(log).gapEv,
+    thermo: thermoInput(log) ?? undefined,
   };
 }
 
@@ -189,19 +194,27 @@ export function FolderPanel() {
   const dE = useMemo(() => relativeTo(outputs.map((e) => e.summary?.energy), unit), [outputs, unit]);
   const dG = useMemo(() => relativeTo(outputs.map((e) => e.summary?.gibbs), unit), [outputs, unit]);
   const hasG = dG.some((v) => v !== undefined);
+  const thermo = useThermo();
+  const qhG = useMemo(() => outputs.map((e) => qhGibbs(e.summary?.thermo, thermo)), [outputs, thermo]);
+  // conformers are weighed by quasi-harmonic G (as GoodVibes does) at the temperature set under Results
+  const pop = useMemo(
+    () => conformerPopulations(outputs.map((e, i) => ({ formula: e.summary?.formula ?? '', energy: e.summary?.energy, gibbs: qhG[i], ts: e.summary?.ts, ok: e.summary?.status === 'normal' })), thermo.temperature),
+    [outputs, qhG, thermo.temperature],
+  );
+  const hasPop = pop.some((p) => p.fraction !== undefined);
   if (!name) return null;
 
-  const rows = outputs.map((e, i) => ({ e, dE: dE[i], dG: dG[i] }));
+  const rows = outputs.map((e, i) => ({ e, dE: dE[i], dG: dG[i], qhG: qhG[i], pop: pop[i] }));
   const shown = filter.trim() ? rows.filter((r) => fuzzyScore(filter, `${r.e.path} ${r.e.summary?.formula ?? ''}`) !== null) : rows;
   const inputs = entries.filter((e) => e.kind === 'input');
   const fmt = (v: number | undefined, d = 2) => (v === undefined ? '' : v.toFixed(d));
 
   const saveCsv = async () => {
-    const header = ['file', 'formula', 'status', 'steps', 'method', 'E (Hartree)', 'E+ZPE (Hartree)', 'G (Hartree)', `dE (${unit})`, `dG (${unit})`, 'imaginary', 'gap (eV)'];
+    const header = ['file', 'formula', 'status', 'steps', 'method', 'E (Hartree)', 'E+ZPE (Hartree)', 'G (Hartree)', `dE (${unit})`, `dG (${unit})`, 'imaginary', 'gap (eV)', `qh-G (Hartree; ${describeThermo(thermo)})`, `population at ${thermo.temperature} K (%)`, 'population from'];
     const lines = [header.join(',')];
     for (const r of rows) {
       const s = r.e.summary;
-      lines.push([r.e.path, s?.formula, s?.status ?? r.e.error, s?.steps, s?.method, s?.energy, s?.zpe, s?.gibbs, r.dE, r.dG, s?.imaginary, s?.gapEv].map(csvCell).join(','));
+      lines.push([r.e.path, s?.formula, s?.status ?? r.e.error, s?.steps, s?.method, s?.energy, s?.zpe, s?.gibbs, r.dE, r.dG, s?.imaginary, s?.gapEv, r.qhG, r.pop.fraction === undefined ? undefined : +(r.pop.fraction * 100).toFixed(2), r.pop.from === 'G' ? 'qh-G' : r.pop.from === 'E' ? 'dE' : undefined].map(csvCell).join(','));
     }
     useEditor.getState().say(await saveFile(`${name}-energies.csv`, lines.join('\n') + '\n'));
   };
@@ -233,16 +246,24 @@ export function FolderPanel() {
               <th title={`Energy relative to the lowest, ${unit}`}>ΔE</th>
               {hasG && <th title={`Gibbs energy relative to the lowest, ${unit}`}>ΔG</th>}
               <th title="Imaginary frequencies">Imag</th>
+              {hasPop && (
+                <th title={`Boltzmann population at ${thermo.temperature} K among conformers: outputs with the same formula (transition states apart), weighed by quasi-harmonic G when all have frequencies, else by E. Temperature and settings under Results › Free energy.`}>Pop.</th>
+              )}
             </tr>
           </thead>
           <tbody>
-            {shown.map(({ e, dE: de, dG: dg }) => (
+            {shown.map(({ e, dE: de, dG: dg, pop: p }) => (
               <tr key={e.path} className={e.path === active ? 'on' : ''} onClick={() => open(e.path)} title={`${e.path}${e.summary?.formula ? ` · ${e.summary.formula}` : ''}${e.summary?.energy !== undefined ? ` · E(${e.summary.method ?? 'SCF'}) = ${e.summary.energy} Eh` : ''}`}>
                 <td className="file">{e.name.replace(OUTPUT, '')}</td>
                 <td className={e.summary?.status === 'normal' ? 'good' : 'bad'}>{e.error ? '!' : !e.summary ? '…' : e.summary.status === 'normal' ? '✓' : e.summary.status === 'error' ? '✗' : '…'}</td>
                 <td className="num">{fmt(de)}</td>
                 {hasG && <td className="num">{fmt(dg)}</td>}
                 <td className={`num ${(e.summary?.imaginary ?? 0) > 0 ? 'bad' : ''}`}>{e.summary?.imaginary ?? ''}</td>
+                {hasPop && (
+                  <td className="num pop" title={p.fraction === undefined ? undefined : `${(p.fraction * 100).toFixed(1)}% of ${p.group} ${e.summary?.ts ? 'transition states' : 'conformers'} of ${e.summary?.formula}, from ${p.from === 'G' ? 'qh-G' : 'ΔE'} at ${thermo.temperature} K`}>
+                    {p.fraction === undefined ? '' : `${(p.fraction * 100).toFixed(p.fraction < 0.001 ? 2 : 1)}%`}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

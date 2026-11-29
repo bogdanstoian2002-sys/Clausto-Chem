@@ -1,4 +1,4 @@
-import { HARTREE_TO_EV, HARTREE_TO_KCAL, HARTREE_TO_KJ, bestEnergy, moleculeFromLog, type GaussianLog } from '@clausto/io';
+import { HARTREE_TO_EV, HARTREE_TO_KCAL, HARTREE_TO_KJ, bestEnergy, moleculeFromLog, thermochemistry, thermoInput, type GaussianLog, type ThermoInput, type ThermoOptions } from '@clausto/io';
 import { isTsSearch } from './modeTools';
 
 /**
@@ -7,9 +7,10 @@ import { isTsSearch } from './modeTools';
  * several outputs (a catalyst and a substrate computed apart), so each state has the same atoms.
  */
 
-export type EnergyKind = 'E' | 'ZPE' | 'H' | 'G';
+export type EnergyKind = 'E' | 'ZPE' | 'H' | 'G' | 'qhG';
 export const KINDS: { kind: EnergyKind; label: string; symbol: string }[] = [
   { kind: 'G', label: 'Gibbs energy', symbol: 'ΔG' },
+  { kind: 'qhG', label: 'Quasi-harmonic Gibbs energy', symbol: 'ΔG(qh)' },
   { kind: 'H', label: 'Enthalpy', symbol: 'ΔH' },
   { kind: 'ZPE', label: 'Energy + zero-point', symbol: 'ΔE+ZPE' },
   { kind: 'E', label: 'Electronic energy', symbol: 'ΔE' },
@@ -30,6 +31,8 @@ export interface ProfileSource {
   ts: boolean;
   /** The method behind E, e.g. "RB3LYP" or "MP2". */
   method?: string;
+  /** Frequency-job data for recomputing G (quasi-harmonic, other temperature or 1 M); see applyThermo. */
+  thermo?: ThermoInput;
 }
 
 /** A state along the reaction: its label and the outputs whose energies add up to it. */
@@ -67,7 +70,13 @@ export function sourceFromLog(key: string, name: string, log: GaussianLog): Prof
     atoms,
     ts: isTsSearch(log.routes[0] ?? ''),
     method: best?.method,
+    thermo: thermoInput(log) ?? undefined,
   };
+}
+
+/** Sources with their quasi-harmonic G under `options` (temperature, scaling, standard state). */
+export function applyThermo(sources: ProfileSource[], options: Partial<ThermoOptions>): ProfileSource[] {
+  return sources.map((s) => (s.thermo ? { ...s, energies: { ...s.energies, qhG: thermochemistry(s.thermo, options).qhGibbs } } : s));
 }
 
 /** A state's label from a file name: no extension, separators as spaces. */
@@ -88,7 +97,7 @@ export function stepEnergy(step: ProfileStep, sources: ProfileSource[], kind: En
   return sum;
 }
 
-/** The energies every state has, best first (G, H, E+ZPE, E). */
+/** The energies every state has, best first (G, qh-G, H, E+ZPE, E). */
 export function kindsAvailable(steps: ProfileStep[], sources: ProfileSource[]): EnergyKind[] {
   if (!steps.length) return [];
   return KINDS.map((k) => k.kind).filter((k) => steps.every((s) => stepEnergy(s, sources, k) !== undefined));
@@ -139,7 +148,7 @@ export function profileTable(steps: ProfileStep[], sources: ProfileSource[], kin
   const map = byKey(sources);
   const symbol = KINDS.find((k) => k.kind === kind)!.symbol;
   const rel = relativeEnergies(steps, sources, kind, unit);
-  const rows = [['State', 'Files', `${kind === 'ZPE' ? 'E+ZPE' : kind} (Hartree)`, `${symbol} (${unit})`].join('\t')];
+  const rows = [['State', 'Files', `${kind === 'ZPE' ? 'E+ZPE' : kind === 'qhG' ? 'qh-G' : kind} (Hartree)`, `${symbol} (${unit})`].join('\t')];
   steps.forEach((s, i) =>
     rows.push([`${s.label}${isTs(s, sources) ? ' (TS)' : ''}`, s.parts.map((k) => map.get(k)?.name ?? k).join(' + '), String(stepEnergy(s, sources, kind) ?? ''), rel[i] === undefined ? '' : rel[i]!.toFixed(2)].join('\t')),
   );

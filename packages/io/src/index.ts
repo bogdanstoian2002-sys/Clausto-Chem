@@ -30,3 +30,4 @@ export * from './gaussian-log';
 export * from './nbo';
 export * from './cube';
 export * from './fchk';
+export * from './thermo';

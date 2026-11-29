@@ -7,9 +7,12 @@ import { Button } from './components/ui/button';
 import { copy } from './clipboard';
 import { saveFile } from './save';
 import { useFolder } from './Folder';
+import { ThermoControls } from './ThermoSection';
+import { describeThermo, thermoOptions, useThermo } from './thermoSettings';
 import {
   KINDS,
   PAPER,
+  applyThermo,
   UNITS,
   countsFromFormula,
   kindsAvailable,
@@ -44,7 +47,7 @@ function gatherSources(): ProfileSource[] {
   for (const e of useFolder.getState().entries) {
     const m = e.summary;
     if (e.kind !== 'output' || !m || m.energy === undefined || tabNames.has(e.name)) continue;
-    out.push({ key: `folder:${e.path}`, name: e.path, energies: { E: m.energy, ZPE: m.zpe, H: m.enthalpy, G: m.gibbs }, atoms: countsFromFormula(m.formula), ts: !!m.ts, method: m.method });
+    out.push({ key: `folder:${e.path}`, name: e.path, energies: { E: m.energy, ZPE: m.zpe, H: m.enthalpy, G: m.gibbs }, atoms: countsFromFormula(m.formula), ts: !!m.ts, method: m.method, thermo: m.thermo });
   }
   return out;
 }
@@ -96,7 +99,9 @@ async function svgToPng(svg: string, width: number, height: number, scale = 3): 
 /** Reaction energy profile: pick the states in order (each one or more outputs), see and save the diagram. */
 export function ProfileDialog() {
   const [open, setOpen] = useState(false);
-  const [sources, setSources] = useState<ProfileSource[]>([]);
+  const [raw, setSources] = useState<ProfileSource[]>([]);
+  const thermo = useThermo();
+  const sources = useMemo(() => applyThermo(raw, thermoOptions(thermo)), [raw, thermo]);
   const { steps, kind: picked, unit, set } = useProfile();
 
   useEffect(() => {
@@ -227,6 +232,12 @@ export function ProfileDialog() {
                 <p className="muted small">Add states to draw the profile.</p>
               )}
               {kinds.length > 0 && kinds[0] !== 'G' && steps.length > 0 && <p className="muted small">Gibbs energies need a frequency job (freq) on every output.</p>}
+              {kind === 'qhG' && (
+                <>
+                  <ThermoControls idPrefix="profile-thermo" />
+                  <p className="muted small">Quasi-harmonic G recomputed from each output's frequencies ({describeThermo(thermo)}); 1 M adds the same correction to every molecule, so it changes steps where molecules join or split.</p>
+                </>
+              )}
               {warnings.map((w) => (
                 <p key={w} className="bad-text small">{w}</p>
               ))}
