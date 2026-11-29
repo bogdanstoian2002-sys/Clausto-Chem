@@ -235,6 +235,8 @@ button.broom { font-weight: 600; }
 .ir-controls input[type=checkbox] { flex: none; }
 .thermo { margin-top: 10px; }
 .thermo-controls select { flex: 0 1 auto; width: auto; padding: 1px 4px; }
+.panel .thermo-controls label, .thermo-controls label { margin: 0; display: inline-flex; align-items: center; gap: 4px; }
+.thermo-controls input[type=number] { flex: 0 0 72px; width: 72px; }
 .thermo-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .thermo-table th, .thermo-table td { padding: 2px 4px; text-align: right; white-space: nowrap; }
 .thermo-table thead th { color: var(--muted-foreground); font-weight: 600; }

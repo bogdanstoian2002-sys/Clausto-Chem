@@ -98,8 +98,8 @@ export function ThermoSection({ log }: { log: GaussianLog }) {
         {fileT !== undefined && Math.abs(fileT - settings.temperature) > 0.01 ? ` · Gaussian printed its values at ${fileT} K` : ''}
       </p>
       <div className="row-inline small">
-        <span className="muted">Equations and constants of GoodVibes (Luchini et al. 2020); entropy: Grimme 2012; enthalpy: Head-Gordon 2015.</span>
-        <button type="button" className="link small ml-auto" id="thermo-copy" onClick={() => copy(text, 'the free energies (paste into Excel)')}>
+        <span className="muted">GoodVibes' equations (Luchini et al. 2020): entropy Grimme 2012, enthalpy Head-Gordon 2015.</span>
+        <button type="button" className="link small ml-auto shrink-0" id="thermo-copy" onClick={() => copy(text, 'the free energies (paste into Excel)')}>
           Copy data
         </button>
       </div>
