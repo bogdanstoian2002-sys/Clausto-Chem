@@ -16,6 +16,8 @@ export function boltzmann(energies: (number | undefined)[], T = ROOM_T): (number
 export interface PopulationInput {
   /** Conformers share a formula; anything else is a different molecule. */
   formula: string;
+  /** Only outputs at the same level of theory are compared. */
+  method?: string;
   energy?: number;
   gibbs?: number;
   /** Transition states are weighed among themselves, not with minima. */
@@ -33,12 +35,12 @@ export interface Population {
   group: number;
 }
 
-/** Boltzmann populations among conformers: outputs grouped by formula (minima and transition states apart). */
+/** Boltzmann populations among conformers: outputs grouped by formula and method (minima and transition states apart). */
 export function conformerPopulations(items: PopulationInput[], T = ROOM_T): Population[] {
   const groups = new Map<string, number[]>();
   items.forEach((it, i) => {
     if (!it.ok || !it.formula || it.energy === undefined) return;
-    const key = `${it.formula}|${it.ts ? 'ts' : 'min'}`;
+    const key = `${it.formula}|${it.method ?? ''}|${it.ts ? 'ts' : 'min'}`;
     groups.set(key, [...(groups.get(key) ?? []), i]);
   });
   const out: Population[] = items.map(() => ({ group: 0 }));

@@ -238,3 +238,33 @@ def test_log_from_another_program_in_the_gaussian_layout():
     t = parse_log(text)
     assert t.title == "A title"
     assert t.terminations == [True]
+
+
+SAMPLES = Path(__file__).resolve().parents[2] / "apps" / "web" / "src" / "sample-files"
+
+
+@pytest.mark.parametrize(
+    ("name", "opts", "want"),
+    [
+        # GoodVibes 4.4.0 on the same files (the web app's apps/web/src/thermo.test.ts checks the same numbers)
+        ("n-methylaniline-opt-freq.log", {}, {"enthalpy": -326.514489, "ts": 0.039668, "qh_ts": 0.039535, "gibbs": -326.554157, "qh_gibbs": -326.554024}),
+        ("proline-aminoxylation-ts.log", {}, {"zpe": 0.304487, "enthalpy": -879.082686, "gibbs": -879.145547, "qh_gibbs": -879.14335}),
+        ("n-methylaniline-opt-freq.log", {"temperature": 350}, {"enthalpy": -326.511754, "gibbs": -326.561275, "qh_gibbs": -326.561065}),
+        ("proline-aminoxylation-ts.log", {"temperature": 350, "qh_enthalpy": True, "concentration": 1.0, "scale": 0.98},
+         {"zpe": 0.298397, "enthalpy": -879.082278, "qh_enthalpy": -879.085081, "gibbs": -879.159735, "qh_gibbs": -879.159482}),
+    ],
+)
+def test_thermochemistry_matches_goodvibes(name, opts, want):
+    r = read_log(SAMPLES / name).thermochemistry(**opts)
+    for k, v in want.items():
+        assert getattr(r, k) == pytest.approx(v, abs=1.5e-6), k
+
+
+def test_qh_gibbs_and_boltzmann(log):
+    from clausto_api import boltzmann
+
+    assert read_log(SAMPLES / "nitrosobenzene.log").qh_gibbs == pytest.approx(-361.467818, abs=1.5e-6)
+    assert parse_log(" #p B3LYP/6-31G(d) opt").thermochemistry() is None
+    a, b = boltzmann([-1.0, -1.0 + 1 / 627.509541])
+    assert a == pytest.approx(0.844, abs=1e-3) and a + b == pytest.approx(1)
+    assert boltzmann([None, -2.0]) == [None, 1.0]

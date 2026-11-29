@@ -26,6 +26,7 @@ describe('Boltzmann populations', () => {
       { formula: 'C4H10', energy: -159, ok: false },
       { formula: 'CH4', energy: -40.5, ok: true },
       { formula: 'CH4', energy: -40.5 + kcal(2), gibbs: -40.4, ok: true },
+      { formula: 'CH4', method: 'MP2', energy: -40.3, ok: true },
     ]);
     expect(p[0].from).toBe('G');
     expect(p[0].fraction).toBeCloseTo(0.844, 3);
@@ -37,5 +38,7 @@ describe('Boltzmann populations', () => {
     expect(p[5].from).toBe('E');
     expect(p[5].fraction! + p[6].fraction!).toBeCloseTo(1, 12);
     expect(p[6].fraction).toBeCloseTo(0.033, 3);
+    // another method is not a conformer of these
+    expect(p[7]).toEqual({ group: 1 });
   });
 });

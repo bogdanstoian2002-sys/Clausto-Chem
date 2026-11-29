@@ -198,7 +198,7 @@ export function FolderPanel() {
   const qhG = useMemo(() => outputs.map((e) => qhGibbs(e.summary?.thermo, thermo)), [outputs, thermo]);
   // conformers are weighed by quasi-harmonic G (as GoodVibes does) at the temperature set under Results
   const pop = useMemo(
-    () => conformerPopulations(outputs.map((e, i) => ({ formula: e.summary?.formula ?? '', energy: e.summary?.energy, gibbs: qhG[i], ts: e.summary?.ts, ok: e.summary?.status === 'normal' })), thermo.temperature),
+    () => conformerPopulations(outputs.map((e, i) => ({ formula: e.summary?.formula ?? '', method: e.summary?.method, energy: e.summary?.energy, gibbs: qhG[i], ts: e.summary?.ts, ok: e.summary?.status === 'normal' })), thermo.temperature),
     [outputs, qhG, thermo.temperature],
   );
   const hasPop = pop.some((p) => p.fraction !== undefined);
@@ -247,7 +247,7 @@ export function FolderPanel() {
               {hasG && <th title={`Gibbs energy relative to the lowest, ${unit}`}>ΔG</th>}
               <th title="Imaginary frequencies">Imag</th>
               {hasPop && (
-                <th title={`Boltzmann population at ${thermo.temperature} K among conformers: outputs with the same formula (transition states apart), weighed by quasi-harmonic G when all have frequencies, else by E. Temperature and settings under Results › Free energy.`}>Pop.</th>
+                <th title={`Boltzmann population at ${thermo.temperature} K among conformers: outputs with the same formula and method (transition states apart), weighed by quasi-harmonic G when all have frequencies, else by E. Temperature and settings under Results › Free energy.`}>Pop.</th>
               )}
             </tr>
           </thead>
