@@ -260,6 +260,21 @@ export const TOOLS: ToolDef[] = [
     inputSchema: { type: 'object', properties: { step: { type: 'integer', minimum: 1 } } },
   },
   {
+    name: 'push_along_vibration',
+    title: 'New input pushed along a vibration',
+    description:
+      'From the open Gaussian freq output, open new tab(s) with the final geometry pushed along vibration N, set up to optimize again (opt freq) with the same method, basis and solvent, like GaussView\'s manual displacement. Use it to leave a saddle point (an imaginary frequency in a minimum search: push and re-optimize) or, on a transition state, direction "both" gives two optimizations that show which minima it joins. irc true instead sets up the reaction path (IRC) from the transition state. The user saves and runs the new inputs.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'integer', minimum: 1, description: 'Vibration number, 1 = lowest (imaginary ones come first); default the first imaginary one' },
+        distance: { type: 'number', minimum: 0.01, maximum: 0.5, description: 'How far the atom that moves most is moved, in Å (default 0.15)' },
+        direction: { type: 'string', enum: ['forward', 'back', 'both'], description: 'Default both for the imaginary vibration of a transition state, forward otherwise' },
+        irc: { type: 'boolean', description: 'Set up an IRC from the transition state instead of pushing' },
+      },
+    },
+  },
+  {
     name: 'show_surface',
     title: 'Show an orbital or density surface',
     description:

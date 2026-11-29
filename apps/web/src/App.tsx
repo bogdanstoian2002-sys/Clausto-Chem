@@ -33,6 +33,7 @@ import { TabBar, requestCloseTab } from './TabBar';
 import { copyAtoms, pasteAtoms, watchCopyPaste } from './copyPaste';
 import { loadSession, watchSession } from './session';
 import { CalcGuide, openCalcGuide } from './calc/CalcGuide';
+import { ProfileDialog } from './ProfileDialog';
 import { WhatMoves } from './WhatMoves';
 import { SettingsButton } from './SettingsButton';
 import { useTheme } from './theme';
@@ -1065,6 +1066,12 @@ function FullApp() {
 
   // jump to the Results tab when an output or folder opens
   useEffect(() => void (log && setTab((t) => (t === 'build' ? 'results' : t))), [log]);
+  // a panel asks to be shown (e.g. Results opens a new input in Build)
+  useEffect(() => {
+    const show = (e: Event) => setTab(String((e as CustomEvent).detail));
+    window.addEventListener('clausto:panel', show);
+    return () => window.removeEventListener('clausto:panel', show);
+  }, []);
   useEffect(() => void (folderName && setTab('results')), [folderName]);
   // short, important messages also show as a toast
   useEffect(() => {
@@ -1167,6 +1174,7 @@ function FullApp() {
         <ToolRail />
         <TabBar />
         <CalcGuide />
+        <ProfileDialog />
         <main className="stage relative min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
           <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} />
           <ViewOverlay />

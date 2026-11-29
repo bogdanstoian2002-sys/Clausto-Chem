@@ -391,7 +391,8 @@ export function keepGeom(oldRoute: string, route: string): string {
 
 /** The keywords of a route line, in lower case: "#p opt=(tight,calcfc) freq" → { opt: ['tight', 'calcfc'], freq: [] }. */
 export function parseRoute(route: string): Record<string, string[]> {
-  const body = route.replace(/^\s*#\w?/, '').replace(/\s*=\s*/g, '=');
+  // "#", "#p", "#n" or "#t" (but "#b3lyp/..." is a method written straight after the #)
+  const body = route.replace(/^\s*#([pntPNT](?=\s))?/, '').replace(/\s*=\s*/g, '=');
   const tokens: string[] = [];
   let depth = 0;
   let cur = '';

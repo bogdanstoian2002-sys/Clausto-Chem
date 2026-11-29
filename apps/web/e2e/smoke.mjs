@@ -572,10 +572,38 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   };
   const ts = await openSample(/^Transition state: proline aminoxylation/, 'proline-aminoxylation-ts.log');
   check('the transition state sample opens with its 69 steps, one imaginary frequency and where it comes from', ts.frames === 69 && ts.imaginary === 1 && /GoodVibes/.test(ts.message), JSON.stringify(ts));
-  await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
+  // its imaginary vibration: confirmed as a TS, then pushed both ways into two new optimizations (same method)
+  await tab(page, 'Results');
+  await page.locator('.mode-table tr.imag').first().click();
+  const tsCheck = await page.locator('#freq-check').textContent();
+  const before = await page.evaluate(() => window.clausto.getState().tabs.length);
+  await page.click('#push-both');
+  const pushed = await page.evaluate(() => { const s = window.clausto.getState(); return { tabs: s.tabs.length, file: s.fileName, route: s.mol.job.route, atoms: s.mol.atoms.length, mode: s.mode }; });
+  check(
+    'a transition state is recognised and pushed both ways into two optimizations with its method and solvent',
+    /^One imaginary frequency, as a transition state should have/.test(tsCheck) && pushed.tabs === before + 2 && pushed.file === 'proline-aminoxylation-ts-mode1-back.gjf' && pushed.route === '#p opt freq scrf=(solvent=Chloroform,smd) def2tzvpp empiricaldispersion=gd3 m062x' && pushed.atoms === 37 && pushed.mode === null && (await page.getByRole('tab', { name: 'Build' }).getAttribute('aria-selected')) === 'true',
+    `${tsCheck} | ${JSON.stringify(pushed)}`,
+  );
+  for (let k = 0; k < 3; k++) await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
   const q = await openSample(/^p-Nitroaniline: charges/, 'p-nitroaniline-charges.log');
   check('the charges sample opens with natural charges on all 16 atoms, its 36 occupied orbitals, and says PySCF made it', q.natural === 16 && q.occupied === 36 && /PySCF/.test(q.message), JSON.stringify(q));
   await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
+  // the reaction profile sample: three real outputs, the energy diagram reactants → TS, saved as .svg
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Samples' }).click();
+  await page.getByRole('menuitem', { name: /^Reaction profile/ }).click();
+  await page.waitForSelector('#profile-chart svg', { timeout: 20000 }).catch(() => {});
+  const chart = await page.locator('#profile-chart').innerText().catch(() => '');
+  const names = await page.evaluate(() => window.clausto.getState().tabs.map((t) => t.fileName));
+  const [svgDl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }).catch(() => null), page.click('#profile-svg')]);
+  const svgText = svgDl ? readFileSync(await svgDl.path()).toString('utf8') : '';
+  check(
+    'the reaction profile sample opens enamine, nitrosobenzene and the TS and draws the barrier (ΔG‡ 18.9 kcal/mol); it saves as .svg',
+    /18\.9/.test(chart) && /C–O bond TS ‡/.test(chart) && ['proline-enamine.log', 'nitrosobenzene.log', 'proline-aminoxylation-ts.log'].every((n) => names.includes(n)) && svgDl?.suggestedFilename() === 'reaction-profile.svg' && /ΔG \(kcal\/mol\)/.test(svgText) && /<svg /.test(svgText),
+    `${chart.replace(/\s+/g, ' ')} | ${names.join(', ')} | ${svgDl?.suggestedFilename()}`,
+  );
+  await page.keyboard.press('Escape');
+  for (let k = 0; k < 3; k++) await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
 }
 // relaxed scan: energy against the scanned bond, click a point to show it
 {

@@ -1,5 +1,7 @@
 import { useEditor } from '@clausto/viewport';
 import { openText } from './install';
+import { parseGaussianLog } from '@clausto/io';
+import { openProfile, presetProfile } from './ProfileDialog';
 
 // Sample structures, pre-optimised with MMFF94s (OpenChemLib) and centred at the origin.
 export const SAMPLES: { name: string; xyz: string }[] = [
@@ -18,13 +20,33 @@ const GOODVIBES = 'A real Gaussian output from the GoodVibes examples (MIT licen
  * The orbitals and the p-nitroaniline logs were computed with PySCF and say so inside; the optimization and the
  * transition state are real Gaussian outputs from the GoodVibes examples (MIT). `credit` is shown when one opens.
  */
-export const RESULT_SAMPLES: { name: string; file: string; group: 'orbitals' | 'results'; what: string; credit: string; load: () => Promise<string> }[] = [
+export interface ResultSample {
+  name: string;
+  file: string;
+  group: 'orbitals' | 'results';
+  what: string;
+  credit: string;
+  load: () => Promise<string>;
+  /** A sample made of several files: opens them all (instead of `load`). */
+  open?: () => Promise<void>;
+}
+
+export const RESULT_SAMPLES: ResultSample[] = [
   { name: 'Formaldehyde orbitals', file: 'formaldehyde.fchk', group: 'orbitals', what: 'Oxygen lone pair (HOMO) and C=O π* (LUMO)', credit: PYSCF, load: () => import('./sample-files/formaldehyde.fchk?raw').then((m) => m.default) },
   { name: 'Ethylene orbitals', file: 'ethylene.fchk', group: 'orbitals', what: 'The simplest π and π* pair', credit: PYSCF, load: () => import('./sample-files/ethylene.fchk?raw').then((m) => m.default) },
   { name: 'Butadiene orbitals', file: 'butadiene.fchk', group: 'orbitals', what: 'Conjugated π orbitals spread over four carbons', credit: PYSCF, load: () => import('./sample-files/butadiene.fchk?raw').then((m) => m.default) },
   { name: 'Benzene orbitals', file: 'benzene.fchk', group: 'orbitals', what: 'Two π orbitals with the same energy (HOMO and HOMO−1)', credit: PYSCF, load: () => import('./sample-files/benzene.fchk?raw').then((m) => m.default) },
   { name: 'N-Methylaniline: optimization + frequencies', file: 'n-methylaniline-opt-freq.log', group: 'results', what: 'Real Gaussian 09 run: energy of every step, IR spectrum, vibrations, free energy', credit: GOODVIBES, load: () => import('./sample-files/n-methylaniline-opt-freq.log?raw').then((m) => m.default) },
   { name: 'Transition state: proline aminoxylation', file: 'proline-aminoxylation-ts.log', group: 'results', what: 'Real Gaussian 16 run: one imaginary frequency to animate, 14 days of CPU time', credit: GOODVIBES, load: () => import('./sample-files/proline-aminoxylation-ts.log?raw').then((m) => m.default) },
+  {
+    name: 'Reaction profile: proline aminoxylation',
+    file: 'proline-aminoxylation-profile',
+    group: 'results',
+    what: 'Enamine + nitrosobenzene → transition state: the barrier ΔG‡ in an energy diagram',
+    credit: GOODVIBES,
+    load: () => Promise.reject(new Error('opens several files')),
+    open: openProfileSample,
+  },
   { name: 'p-Nitroaniline: charges', file: 'p-nitroaniline-charges.log', group: 'results', what: 'Natural (NPA) and Mulliken charges, dipole', credit: PYSCF, load: () => import('./sample-files/p-nitroaniline-charges.log?raw').then((m) => m.default) },
   { name: 'p-Nitroaniline: UV-Vis', file: 'p-nitroaniline-uv-vis.log', group: 'results', what: 'Excited states and the push-pull absorption band', credit: PYSCF, load: () => import('./sample-files/p-nitroaniline-uv-vis.log?raw').then((m) => m.default) },
 ];
@@ -35,7 +57,39 @@ export const SAMPLE_GROUPS = [
 ] as const;
 
 /** Open one of the finished calculations in a new tab, as if the file had been opened. */
-export function openResultSample(x: (typeof RESULT_SAMPLES)[number]) {
+/**
+ * Three real outputs of the same reaction at the same level (M06-2X-D3/def2-TZVPP, SMD chloroform): the proline
+ * enamine of propanal, nitrosobenzene and the C–O bond forming transition state, opened with the energy profile
+ * set up as reactants → TS.
+ */
+async function openProfileSample() {
+  const [enamine, nitroso, ts] = await Promise.all([
+    import('./sample-files/proline-enamine.log?raw').then((m) => m.default),
+    import('./sample-files/nitrosobenzene.log?raw').then((m) => m.default),
+    import('./sample-files/proline-aminoxylation-ts.log?raw').then((m) => m.default),
+  ]);
+  const files: [string, string][] = [['proline-enamine.log', enamine], ['nitrosobenzene.log', nitroso], ['proline-aminoxylation-ts.log', ts]];
+  const ids: number[] = [];
+  files.forEach(([name, text], k) => {
+    useEditor.getState().loadLog(parseGaussianLog(text), name, k ? { replace: false } : undefined);
+    ids.push(useEditor.getState().activeTab);
+  });
+  presetProfile(
+    [
+      { label: 'Enamine + PhNO', parts: [`tab:${ids[0]}`, `tab:${ids[1]}`] },
+      { label: 'C–O bond TS', parts: [`tab:${ids[2]}`] },
+    ],
+    'G',
+  );
+  useEditor.getState().say(`Opened the enamine, nitrosobenzene and the transition state. ${GOODVIBES}`);
+  openProfile();
+}
+
+export function openResultSample(x: ResultSample) {
+  if (x.open) {
+    x.open().catch((e: Error) => useEditor.getState().say(`Could not open the ${x.name} sample: ${e.message}`));
+    return;
+  }
   x.load().then(
     (text) => {
       if (!openText(x.file, text)) return;

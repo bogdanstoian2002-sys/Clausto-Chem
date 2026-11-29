@@ -9,6 +9,7 @@ status line says where it comes from.
 | formaldehyde.fchk, ethylene.fchk, butadiene.fchk, benzene.fchk | Orbitals computed in the app, the density, the electrostatic potential, the orbital show | PySCF, B3LYP/6-31G(d), `make_fchk.py` |
 | n-methylaniline-opt-freq.log | Energy of every optimization step, convergence, IR spectrum, vibrations, thermochemistry, Mulliken and APT charges | Real Gaussian 09 output (B97-D/6-31G(d) opt freq), GoodVibes example `methylaniline.out` |
 | proline-aminoxylation-ts.log | A transition state search (opt=ts, 69 steps) with one imaginary frequency (−426 cm⁻¹) to animate, run time (14 days of CPU time on 24 cores) | Real Gaussian 16 output (M06-2X-D3/def2-TZVPP, SMD chloroform), GoodVibes example `gconf_ee_boltz/Aminoxylation_TS1_R.log` |
+| proline-enamine.log, nitrosobenzene.log | With the transition state above, the "Reaction profile" sample: enamine + nitrosobenzene → TS, the barrier ΔG‡ in the energy diagram | Real Gaussian 16 outputs (same level as the TS), GoodVibes examples `gconf_ee_boltz/aminox_cat_conf280_R.log` and `aminox_subs_conf713.log` |
 | p-nitroaniline-charges.log | Natural population analysis (natural atomic orbitals) and Mulliken charges, dipole | PySCF, B3LYP/6-31G(d), `make_samples.py` |
 | p-nitroaniline-uv-vis.log | 10 excited states, the UV-Vis spectrum, the orbitals behind each band | PySCF, TD-DFT CAM-B3LYP/6-31+G(d,p), `make_samples.py` |
 
@@ -31,7 +32,7 @@ python docs/samples/make_samples.py OUT_DIR   # writes the two p-nitroaniline .l
 
 ## The real Gaussian samples
 
-`n-methylaniline-opt-freq.log` and `proline-aminoxylation-ts.log` are unchanged copies of example outputs shipped with
+`n-methylaniline-opt-freq.log`, `proline-aminoxylation-ts.log`, `proline-enamine.log` and `nitrosobenzene.log` are unchanged copies of example outputs shipped with
 GoodVibes 4.4.0 (`goodvibes/examples/` in the package on PyPI), by Robert Paton's group: G. Luchini,
 J. V. Alegre-Requena, I. Funes-Ardoiz and R. S. Paton, F1000Research 2020, 9, 291. Only the file names changed. The
 transition state is the key step of the proline-catalysed α-aminoxylation of propanal with nitrosobenzene: the

@@ -2,6 +2,8 @@
 import { exportGlb, exportStill, openTabs, stereoOf, surfaceMeshes, useDisplay, useEditor, useVolumes, type RenderStyle } from '@clausto/viewport';
 import { forgetCheckpoint, frontierList, mapPotential, parseSelection, selectionLabel, showFromCheckpoint, type Spin } from '../checkpoint';
 import { TMS_DEFAULT, excitations, homoNumber, nmrPeaks, scanPoints } from '../spectra';
+import { ircInput, isTsSearch, pushedInput } from '../modeTools';
+import { openInputs } from '../newInputs';
 import {
   FRAGMENTS,
   angleDeg,
@@ -519,6 +521,27 @@ export const HANDLERS: Record<string, Handler> = {
     st().setFrame(n - 1);
     const e = log.frames[n - 1].energy;
     return `Showing step ${n} of ${log.frames.length}${e !== undefined ? ` (${e.toFixed(8)} Ha)` : ''}.`;
+  },
+
+  push_along_vibration: (a) => {
+    const { log, fileName } = st();
+    if (!log || !log.modes.length) throw new Error('Open a Gaussian freq output first');
+    const ts = isTsSearch(log.routes[0] ?? '');
+    if (a.irc === true) {
+      if (!ts) throw new Error('This output is not a transition state search (opt=ts), so there is no reaction path to follow');
+      const line = openInputs([ircInput(log, fileName)]);
+      return `${line}\nRoute: ${st().mol.job.route}`;
+    }
+    const firstImaginary = log.modes.findIndex((m) => m.frequency < 0);
+    const n = num(a.mode) ?? (firstImaginary >= 0 ? firstImaginary + 1 : undefined);
+    if (n === undefined) throw new Error('There is no imaginary frequency: say which vibration (mode) to push along');
+    if (!Number.isInteger(n) || n < 1 || n > log.modes.length) throw new Error(`mode must be 1 to ${log.modes.length}`);
+    const distance = num(a.distance) ?? 0.15;
+    if (distance <= 0 || distance > 0.5) throw new Error('distance must be between 0.01 and 0.5 Å');
+    const dir = str(a.direction, ts && log.modes[n - 1].frequency < 0 ? 'both' : 'forward');
+    const signs: (1 | -1)[] = dir === 'both' ? [1, -1] : dir === 'back' ? [-1] : [1];
+    const line = openInputs(signs.map((sign) => pushedInput(log, fileName, n - 1, distance, sign)));
+    return `${line}\nRoute: ${st().mol.job.route}`;
   },
 
   show_surface: async (a) => {

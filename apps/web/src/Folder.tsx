@@ -4,6 +4,8 @@ import { useEditor } from '@clausto/viewport';
 import { formula, fuzzyScore } from '@clausto/core';
 import { HARTREE_TO_EV, HARTREE_TO_KCAL, HARTREE_TO_KJ, bestEnergy, frontierOrbitals, moleculeFromLog, parseByName, parseGaussianLog } from '@clausto/io';
 import { saveFile } from './save';
+import { isTsSearch } from './modeTools';
+import { openProfile } from './ProfileDialog';
 import { folderFiles, isDesktop, openNativeFolder, pickScript, pythonInfo, rereadFolder, runScript } from './desktop';
 
 const STRUCTURE = /\.(xyz|gjf|com|mol|sdf)$/i;
@@ -21,8 +23,11 @@ export interface FolderEntry {
     /** Which method `energy` comes from, e.g. "RB3LYP" or "MP2". */
     method?: string;
     zpe?: number;
+    enthalpy?: number;
     gibbs?: number;
     imaginary?: number;
+    /** A transition state search (opt=ts). */
+    ts?: boolean;
     steps: number;
     formula: string;
     gapEv?: number;
@@ -62,7 +67,9 @@ export function summarize(text: string): NonNullable<FolderEntry['summary']> {
     energy: best?.energy,
     method: best?.method,
     zpe: log.thermo.electronicPlusZPE,
+    enthalpy: log.thermo.electronicPlusEnthalpy,
     gibbs: log.thermo.electronicPlusGibbs,
+    ts: isTsSearch(log.routes[0] ?? ''),
     imaginary: log.modes.length ? log.modes.filter((m) => m.frequency < 0).length : undefined,
     steps: log.frames.length,
     formula: f,
@@ -259,6 +266,7 @@ export function FolderPanel() {
       )}
       <div className="row-inline" style={{ marginTop: 6 }}>
         <button id="folder-csv" onClick={saveCsv} disabled={loading > 0 || !outputs.length}>Save table (.csv)</button>
+        <button id="folder-profile" onClick={openProfile} disabled={loading > 0 || !outputs.length} title="Put outputs in order (reactant, transition state, product) and draw the energy diagram">Energy profile…</button>
       </div>
       {dir && isDesktop() ? (
         <ScriptRunner dir={dir} name={name} busy={loading > 0} />

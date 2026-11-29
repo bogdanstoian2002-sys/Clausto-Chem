@@ -281,6 +281,12 @@ export function openTabs(s: Pick<EditorState, 'tabs' | 'activeTab' | 'fileName' 
   return s.tabs.map((t) => (t.id === s.activeTab ? { id: t.id, fileName: s.fileName, unsaved: s.unsaved && s.mol.atoms.length > 0, log: !!s.log } : t));
 }
 
+/** The Gaussian output open in a tab (the shown one or one set aside), or null. */
+export function tabLog(id: number): GaussianLog | null {
+  if (id === activeId) return useEditor.getState().log;
+  return docs.get(id)?.log ?? null;
+}
+
 let history = new History<Molecule>(emptyMolecule());
 /** The molecule as it was last opened or saved; `unsaved` compares against it. */
 let saved = history.present;

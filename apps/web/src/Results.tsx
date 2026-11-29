@@ -6,6 +6,9 @@ import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, type Gaus
 import { broadenIr, irPeaks, irRange, irTable, suggestedScale } from './irSpectrum';
 import { ChargesSection, NmrSection, ScanSection, UvVisSection } from './ResultsMore';
 import { formatDuration } from './calc/calcData';
+import { ircInput, isTsSearch, pushedInput } from './modeTools';
+import { openInputs } from './newInputs';
+import { openProfile } from './ProfileDialog';
 
 const fmtE = (v?: number) => (v === undefined ? '—' : v.toFixed(6));
 
@@ -174,6 +177,63 @@ function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | nu
   );
 }
 
+/** Whether the frequencies say what the job was after: one imaginary for a transition state, none for a minimum. */
+function FrequencyCheck({ log }: { log: GaussianLog }) {
+  const imag = log.modes.filter((m) => m.frequency < 0).length;
+  const ts = isTsSearch(log.routes[0] ?? '');
+  const text = ts
+    ? imag === 1
+      ? 'One imaginary frequency, as a transition state should have. Play it: it should be the bonds you expect to change.'
+      : imag === 0
+        ? 'No imaginary frequency: this is a minimum, not a transition state.'
+        : `${imag} imaginary frequencies: a transition state has exactly one. Push along the extra ones and search again.`
+    : imag
+      ? `Not a true minimum: ${imag === 1 ? 'click the imaginary frequency' : 'click an imaginary frequency'} and push the geometry off it.`
+      : '';
+  if (!text) return null;
+  return <p id="freq-check" className={`small hint-line ${(ts ? imag === 1 : imag === 0) ? 'good-text' : 'bad-text'}`}>{text}</p>;
+}
+
+/** New inputs from the vibration playing: push the geometry along it (GaussView's manual displacement), or an IRC. */
+function ModeTools({ log, mode }: { log: GaussianLog; mode: number }) {
+  const [shift, setShift] = useState(0.15);
+  const fileName = useEditor((s) => s.fileName);
+  const m = log.modes[mode];
+  if (!m || m.displacements.length !== log.frames.at(-1)?.atoms.length) return null;
+  const ts = isTsSearch(log.routes[0] ?? '') && m.frequency < 0;
+  const push = (signs: (1 | -1)[]) => {
+    try {
+      openInputs(signs.map((sign) => pushedInput(log, fileName, mode, shift, sign)));
+    } catch (e) {
+      useEditor.getState().say(`Could not push along this vibration: ${(e as Error).message}`);
+    }
+  };
+  return (
+    <div className="mode-tools" id="mode-tools">
+      <p className="small muted">
+        {ts
+          ? 'This vibration is the reaction: push the transition state both ways and optimize, or follow the path with an IRC.'
+          : m.frequency < 0
+            ? 'Push the geometry along this vibration and optimize again to reach the minimum.'
+            : 'New optimization from the geometry pushed along this vibration:'}
+      </p>
+      <div className="row-inline small">
+        <label htmlFor="push-by" title="How far the atom that moves most is moved">Push</label>
+        <input id="push-by" type="number" min={0.05} max={0.5} step={0.05} value={shift} onChange={(e) => setShift(Math.min(0.5, Math.max(0.01, +e.target.value || 0.15)))} />
+        <span>Å</span>
+        <button type="button" id="push-forward" onClick={() => push([1])} title="New tab: this geometry moved along the vibration, set up to optimize (opt freq) with the same method">Forward</button>
+        <button type="button" id="push-back" onClick={() => push([-1])} title="New tab: moved the other way along the vibration">Back</button>
+        {ts && <button type="button" id="push-both" onClick={() => push([1, -1])} title="Two new tabs, one each way: optimizing both shows which reactant and product this transition state joins">Both ways</button>}
+      </div>
+      {ts && (
+        <button type="button" className="link small" id="irc-input" onClick={() => openInputs([ircInput(log, fileName)])} title="New tab with this transition state, set up to follow the reaction path (IRC) with the same method">
+          Set up the reaction path (IRC) from this transition state
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function Results() {
   const log = useEditor((s) => s.log);
   const frame = useEditor((s) => s.frame);
@@ -254,6 +314,9 @@ export function Results() {
           </>
         )}
       </dl>
+      <button type="button" className="link small" id="open-profile" onClick={openProfile} title="Compare this output with the other open ones (reactant, transition state, product) in an energy diagram">
+        Reaction energy profile with the other open outputs…
+      </button>
 
       {log.frames.length > 1 && (
         <div className="steps">
@@ -299,6 +362,7 @@ export function Results() {
               {log.modes.length} frequencies{imag ? `, ${imag} imaginary` : ', no imaginary'}
             </span>
           </div>
+          <FrequencyCheck log={log} />
           <IrSpectrum log={log} mode={mode} onPick={setMode} />
           <div className="mode-table" ref={table}>
             <table>
@@ -324,6 +388,7 @@ export function Results() {
               <button onClick={() => setMode(null)}>Stop</button>
             </div>
           )}
+          {mode !== null && <ModeTools log={log} mode={mode} />}
         </div>
       )}
       <UvVisSection log={log} />
