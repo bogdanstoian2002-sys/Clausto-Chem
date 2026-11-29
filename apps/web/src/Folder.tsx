@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { useEditor } from '@clausto/viewport';
-import { formula, fuzzyScore } from '@clausto/core';
+import { formula, fuzzyScore, type Vec3 } from '@clausto/core';
 import { HARTREE_TO_EV, HARTREE_TO_KCAL, HARTREE_TO_KJ, bestEnergy, frontierOrbitals, moleculeFromLog, parseByName, parseGaussianLog, thermoInput, type ThermoInput } from '@clausto/io';
 import { saveFile } from './save';
 import { isTsSearch } from './modeTools';
 import { openProfile } from './ProfileDialog';
-import { conformerPopulations } from './boltzmann';
+import { DUPLICATE_KCAL, DUPLICATE_RMSD, conformerPopulations } from './boltzmann';
 import { describeThermo, qhGibbs, useThermo } from './thermoSettings';
 import { folderFiles, isDesktop, openNativeFolder, pickScript, pythonInfo, rereadFolder, runScript } from './desktop';
 
@@ -35,6 +35,8 @@ export interface FolderEntry {
     gapEv?: number;
     /** Frequency-job data for the quasi-harmonic G (populations, energy profile). */
     thermo?: ThermoInput;
+    /** Final geometry, to spot the same conformer twice. */
+    geometry?: { elements: string[]; positions: Vec3[] };
   };
   error?: string;
 }
@@ -59,9 +61,11 @@ export function summarize(text: string): NonNullable<FolderEntry['summary']> {
   const jobs = log.terminations.length;
   const status = jobs && log.terminations.every(Boolean) ? 'normal' : log.terminations.includes(false) ? 'error' : 'unfinished';
   let f = '';
+  let geometry: { elements: string[]; positions: Vec3[] } | undefined;
   try {
     const mol = moleculeFromLog(log);
     f = formula(mol, mol.atoms.map((_, i) => i));
+    geometry = { elements: mol.atoms.map((a) => a.element), positions: mol.atoms.map((a) => a.position) };
   } catch {
     /* no geometry */
   }
@@ -79,6 +83,7 @@ export function summarize(text: string): NonNullable<FolderEntry['summary']> {
     formula: f,
     gapEv: frontierOrbitals(log).gapEv,
     thermo: thermoInput(log) ?? undefined,
+    geometry,
   };
 }
 
@@ -198,10 +203,11 @@ export function FolderPanel() {
   const qhG = useMemo(() => outputs.map((e) => qhGibbs(e.summary?.thermo, thermo)), [outputs, thermo]);
   // conformers are weighed by quasi-harmonic G (as GoodVibes does) at the temperature set under Results
   const pop = useMemo(
-    () => conformerPopulations(outputs.map((e, i) => ({ formula: e.summary?.formula ?? '', method: e.summary?.method, energy: e.summary?.energy, gibbs: qhG[i], ts: e.summary?.ts, ok: e.summary?.status === 'normal' })), thermo.temperature),
+    () => conformerPopulations(outputs.map((e, i) => ({ formula: e.summary?.formula ?? '', method: e.summary?.method, energy: e.summary?.energy, gibbs: qhG[i], ts: e.summary?.ts, ok: e.summary?.status === 'normal', geometry: e.summary?.geometry })), thermo.temperature),
     [outputs, qhG, thermo.temperature],
   );
-  const hasPop = pop.some((p) => p.fraction !== undefined);
+  const hasPop = pop.some((p) => p.fraction !== undefined || p.duplicate);
+  const dupCount = pop.filter((p) => p.duplicate).length;
   if (!name) return null;
 
   const rows = outputs.map((e, i) => ({ e, dE: dE[i], dG: dG[i], qhG: qhG[i], pop: pop[i] }));
@@ -210,11 +216,11 @@ export function FolderPanel() {
   const fmt = (v: number | undefined, d = 2) => (v === undefined ? '' : v.toFixed(d));
 
   const saveCsv = async () => {
-    const header = ['file', 'formula', 'status', 'steps', 'method', 'E (Hartree)', 'E+ZPE (Hartree)', 'G (Hartree)', `dE (${unit})`, `dG (${unit})`, 'imaginary', 'gap (eV)', `qh-G (Hartree; ${describeThermo(thermo)})`, `population at ${thermo.temperature} K (%)`, 'population from'];
+    const header = ['file', 'formula', 'status', 'steps', 'method', 'E (Hartree)', 'E+ZPE (Hartree)', 'G (Hartree)', `dE (${unit})`, `dG (${unit})`, 'imaginary', 'gap (eV)', `qh-G (Hartree; ${describeThermo(thermo)})`, `population at ${thermo.temperature} K (%)`, 'population from', 'duplicate of'];
     const lines = [header.join(',')];
     for (const r of rows) {
       const s = r.e.summary;
-      lines.push([r.e.path, s?.formula, s?.status ?? r.e.error, s?.steps, s?.method, s?.energy, s?.zpe, s?.gibbs, r.dE, r.dG, s?.imaginary, s?.gapEv, r.qhG, r.pop.fraction === undefined ? undefined : +(r.pop.fraction * 100).toFixed(2), r.pop.from === 'G' ? 'qh-G' : r.pop.from === 'E' ? 'dE' : undefined].map(csvCell).join(','));
+      lines.push([r.e.path, s?.formula, s?.status ?? r.e.error, s?.steps, s?.method, s?.energy, s?.zpe, s?.gibbs, r.dE, r.dG, s?.imaginary, s?.gapEv, r.qhG, r.pop.fraction === undefined ? undefined : +(r.pop.fraction * 100).toFixed(2), r.pop.from === 'G' ? 'qh-G' : r.pop.from === 'E' ? 'dE' : undefined, r.pop.duplicate ? outputs[r.pop.duplicate.of].path : undefined].map(csvCell).join(','));
     }
     useEditor.getState().say(await saveFile(`${name}-energies.csv`, lines.join('\n') + '\n'));
   };
@@ -259,16 +265,26 @@ export function FolderPanel() {
                 <td className="num">{fmt(de)}</td>
                 {hasG && <td className="num">{fmt(dg)}</td>}
                 <td className={`num ${(e.summary?.imaginary ?? 0) > 0 ? 'bad' : ''}`}>{e.summary?.imaginary ?? ''}</td>
-                {hasPop && (
-                  <td className="num pop" title={p.fraction === undefined ? undefined : `${(p.fraction * 100).toFixed(1)}% of ${p.group} ${e.summary?.ts ? 'transition states' : 'conformers'} of ${e.summary?.formula}, from ${p.from === 'G' ? 'qh-G' : 'ΔE'} at ${thermo.temperature} K`}>
-                    {p.fraction === undefined ? '' : `${(p.fraction * 100).toFixed(p.fraction < 0.001 ? 2 : 1)}%`}
-                  </td>
-                )}
+                {hasPop &&
+                  (p.duplicate ? (
+                    <td className="num pop muted" title={`The same conformer as ${outputs[p.duplicate.of].name} (heavy-atom RMSD ${p.duplicate.rmsd.toFixed(3)} Å, ${p.duplicate.dE.toFixed(2)} kcal/mol higher), so it is left out of the populations`}>
+                      = {outputs[p.duplicate.of].name.replace(OUTPUT, '')}
+                    </td>
+                  ) : (
+                    <td className="num pop" title={p.fraction === undefined ? undefined : `${(p.fraction * 100).toFixed(1)}% of ${p.group} ${e.summary?.ts ? 'transition states' : 'conformers'} of ${e.summary?.formula}, from ${p.from === 'G' ? 'qh-G' : 'ΔE'} at ${thermo.temperature} K`}>
+                      {p.fraction === undefined ? '' : `${(p.fraction * 100).toFixed(p.fraction < 0.001 ? 2 : 1)}%`}
+                    </td>
+                  ))}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {dupCount > 0 && (
+        <p className="muted small" id="folder-duplicates">
+          {dupCount === 1 ? '1 output is' : `${dupCount} outputs are`} the same conformer as another (same shape within {DUPLICATE_RMSD} Å, energy within {DUPLICATE_KCAL} kcal/mol), marked = and left out of the populations.
+        </p>
+      )}
       {inputs.length > 0 && (
         <>
           <button className="link small" onClick={() => setShowInputs(!showInputs)}>

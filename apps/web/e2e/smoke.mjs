@@ -1043,7 +1043,20 @@ await page.waitForFunction(() => window.clausto.getState().fileName === 'b.log')
 check('clicking a folder row opens that output', true);
 [dl] = await Promise.all([page.waitForEvent('download'), page.click('#folder-csv')]);
 const csvText = readFileSync(await dl.path(), 'utf8').trim().split('\n');
-check('folder table saves as CSV', csvText.length === 4 && csvText[0].startsWith('file,formula,status') && csvText[0].includes('population at 298.15 K (%)') && /,84\.\d+,dE$/.test(csvText[1]) && csvText[2].includes('series/b.log') && dl.suggestedFilename() === 'series-energies.csv', csvText[2]);
+check('folder table saves as CSV', csvText.length === 4 && csvText[0].startsWith('file,formula,status') && csvText[0].includes('population at 298.15 K (%)') && /,84\.\d+,dE,$/.test(csvText[1]) && csvText[2].includes('series/b.log') && dl.suggestedFilename() === 'series-energies.csv', csvText[2]);
+// the same conformer twice is spotted and left out of the populations
+{
+  const confDir = join(mkdtempSync(join(tmpdir(), 'clausto-')), 'conformers');
+  mkd(confDir);
+  writeF(join(confDir, 'a.log'), variant(0));
+  writeF(join(confDir, 'a2.log'), variant(0.00001));
+  writeF(join(confDir, 'b.log'), variant(0.0015936));
+  await page.setInputFiles('input[webkitdirectory]', confDir);
+  await page.waitForFunction(() => /conformers/.test(document.querySelector('.folder h2')?.textContent ?? '') && document.querySelectorAll('.folder-table tbody tr').length === 3 && !document.querySelector('.folder p')?.textContent?.includes('reading'));
+  const rows = await page.locator('.folder-table tbody tr').allInnerTexts();
+  const note = await page.locator('#folder-duplicates').innerText().catch(() => '');
+  check('a conformer computed twice is marked as the same as the first and left out of the populations', /84\.4%/.test(rows[0]) && /=\s*a\s*$/.test(rows[1]) && /15\.6%/.test(rows[2]) && /1 output is the same conformer/.test(note), `${rows.map((r) => r.replace(/\s+/g, ' ')).join(' | ')} | ${note}`);
+}
 // Inside a claude.ai preview, saves go through the viewer's downloads capability; .glb/.gjf get zipped
 await page.evaluate(() => { window.claude = { use: async () => ({ save: async (r) => { window.__saved = { filename: r.filename, bytes: Array.from(new Uint8Array(await r.data.arrayBuffer())) }; return { status: 'saved' }; } }) }; });
 await saveAs(page, 'xyz');

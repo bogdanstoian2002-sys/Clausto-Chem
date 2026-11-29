@@ -18,3 +18,4 @@ export * from './symmetry';
 export * from './orbitals';
 export * from './potential';
 export * from './show';
+export * from './rmsd';
