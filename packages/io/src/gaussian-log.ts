@@ -1,3 +1,4 @@
+import { parseNboInteractions, type NboInteraction } from './nbo';
 import { type Atom, type Molecule, type Vec3, element, moleculeFromAtoms } from '@clausto/core';
 
 export const HARTREE_TO_KCAL = 627.5094740631;
@@ -127,6 +128,8 @@ export interface GaussianLog {
   scans: ScanCoordinate[];
   /** How long the run took, when the file says (a finished job prints it at the end of each step). */
   timing?: RunTiming;
+  /** NBO's donor → acceptor interactions (second-order E(2) table) of the last NBO analysis, when pop=nbo ran. */
+  nbo?: NboInteraction[];
 }
 
 /** Run time and resources, from "Job cpu time", "Elapsed time", %nprocshared and the basis set size. */
@@ -567,6 +570,8 @@ export function parseGaussianLog(text: string): GaussianLog {
     }
   }
   if (timing.cpuSeconds > 0) log.timing = timing;
+  const nbo = parseNboInteractions(lines);
+  if (nbo.length) log.nbo = nbo;
   return log;
 }
 

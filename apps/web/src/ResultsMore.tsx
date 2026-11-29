@@ -337,3 +337,75 @@ export function ScanSection({ log, frame, onPick }: { log: GaussianLog; frame: n
     </div>
   );
 }
+
+/** What the NBO orbital types mean, for the row tooltips. */
+const NBO_TYPE: Record<string, string> = {
+  BD: 'bond',
+  'BD*': 'antibond (empty)',
+  LP: 'lone pair',
+  LV: 'empty valence orbital',
+  CR: 'core orbital',
+  'RY*': 'Rydberg orbital (empty)',
+  RY: 'Rydberg orbital',
+  '3C': 'three-centre bond',
+  '3C*': 'three-centre antibond',
+  '3Cn': 'three-centre non-bonding',
+};
+
+/**
+ * NBO's donor → acceptor table (second-order perturbation E(2)), strongest first; a row selects the donor's and the
+ * acceptor's atoms so the interaction shows on the molecule.
+ */
+export function NboSection({ log }: { log: GaussianLog }) {
+  const [min, setMin] = useState(1);
+  const [picked, setPicked] = useState<number | null>(null);
+  const all = log.nbo ?? [];
+  const sorted = useMemo(() => all.map((x, i) => ({ ...x, i })).sort((a, b) => b.e2 - a.e2), [all]);
+  if (!all.length) return null;
+  const shown = sorted.filter((x) => x.e2 >= min);
+  const spins = all.some((x) => x.spin);
+  const pick = (x: (typeof sorted)[number]) => {
+    setPicked(x.i);
+    useEditor.getState().setSelection([...new Set([...x.donor.atoms, ...x.acceptor.atoms])]);
+  };
+  const rows = ['Donor\tAcceptor\tE(2) (kcal/mol)\tE(j)-E(i) (Hartree)\tF(i,j) (Hartree)' + (spins ? '\tSpin' : ''), ...sorted.map((x) => `${x.donor.label}\t${x.acceptor.label}\t${x.e2}\t${x.gap}\t${x.fock}${spins ? `\t${x.spin ?? ''}` : ''}`)];
+  const kind = (t: string) => NBO_TYPE[t] ?? t;
+  return (
+    <div className="nbo" id="nbo-e2">
+      <h3 className="small row-inline">
+        NBO donor → acceptor
+        <span className="muted ml-auto">E(2), kcal/mol</span>
+      </h3>
+      <p className="small muted">
+        Electron density flowing from a filled orbital into an empty one, and how much that stabilises the molecule. Lone pair → antibond (LP → BD*) is the anomeric effect, or a hydrogen bond when the
+        acceptor is on another molecule; bond → antibond (BD → BD*) is hyperconjugation. Click a row to see its atoms.
+      </p>
+      <div className="mode-table">
+        <table>
+          <thead>
+            <tr><th>Donor</th><th>Acceptor</th><th>E(2)</th></tr>
+          </thead>
+          <tbody>
+            {shown.map((x) => (
+              <tr key={x.i} className={picked === x.i ? 'on' : ''} onClick={() => pick(x)} title={`${kind(x.donor.type)} → ${kind(x.acceptor.type)}; E(j)−E(i) ${x.gap} Ha, F(i,j) ${x.fock} Ha${x.spin ? `, ${x.spin} spin` : ''}. Click to select its atoms.`}>
+                <td>{x.spin ? `${x.spin === 'alpha' ? 'α' : 'β'} ` : ''}{x.donor.label}</td>
+                <td>{x.acceptor.label}</td>
+                <td>{x.e2.toFixed(2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="row-inline small ir-controls">
+        <label htmlFor="nbo-min" title="Hide weaker interactions">At least</label>
+        <input id="nbo-min" type="number" min={0} step={0.5} value={min} onChange={(e) => setMin(Math.max(0, +e.target.value || 0))} />
+        <span className="muted">
+          kcal/mol · {shown.length} of {all.length}
+        </span>
+        <button type="button" className="link small ml-auto" onClick={() => copy(rows.join('\n'), 'the NBO interactions (paste into Excel)')}>
+          Copy data
+        </button>
+      </div>
+    </div>
+  );
+}

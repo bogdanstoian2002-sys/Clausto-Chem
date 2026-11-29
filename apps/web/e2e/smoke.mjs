@@ -308,6 +308,32 @@ check('broom cleans a Pt complex with UFF and keeps it square planar', /UFF/.tes
 const logText = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'water-opt-freq.log'));
 await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water.log', mimeType: 'text/plain', buffer: logText });
 await page.waitForFunction(() => window.clausto.getState().fileName === 'water.log');
+
+// NBO donor -> acceptor table (pop=nbo): strongest first, a row selects its atoms (made-up values in NBO's layout)
+{
+  const nboTable = [
+    ' Second Order Perturbation Theory Analysis of Fock Matrix in NBO Basis', '',
+    '     Threshold for printing:   0.50 kcal/mol',
+    '                                                                              E(2)  E(j)-E(i) F(i,j)',
+    '         Donor NBO (i)                     Acceptor NBO (j)                 kcal/mol   a.u.    a.u. ',
+    ' ===================================================================================================', '',
+    ' within unit  1',
+    '   1. BD (   1) O   1 - H   2        /   6. BD*(   1) O   1 - H   3            0.62    1.30    0.025',
+    '   4. LP (   2) O   1                /   5. BD*(   1) O   1 - H   2            2.40    0.90    0.041',
+    '', '', ' Natural Bond Orbitals (Summary):', '',
+  ].join('\n');
+  const withNbo = Buffer.concat([logText, Buffer.from('\n' + nboTable + '\n Normal termination of Gaussian 16\n')]);
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water-nbo.log', mimeType: 'text/plain', buffer: withNbo });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'water-nbo.log');
+  await tab(page, 'Results');
+  const nboRows = await page.locator('#nbo-e2 tbody tr').allInnerTexts();
+  await page.locator('#nbo-e2 tbody tr').first().click();
+  const nboSel = await page.evaluate(() => [...window.clausto.getState().selection].sort());
+  check('an NBO output lists donor → acceptor interactions above 1 kcal/mol, strongest first; a row selects its atoms', nboRows.length === 1 && /LP \(2\) O1\s+BD\* \(1\) O1–H2\s+2\.40/.test(nboRows[0]) && nboSel.join() === '0,1', `${nboRows.join(' | ')} | ${nboSel}`);
+  await page.fill('#nbo-min', '0');
+  check('lowering the threshold shows the weaker ones too', (await page.locator('#nbo-e2 tbody tr').count()) === 2);
+  await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
+}
 let L = await page.evaluate(() => { const s = window.clausto.getState(); return { frames: s.log?.frames.length, frame: s.frame, modes: s.log?.modes.length, n: s.mol.atoms.length }; });
 check('opens a Gaussian .log with its steps and modes', L.frames === 4 && L.frame === 3 && L.modes === 3 && L.n === 3, JSON.stringify(L));
 check('shows normal termination', await page.getByText('Normal termination (2 jobs)').isVisible());

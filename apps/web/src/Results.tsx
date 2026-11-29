@@ -4,7 +4,7 @@ import { SkipBackIcon, SkipForwardIcon } from 'lucide-react';
 import { copy } from './clipboard';
 import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, type GaussianLog } from '@clausto/io';
 import { broadenIr, irPeaks, irRange, irTable, suggestedScale } from './irSpectrum';
-import { ChargesSection, NmrSection, ScanSection, UvVisSection } from './ResultsMore';
+import { ChargesSection, NboSection, NmrSection, ScanSection, UvVisSection } from './ResultsMore';
 import { formatDuration } from './calc/calcData';
 import { ircInput, isTsSearch, pushedInput } from './modeTools';
 import { openInputs } from './newInputs';
@@ -394,6 +394,7 @@ export function Results() {
       <UvVisSection log={log} />
       <NmrSection log={log} />
       <ChargesSection log={log} />
+      <NboSection log={log} />
     </section>
   );
 }

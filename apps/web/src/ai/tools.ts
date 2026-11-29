@@ -509,6 +509,11 @@ export const HANDLERS: Record<string, Handler> = {
       out.push(nmrPeaks(log.nmr, TMS_DEFAULT).map((p) => `${p.element} ${p.atoms.map((a) => a + 1).join(',')}: ${p.shift !== undefined ? p.shift.toFixed(2) : '—'} (${p.shielding.toFixed(2)})`).join('\n'));
     }
     for (const [scheme, q] of Object.entries(log.charges ?? {})) if (q?.length) out.push(`${scheme} charges: ${q.map((v, i) => `${i + 1}:${v.toFixed(3)}`).join(' ')}`);
+    if (log.nbo?.length) {
+      const top = [...log.nbo].sort((a, b) => b.e2 - a.e2).slice(0, 15);
+      out.push(`NBO donor -> acceptor, strongest ${top.length} of ${log.nbo.length} (E(2) kcal/mol; atoms 1-based):`);
+      out.push(top.map((x) => `${x.spin ? `${x.spin} ` : ''}${x.donor.label} -> ${x.acceptor.label}: ${x.e2.toFixed(2)}`).join('\n'));
+    }
     return out.join('\n');
   },
 
