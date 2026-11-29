@@ -34,6 +34,7 @@ import { copyAtoms, pasteAtoms, watchCopyPaste } from './copyPaste';
 import { loadSession, watchSession } from './session';
 import { CalcGuide, openCalcGuide } from './calc/CalcGuide';
 import { ProfileDialog } from './ProfileDialog';
+import { EnsembleDialog } from './EnsembleDialog';
 import { WhatMoves } from './WhatMoves';
 import { SettingsButton } from './SettingsButton';
 import { useTheme } from './theme';
@@ -1175,6 +1176,7 @@ function FullApp() {
         <TabBar />
         <CalcGuide />
         <ProfileDialog />
+        <EnsembleDialog />
         <main className="stage relative min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
           <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} />
           <ViewOverlay />

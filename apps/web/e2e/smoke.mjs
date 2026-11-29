@@ -1059,6 +1059,24 @@ check('folder table saves as CSV', csvText.length === 4 && csvText[0].startsWith
   const note = await page.locator('#folder-duplicates').innerText().catch(() => '');
   check('a conformer computed twice is marked as the same as the first and left out of the populations', /84\.4%/.test(rows[0]) && /=\s*a\s*$/.test(rows[1]) && /15\.6%/.test(rows[2]) && /1 output is the same conformer/.test(note), `${rows.map((r) => r.replace(/\s+/g, ' ')).join(' | ')} | ${note}`);
 }
+// a conformer ensemble: NMR shifts and the IR spectrum averaged by population
+{
+  const ensDir = join(mkdtempSync(join(tmpdir(), 'clausto-')), 'ensemble');
+  mkd(ensDir);
+  const nmrBlock = (o, h) => `\n SCF GIAO Magnetic shielding tensor (ppm):\n      1  O    Isotropic =   ${o.toFixed(4)}   Anisotropy =    48.1234\n      2  H    Isotropic =    ${h.toFixed(4)}   Anisotropy =    18.4321\n      3  H    Isotropic =    ${h.toFixed(4)}   Anisotropy =    18.4321\n`;
+  const withNmr = (dE, o, h) => Buffer.from(variant(dE).toString().replace(/( Normal termination of Gaussian[^\n]*\n)(?![\s\S]* Normal termination of Gaussian)/, `${nmrBlock(o, h)}$1`));
+  writeF(join(ensDir, 'conf1.log'), withNmr(0, 326, 31));
+  writeF(join(ensDir, 'conf2.log'), withNmr(0.0015936, 330, 30));
+  await page.setInputFiles('input[webkitdirectory]', ensDir);
+  await page.waitForFunction(() => /ensemble/.test(document.querySelector('.folder h2')?.textContent ?? '') && document.querySelectorAll('.folder-table tbody tr').length === 2 && !document.querySelector('.folder p')?.textContent?.includes('reading'));
+  await page.click('#folder-ensemble');
+  await page.waitForSelector('#ensemble-nmr', { timeout: 10000 }).catch(() => {});
+  const members = await page.locator('#ensemble-members tbody').innerText().catch(() => '');
+  const nmrText = await page.locator('#ensemble-nmr').innerText().catch(() => '');
+  const irChart = await page.locator('#ensemble-ir-chart path.area').count();
+  check('the conformer ensemble averages NMR shifts by population (H: 0.84 × 31 + 0.16 × 30 ppm → δ 1.04) and draws the weighted IR spectrum', /conf1\s+0\.00\s+84\.4%/.test(members) && /conf2\s+1\.00\s+15\.6%/.test(members) && /H2 H3\s+1\.04\s+1\.00/.test(nmrText) && /O1\s+σ 326\.6/.test(nmrText) && irChart === 1, `${members.replace(/\s+/g, ' ')} | ${nmrText.replace(/\s+/g, ' ')} | ${irChart}`);
+  await page.keyboard.press('Escape');
+}
 // Inside a claude.ai preview, saves go through the viewer's downloads capability; .glb/.gjf get zipped
 await page.evaluate(() => { window.claude = { use: async () => ({ save: async (r) => { window.__saved = { filename: r.filename, bytes: Array.from(new Uint8Array(await r.data.arrayBuffer())) }; return { status: 'saved' }; } }) }; });
 await saveAs(page, 'xyz');

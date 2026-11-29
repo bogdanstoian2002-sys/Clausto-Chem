@@ -1,3 +1,4 @@
+import { openEnsemble } from './EnsembleDialog';
 import { openProfile } from './ProfileDialog';
 import { useEffect, useMemo, useState } from 'react';
 import { Command } from 'cmdk';
@@ -51,6 +52,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   for (const t of openTabs(s)) if (t.id !== s.activeTab) cmd(`Go to tab: ${t.fileName}${t.unsaved ? ' (unsaved)' : ''}`, 'Tab', () => useEditor.getState().switchTab(t.id), 'switch tab open molecule file');
   cmd('Calculation guide: what should Gaussian run?', 'Command', openCalcGuide, 'gaussian job route opt freq optimization frequency ts transition irc scan td uv nmr nbo method basis level time estimate manual help');
   cmd('Reaction energy profile of the open outputs', 'Command', openProfile, 'energy diagram profile reaction pathway barrier activation delta g gibbs transition state ts intermediate plot figure paper');
+  cmd('Conformer ensemble: averaged NMR and spectra of the folder', 'Command', openEnsemble, 'conformer ensemble boltzmann population average weighted nmr shift ir uv vis spectrum folder crest mixture');
   if (mol.atoms.length) cmd(s.selection.length ? `Copy the ${s.selection.length} selected atoms` : 'Copy all atoms', 'Ctrl+C', () => void copyAtoms(), 'copy clipboard xyz duplicate other tab');
   cmd('Paste atoms', 'Ctrl+V', () => void pasteAtoms(), 'paste clipboard xyz import insert other tab');
   if (s.selection.length) cmd('Duplicate the selection', 'Shift+D', () => s.pasteAtoms(extractAtoms(s.mol, s.selection), { message: 'Duplicated beside the molecule (selected: G moves it)' }), 'copy clone duplicate');

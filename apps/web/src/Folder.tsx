@@ -7,7 +7,8 @@ import { saveFile } from './save';
 import { isTsSearch } from './modeTools';
 import { openProfile } from './ProfileDialog';
 import { DUPLICATE_KCAL, DUPLICATE_RMSD, conformerPopulations } from './boltzmann';
-import { describeThermo, qhGibbs, useThermo } from './thermoSettings';
+import { describeThermo, qhGibbs, useThermo, type ThermoSettings } from './thermoSettings';
+import { openEnsemble } from './EnsembleDialog';
 import { folderFiles, isDesktop, openNativeFolder, pickScript, pythonInfo, rereadFolder, runScript } from './desktop';
 
 const STRUCTURE = /\.(xyz|gjf|com|mol|sdf)$/i;
@@ -188,6 +189,19 @@ export function useFolderPicker() {
   return { input, pick };
 }
 
+/**
+ * Quasi-harmonic G of each output and the Boltzmann populations of conformers: weighed by qh-G (as GoodVibes does)
+ * at the temperature set under Results, duplicates left out.
+ */
+export function folderPopulations(outputs: FolderEntry[], thermo: ThermoSettings) {
+  const qhG = outputs.map((e) => qhGibbs(e.summary?.thermo, thermo));
+  const pop = conformerPopulations(
+    outputs.map((e, i) => ({ formula: e.summary?.formula ?? '', method: e.summary?.method, energy: e.summary?.energy, gibbs: qhG[i], ts: e.summary?.ts, ok: e.summary?.status === 'normal', geometry: e.summary?.geometry })),
+    thermo.temperature,
+  );
+  return { qhG, pop };
+}
+
 /** The folder panel: every output with status and relative energies; click to open, save the table as CSV. */
 export function FolderPanel() {
   const { name, dir, entries, loading, active, open, close } = useFolder();
@@ -200,12 +214,7 @@ export function FolderPanel() {
   const dG = useMemo(() => relativeTo(outputs.map((e) => e.summary?.gibbs), unit), [outputs, unit]);
   const hasG = dG.some((v) => v !== undefined);
   const thermo = useThermo();
-  const qhG = useMemo(() => outputs.map((e) => qhGibbs(e.summary?.thermo, thermo)), [outputs, thermo]);
-  // conformers are weighed by quasi-harmonic G (as GoodVibes does) at the temperature set under Results
-  const pop = useMemo(
-    () => conformerPopulations(outputs.map((e, i) => ({ formula: e.summary?.formula ?? '', method: e.summary?.method, energy: e.summary?.energy, gibbs: qhG[i], ts: e.summary?.ts, ok: e.summary?.status === 'normal', geometry: e.summary?.geometry })), thermo.temperature),
-    [outputs, qhG, thermo.temperature],
-  );
+  const { qhG, pop } = useMemo(() => folderPopulations(outputs, thermo), [outputs, thermo]);
   const hasPop = pop.some((p) => p.fraction !== undefined || p.duplicate);
   const dupCount = pop.filter((p) => p.duplicate).length;
   if (!name) return null;
@@ -304,6 +313,7 @@ export function FolderPanel() {
       <div className="row-inline" style={{ marginTop: 6 }}>
         <button id="folder-csv" onClick={saveCsv} disabled={loading > 0 || !outputs.length}>Save table (.csv)</button>
         <button id="folder-profile" onClick={openProfile} disabled={loading > 0 || !outputs.length} title="Put outputs in order (reactant, transition state, product) and draw the energy diagram">Energy profile…</button>
+        <button id="folder-ensemble" onClick={openEnsemble} disabled={loading > 0 || !pop.some((p) => p.fraction !== undefined)} title="NMR shifts and spectra averaged over the conformers, weighted by their populations">Ensemble…</button>
       </div>
       {dir && isDesktop() ? (
         <ScriptRunner dir={dir} name={name} busy={loading > 0} />
