@@ -268,3 +268,23 @@ def test_qh_gibbs_and_boltzmann(log):
     a, b = boltzmann([-1.0, -1.0 + 1 / 627.509541])
     assert a == pytest.approx(0.844, abs=1e-3) and a + b == pytest.approx(1)
     assert boltzmann([None, -2.0]) == [None, 1.0]
+
+
+def test_rmsd_and_duplicates_in_the_energies_report(tmp_path):
+    from clausto_api import rmsd
+
+    mol = read_log(SAMPLES / "proline-enamine.log").molecule()
+    turned = [(-y + 3, x - 1, z + 2) for (x, y, z) in (a.position for a in mol.atoms)]  # 90 degrees about z, moved
+    assert rmsd([a.position for a in mol.atoms], turned) < 1e-6
+    mirror = [(-x, y, z) for (x, y, z) in (a.position for a in mol.atoms)]
+    assert rmsd([a.position for a in mol.atoms], mirror) > 0.1
+    # the same output twice: the copy is a duplicate and the population stays with the first
+    for name in ("proline-enamine.log", "nitrosobenzene.log"):
+        shutil.copy(SAMPLES / name, tmp_path / name)
+    shutil.copy(SAMPLES / "proline-enamine.log", tmp_path / "proline-enamine-again.log")
+    report, _ = run_script("energies", tmp_path, out=tmp_path / "e.csv")
+    by = {r["file"]: r for r in report.rows}
+    pair = {by["proline-enamine"]["duplicate of"], by["proline-enamine-again"]["duplicate of"]}
+    assert pair in ({None, "proline-enamine"}, {None, "proline-enamine-again"})  # same energy: either one is kept
+    assert by["nitrosobenzene"]["duplicate of"] is None
+    assert by["proline-enamine"]["ΔG qh (kcal/mol)"] is not None

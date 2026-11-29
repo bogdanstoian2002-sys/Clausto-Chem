@@ -21,7 +21,7 @@ clausto run my_script.py . --recursive         # your own script, including subf
 
 | Name | What it reports |
 | --- | --- |
-| `energies` | formula, E, E+ZPE, H, G and quasi-harmonic G (Hartree), imaginary count, ΔE, ΔG and ΔG qh in kcal/mol relative to the lowest, Boltzmann population of conformers (same formula and method). Set `TEMPERATURE`, `CONCENTRATION` (1.0 for 1 M) and `SCALE` at the top of a copy |
+| `energies` | formula, E, E+ZPE, H, G and quasi-harmonic G (Hartree), imaginary count, ΔE, ΔG and ΔG qh in kcal/mol relative to the lowest, Boltzmann population of conformers (same formula and method), and which outputs are the same conformer twice ("duplicate of", left out of the populations). Set `TEMPERATURE`, `CONCENTRATION` (1.0 for 1 M) and `SCALE` at the top of a copy |
 | `frequencies` | Minimum or transition state, imaginary frequencies, lowest and highest modes |
 | `orbitals` | HOMO, LUMO and gap (eV), dipole moment |
 | `bond_lengths` | Distances, angles and dihedrals you list in `MEASURE` (1-based atom numbers) |
@@ -71,7 +71,7 @@ A script that fails on one file does not stop the run: that file gets an `error`
 | `log.molecule(frame=-1)` | a `Molecule` with `distance(a, b)`, `angle(a, b, c)`, `dihedral(a, b, c, d)`, `formula`, `mass`, `to_xyz()` |
 
 Atom numbers are 1-based, as in GaussView. Unit helpers: `convert(hartree, "kcal/mol")`,
-`relative(values, unit)`, `boltzmann(energies_hartree, temperature)` (fractions 0–1), and `HARTREE_TO_KCAL`, `HARTREE_TO_KJ`, `HARTREE_TO_EV`.
+`relative(values, unit)`, `boltzmann(energies_hartree, temperature)` (fractions 0–1), `rmsd(mol_a, mol_b, heavy_only=False)` (Å after the best fit, same atom order), and `HARTREE_TO_KCAL`, `HARTREE_TO_KJ`, `HARTREE_TO_EV`.
 
 The `.log` reader is a port of the web app's parser (`packages/io/src/gaussian-log.ts`), and both are tested
 against the same fixture, so the app and scripts agree.
