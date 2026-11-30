@@ -5,6 +5,7 @@ import { openCompare } from '../CompareDialog';
 import { openConformers } from '../ConformersDialog';
 import { openTsGuess } from '../TsGuessDialog';
 import { openOrca } from '../OrcaDialog';
+import { openJobScript } from '../JobScriptDialog';
 import { openSmiles } from '../SmilesDialog';
 import { RESULT_SAMPLES, openResultSample } from '../samples';
 import { choose, press, showSample, showSideTab, visible, waitFor } from './tourStore';
@@ -309,6 +310,18 @@ export const STEPS: TourStep[] = [
     side: 'left',
     enter: () => {
       if (!visible('#orca-body')) openOrca();
+    },
+    leave: () => closeDialog(),
+  },
+  {
+    id: 'jobscript',
+    chapter: 'calc',
+    title: 'The script that puts it on the queue',
+    text: 'Writing the input is half of starting a calculation. The other half is a shell script full of `#SBATCH` lines whose syntax nobody remembers, and which has to agree with the input it runs.\n\n**Submit\u2026** writes that script for SLURM, PBS or SGE. The cores and memory come out of the molecule\u2019s own Link 0, so the script and the input cannot disagree \u2014 ask the scheduler for 4 cores and Gaussian for 8 and the job runs at half speed on an oversubscribed node.\n\nIt asks the scheduler for **a quarter more memory than the job does**, because a job given exactly what it asks for is usually killed part-way through: the program\u2019s own count never includes everything the process really uses.\n\nThe one that catches almost everybody: Gaussian\u2019s `%nprocshared` is **shared memory** (one task, N cores) and ORCA\u2019s `%pal` is **MPI** (N tasks, one core each). Write it the wrong way round and ORCA runs N copies of a serial job: the answer is right and took N times longer than it should.\n\nQueue and module names differ at every site, so this is a template to edit once and keep, not something to submit unread.',
+    target: '#jobscript-body',
+    side: 'left',
+    enter: () => {
+      if (!visible('#jobscript-body')) openJobScript();
     },
     leave: () => closeDialog(),
   },

@@ -762,6 +762,68 @@ check('shows normal termination', await page.getByText('Normal termination (2 jo
   await page.evaluate(() => window.clausto.getState().undo());
   await page.waitForTimeout(150);
 }
+// the submission script: it must ask the scheduler for what the input asks the program for
+{
+  await tab(page, 'Build');
+  await page.evaluate(() => {
+    window.clausto.getState().setJob({ route: '#p B3LYP/6-31G(d) opt freq', link0: ['%nprocshared=8', '%mem=16GB'], title: 'For the queue' });
+  });
+  await page.locator('#job-script').click();
+  await page.waitForSelector('#jobscript-body');
+  await page.locator('#js-hours').fill('24');
+  await page.waitForTimeout(120);
+  const slurmGaussian = await page.locator('#js-text').innerText();
+  const jsNotes = (await page.locator('#js-notes').innerText()).replace(/\s+/g, ' ');
+  const submit = await page.locator('#js-submit').innerText();
+  check(
+    'writes a SLURM script that asks for the cores and memory the input asks for, plus a margin so the job is not killed',
+    /#SBATCH --ntasks=1\n#SBATCH --cpus-per-task=8/.test(slurmGaussian) &&
+      /#SBATCH --mem=20480M/.test(slurmGaussian) && // 16 GB x 1.25
+      /#SBATCH --time=24:00:00/.test(slurmGaussian) &&
+      /--partition=CHANGE_ME/.test(slurmGaussian) &&
+      /export GAUSS_SCRDIR=/.test(slurmGaussian) &&
+      /formchk /.test(slurmGaussian) &&
+      /^sbatch \S+\.sh$/.test(submit.trim()),
+    `${(/--mem=\S+/.exec(slurmGaussian) ?? [''])[0]} | ${submit.trim()}`,
+  );
+  check('warns that the scheduler is deliberately asked for more memory than the job itself', /a quarter more than the 16\.0 GB/.test(jsNotes) && /shared memory inside one process/.test(jsNotes), jsNotes.slice(0, 130));
+
+  // the trap: Gaussian's %nprocshared is threads in one process, ORCA's %pal is that many MPI processes
+  await page.locator('#js-program').selectOption('orca');
+  await page.waitForTimeout(150);
+  const slurmOrca = await page.locator('#js-text').innerText();
+  const orcaJsNotes = (await page.locator('#js-notes').innerText()).replace(/\s+/g, ' ');
+  check(
+    'turns the cores round for ORCA, because %pal is MPI and not shared memory',
+    /#SBATCH --ntasks=8\n#SBATCH --cpus-per-task=1/.test(slurmOrca) && /ORCA=\$\(which orca\)/.test(slurmOrca) && /_trj\.xyz/.test(slurmOrca) && /copies of a serial job/.test(orcaJsNotes),
+    `${(/--ntasks=\d+/.exec(slurmOrca) ?? [''])[0]} ${(/--cpus-per-task=\d+/.exec(slurmOrca) ?? [''])[0]}`,
+  );
+
+  await page.locator('#js-scheduler').selectOption('pbs');
+  await page.waitForTimeout(150);
+  const pbs = await page.locator('#js-text').innerText();
+  await page.locator('#js-scheduler').selectOption('sge');
+  await page.waitForTimeout(150);
+  const sge = await page.locator('#js-text').innerText();
+  const sgeNotes = (await page.locator('#js-notes').innerText()).replace(/\s+/g, ' ');
+  check(
+    'writes PBS and SGE too, with the per-slot memory SGE wants and nothing SLURM-only left in them',
+    /#PBS -l nodes=1:ppn=8/.test(pbs) && /cd "\$PBS_O_WORKDIR"/.test(pbs) && !/SLURM_SUBMIT_DIR/.test(pbs) &&
+      /#\$ -pe smp 8/.test(sge) && /#\$ -l h_vmem=2560M/.test(sge) && /h_vmem is per slot/.test(sgeNotes),
+    `${(/-l mem=\S+/.exec(pbs) ?? [''])[0]} | ${(/h_vmem=\S+/.exec(sge) ?? [''])[0]}`,
+  );
+
+  await page.locator('#js-partition').fill('long');
+  await page.waitForTimeout(150);
+  await page.locator('#js-copy').click();
+  await page.waitForTimeout(200);
+  const scriptOnClipboard = await page.evaluate(() => navigator.clipboard.readText());
+  check('the queue can be filled in, and the script copies as one piece', /-q long/.test(scriptOnClipboard) && scriptOnClipboard.trim().startsWith('#!/bin/bash'), scriptOnClipboard.split('\n').slice(0, 3).join(' | '));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  await page.evaluate(() => window.clausto.getState().undo());
+  await page.waitForTimeout(150);
+}
 await tab(page, 'Results');
 await page.locator('#step-slider').fill('0');
 const z0 = await page.evaluate(() => window.clausto.getState().mol.atoms[0].position[2]);
