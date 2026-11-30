@@ -86,7 +86,7 @@ export function MirrorVerdict({ id, overlap, what }: { id: string; overlap: numb
           ? `The two ${what} spectra are not alike either way (${(overlap * 100).toFixed(0)}%), so this says nothing about which enantiomer it is. Check that the bands line up at all before reading anything into the signs.`
           : overlap > 0
             ? `The measured bands point the same way as the calculated ones (${(overlap * 100).toFixed(0)}%), so the sample is the enantiomer you drew.`
-            : `The measured bands point the opposite way to the calculated ones (${(overlap * 100).toFixed(0)}%), so the sample is the mirror image — the other enantiomer. Build it the other way round, or relabel the one you have.`
+            : `The measured bands point the opposite way to the calculated ones (${(overlap * 100).toFixed(0)}%), so the sample is the mirror image — the other enantiomer. Ctrl+M makes it, and running the job again on that one should turn the calculated bands over to match.`
       }
     >
       {!strong ? `${(Math.abs(overlap) * 100).toFixed(0)}% either way` : overlap > 0 ? `${(overlap * 100).toFixed(0)}% — this enantiomer` : `${(-overlap * 100).toFixed(0)}% mirrored — the other enantiomer`}
