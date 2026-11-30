@@ -260,6 +260,15 @@ export function normalizeSpectrum(s: MeasuredSpectrum, height = 1): [number, num
   return s.points.map(([x, y]) => [x, (height * (s.transmittance ? hi - y : y - lo)) / span]);
 }
 
+/**
+ * A signed measurement (circular dichroism) scaled to ±`height`. Unlike `normalizeSpectrum`, the baseline is left
+ * where it is: for CD, zero is a real place and which side of it a band falls on *is* the measurement.
+ */
+export function normalizeSigned(s: MeasuredSpectrum, height = 1): [number, number][] {
+  const top = Math.max(...s.points.map((p) => Math.abs(p[1]))) || 1;
+  return s.points.map(([x, y]) => [x, (height * y) / top]);
+}
+
 /** The measured value at `x`, by straight-line interpolation; 0 outside the range the file covers. */
 export function sampleSpectrum(points: [number, number][], x: number): number {
   if (!points.length || x < points[0][0] || x > points.at(-1)![0]) return 0;

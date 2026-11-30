@@ -46,10 +46,10 @@ export function broadenIr(peaks: IrPeak[], opts: { from: number; to: number; fwh
 }
 
 /** Tab-separated spectrum for a spreadsheet: one row per point, then the lines themselves. */
-export function irTable(curve: [number, number][], peaks: IrPeak[], fwhm: number, scale: number): string {
-  const head = [`Wavenumber (cm-1)\tIntensity (Lorentzian, FWHM ${fwhm} cm-1${scale !== 1 ? `, frequencies x ${scale}` : ''})`];
-  const rows = [...curve].reverse().map(([x, y]) => `${x.toFixed(1)}\t${y.toFixed(4)}`);
-  const lines = ['', 'Mode\tWavenumber (cm-1)\tIR intensity (km/mol)', ...peaks.map((p) => `${p.mode + 1}\t${p.wavenumber.toFixed(1)}\t${p.intensity}`)];
+export function irTable(curve: [number, number][], peaks: IrPeak[], fwhm: number, scale: number, quantity = 'IR intensity (km/mol)'): string {
+  const head = [`Wavenumber (cm-1)\t${quantity}, Lorentzian FWHM ${fwhm} cm-1${scale !== 1 ? `, frequencies x ${scale}` : ''}`];
+  const rows = [...curve].reverse().map(([x, y]) => `${x.toFixed(1)}\t${y.toFixed(6)}`);
+  const lines = ['', `Mode\tWavenumber (cm-1)\t${quantity}`, ...peaks.map((p) => `${p.mode + 1}\t${p.wavenumber.toFixed(1)}\t${p.intensity}`)];
   return [...head, ...rows, ...lines].join('\n');
 }
 
@@ -164,3 +164,74 @@ function sampleSpectrumAt(points: [number, number][], x: number): number {
   const [x1, y1] = points[hi];
   return x1 === x0 ? y0 : y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
 }
+
+/* ---------- the other spectra a frequency job prints ---------- */
+
+/** Which vibrational spectrum to draw. Raman needs `freq=raman`, VCD needs `freq=vcd`. */
+export type VibrationalSpectrum = 'ir' | 'raman' | 'vcd';
+
+/** hc/k in cm·K, for the Boltzmann factor of a vibration at a temperature. */
+const HC_OVER_K = 1.438776877;
+
+/**
+ * Raman intensity from the activity Gaussian prints (Å⁴/amu). A spectrometer does not see the activity: what it
+ * measures also depends on the laser, because scattering goes as the fourth power of the scattered frequency, and
+ * on how many molecules sit in the ground state. The usual conversion (Keresztury's, as Gaussian's own white paper
+ * gives it) is
+ *
+ *     I ∝ (ν̃₀ − ν̃)⁴ · S / (ν̃ · [1 − exp(−hcν̃/kT)])
+ *
+ * which lifts the low-wavenumber bands a long way, so it matters for comparing with a measurement. The units are
+ * arbitrary, as every Raman intensity is; only the ratios between bands mean anything.
+ */
+export function ramanIntensity(activity: number, wavenumber: number, laserNm: number, tempK = 298.15): number {
+  const laser = 1e7 / laserNm;
+  if (wavenumber <= 0 || laser <= wavenumber || tempK <= 0) return 0;
+  const populated = 1 - Math.exp((-HC_OVER_K * wavenumber) / tempK);
+  return ((laser - wavenumber) ** 4 * activity) / (wavenumber * populated) / 1e12;
+}
+
+/**
+ * Δε per unit VCD rotatory strength: the defining relation is R = 2.296·10⁻³⁹ ∫ Δε(ν̃)/ν̃ dν̃ with R in cgs and Δε in
+ * L mol⁻¹ cm⁻¹, so a band of area A has ∫Δε dν̃ ≈ ν̃·R/2.296·10⁻³⁹. A Lorentzian of height h and width `fwhm` has
+ * area h·π·fwhm/2, and Gaussian prints vibrational R in 10⁻⁴⁴ cgs, which gives the factor here.
+ */
+const VCD_DEPS_PER_R = 1e-44 / (2.296e-39 * (Math.PI / 2));
+
+/**
+ * The lines of one vibrational spectrum, ready for `broadenIr`. Modes that the job did not print the right quantity
+ * for are left out, so an IR-only output simply has no Raman or VCD lines.
+ *
+ * - **ir**: the intensity in km/mol, as printed.
+ * - **raman**: the activity converted to an intensity at `laserNm` (532 nm by default), or the raw activity when
+ *   `laserNm` is null.
+ * - **vcd**: Δε in L mol⁻¹ cm⁻¹, signed — a VCD band points up or down, and that is the whole point of it.
+ */
+export function vibrationalPeaks(
+  modes: VibrationalMode[],
+  kind: VibrationalSpectrum = 'ir',
+  opts: { scale?: number; fwhm?: number; laserNm?: number | null; tempK?: number } = {},
+): IrPeak[] {
+  const scale = opts.scale ?? 1;
+  const fwhm = Math.max(1, opts.fwhm ?? 20);
+  const out: IrPeak[] = [];
+  modes.forEach((m, mode) => {
+    if (m.frequency <= 0) return; // an imaginary mode is not a band
+    const wavenumber = m.frequency * scale;
+    const raw = kind === 'ir' ? m.irIntensity : kind === 'raman' ? m.ramanActivity : m.rotatoryStrength;
+    if (raw === undefined || !Number.isFinite(raw)) return;
+    const intensity =
+      kind === 'ir'
+        ? raw
+        : kind === 'raman'
+          ? opts.laserNm === null
+            ? raw
+            : ramanIntensity(raw, wavenumber, opts.laserNm ?? 532, opts.tempK)
+          : (VCD_DEPS_PER_R * wavenumber * raw) / fwhm;
+    out.push({ mode, wavenumber, intensity });
+  });
+  return out;
+}
+
+/** True when the job printed enough for this spectrum (it has at least one line). */
+export const hasSpectrum = (modes: VibrationalMode[], kind: VibrationalSpectrum) => vibrationalPeaks(modes, kind).length > 0;

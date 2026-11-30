@@ -334,3 +334,53 @@ describe('files in the Gaussian layout from another program', () => {
     expect(t.terminations).toEqual([true]);
   });
 });
+
+describe('the other spectra a job prints', () => {
+  it('reads Raman activities and VCD rotatory strengths from the frequency block', () => {
+    const text = [
+      '                      1                      2',
+      '                      A                      A',
+      ' Frequencies --   1000.0000              1500.0000',
+      ' Red. masses --      1.0000                 2.0000',
+      ' Frc consts  --      0.5000                 1.0000',
+      ' IR Inten    --     30.0000                 2.0000',
+      ' Raman Activ --     12.3400                 0.5600',
+      ' Depolar (P) --      0.7500                 0.1000',
+      ' Rot. str.   --     -8.0000                24.0000',
+      '  Atom  AN      X      Y      Z        X      Y      Z',
+      '     1   1     0.00   0.00   0.71     0.00   0.71   0.00',
+      '',
+    ].join('\n');
+    const log = parseGaussianLog(text);
+    expect(log.modes.map((m) => [m.irIntensity, m.ramanActivity, m.rotatoryStrength])).toEqual([
+      [30, 12.34, -8],
+      [2, 0.56, 24],
+    ]);
+  });
+
+  it('reads the ECD rotatory strengths in both gauges and puts each on its own state', () => {
+    const text = [
+      ' Excitation energies and oscillator strengths:',
+      '',
+      ' Excited State   1:      Singlet-A      4.0000 eV  309.96 nm  f=0.3000  <S**2>=0.000',
+      '       5 ->   6         0.70000',
+      ' Excited State   2:      Singlet-A      5.0000 eV  247.97 nm  f=0.1000  <S**2>=0.000',
+      '       4 ->   6         0.68000',
+      ' <0|del|b> * <b|rxdel|0> + <0|del|b> * <b|r+rxdel|0>',
+      '      state          XX          YY          ZZ     R(velocity)    E-M Angle',
+      '         1         1.1000      2.2000      3.3000        28.5000      95.12',
+      '         2        -1.0000     -2.0000     -3.0000       -14.2000      88.40',
+      ' 1/2[<0|r|b>*<b|rxdel|0> + (<0|rxdel|b>*<b|r|0>)*]',
+      '      state          XX          YY          ZZ     R(length)',
+      '         1         1.0000      2.0000      3.0000        30.1000',
+      '         2        -1.1000     -2.1000     -3.1000       -15.4000',
+      ' 1/2[<0|r|b>*<b|r|0>]',
+      '',
+    ].join('\n');
+    const states = parseGaussianLog(text).excited!;
+    expect(states.map((s) => [s.rotatoryLength, s.rotatoryVelocity])).toEqual([
+      [30.1, 28.5],
+      [-15.4, -14.2],
+    ]);
+  });
+});

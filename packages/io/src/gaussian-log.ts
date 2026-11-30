@@ -32,9 +32,22 @@ export interface VibrationalMode {
   reducedMass?: number;
   forceConstant?: number;
   irIntensity?: number;
+  /** Raman scattering activity in Å⁴/amu, from `freq=raman`. */
+  ramanActivity?: number;
+  /** VCD rotatory strength in 10⁻⁴⁴ esu²·cm², from `freq=vcd`; its sign is what VCD is about. */
+  rotatoryStrength?: number;
   /** Cartesian displacement per atom (normalised as printed). */
   displacements: Vec3[];
 }
+
+/** The `Xxx -- a b c` rows under a frequency block, by the field each fills. */
+const MODE_FIELD: Record<string, 'reducedMass' | 'forceConstant' | 'irIntensity' | 'ramanActivity' | 'rotatoryStrength'> = {
+  'Red. masses': 'reducedMass',
+  'Frc consts': 'forceConstant',
+  'IR Inten': 'irIntensity',
+  'Raman Activ': 'ramanActivity',
+  'Rot. str.': 'rotatoryStrength',
+};
 
 type NumberKey<T> = { [K in keyof T]-?: T[K] extends number | undefined ? K : never }[keyof T];
 
@@ -92,6 +105,9 @@ export interface ExcitedState {
   /** Oscillator strength. */
   f: number;
   s2?: number;
+  /** ECD rotatory strength in 10⁻⁴⁰ cgs, length (preferred) and velocity gauge; the sign is what ECD is about. */
+  rotatoryLength?: number;
+  rotatoryVelocity?: number;
   transitions: OrbitalTransition[];
 }
 
@@ -459,10 +475,10 @@ export function parseGaussianLog(text: string): GaussianLog {
       let k = i + 1;
       for (; k < lines.length; k++) {
         const l = lines[k];
-        const kv = /^ (Red\. masses|Frc consts|IR Inten)\s+--(.*)$/.exec(l);
+        const kv = /^ (Red\. masses|Frc consts|IR Inten|Raman Activ|Rot\. str\.)\s+--(.*)$/.exec(l);
         if (kv) {
           const vals = kv[2].trim().split(/\s+/).map(num);
-          const field = kv[1] === 'Red. masses' ? 'reducedMass' : kv[1] === 'Frc consts' ? 'forceConstant' : 'irIntensity';
+          const field = MODE_FIELD[kv[1]];
           vals.forEach((v, c) => block[c] && (block[c][field] = v));
           continue;
         }
@@ -518,6 +534,21 @@ export function parseGaussianLog(text: string): GaussianLog {
         st.transitions.push(tr);
       }
       log.excited.push(st);
+      i = k - 1;
+      continue;
+    }
+
+    // ECD: the rotatory strength tables that follow the excited states, in both gauges. The header names the gauge
+    // and the rows are "state XX YY ZZ R" (the velocity table adds an E-M angle), so R is always the fifth number.
+    if (/\bstate\b/i.test(line) && /R\((length|velocity)\)/.test(line) && log.excited?.length) {
+      const field = /R\(length\)/.test(line) ? 'rotatoryLength' : 'rotatoryVelocity';
+      let k = i + 1;
+      for (; k < lines.length; k++) {
+        const p = lines[k].trim().split(/\s+/);
+        if (p.length < 5 || !/^\d+$/.test(p[0]) || !p.slice(1, 5).every((v) => /^-?\d*\.?\d+(?:[eED][-+]?\d+)?$/.test(v))) break;
+        const st = log.excited.find((x) => x.state === +p[0]);
+        if (st) st[field] = num(p[4]);
+      }
       i = k - 1;
       continue;
     }

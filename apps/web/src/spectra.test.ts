@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseGaussianLog, type ExcitedState } from '@clausto/io';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { excitations, matchCurves, nmrPeaks, orbitalName, scanPoints, uvVisCurve, uvVisRange } from './spectra';
+import { ecdCurve, excitations, hasEcd, matchCurves, mirrored, nmrPeaks, orbitalName, rotatoryStrength, scanPoints, uvVisCurve, uvVisRange } from './spectra';
 
 const state = (energyEv: number, f: number, transitions: ExcitedState['transitions'] = [], label = 'Singlet-A'): ExcitedState => ({ state: 1, label, energyEv, wavelengthNm: 1239.84198 / energyEv, f, transitions });
 
@@ -96,5 +96,55 @@ describe('a calculated curve against a measured one', () => {
     const partial = matchCurves(band(350, 30, 200, 600), band(360, 30, 300, 420))!;
     expect(partial.measuredMax).toBeGreaterThan(300);
     expect(partial.measuredMax).toBeLessThan(420);
+  });
+});
+
+describe('ECD', () => {
+  const chiral = (energyEv: number, r: number): ExcitedState => ({ ...state(energyEv, 0.3), rotatoryLength: r });
+
+  it('gives a band whose area matches the rotatory strength that made it', () => {
+    // the relation ECD is defined by: R = 2.296e-39 ∫ Δε(ν̃)/ν̃ dν̃, with R in cgs and Δε in L mol⁻¹ cm⁻¹
+    const r = 40; // 10⁻⁴⁰ cgs, a strong Cotton effect
+    const s = chiral(4, r);
+    const curve = ecdCurve([s], { from: 200, to: 500, points: 4000 });
+    // integrate in wavenumbers, which is where the relation holds
+    let integral = 0;
+    for (let k = 1; k < curve.length; k++) {
+      const [nm0, y0] = curve[k - 1];
+      const [nm1, y1] = curve[k];
+      const [wn0, wn1] = [1e7 / nm0, 1e7 / nm1];
+      integral += ((y0 / wn0 + y1 / wn1) / 2) * (wn0 - wn1);
+    }
+    expect((integral * 2.296e-39) / 1e-40).toBeCloseTo(r, 0);
+  });
+
+  it('is signed, and turning every sign over gives the other enantiomer', () => {
+    const one = ecdCurve([chiral(4, 30), chiral(5, -20)], { from: 200, to: 400 });
+    const other = ecdCurve([chiral(4, -30), chiral(5, 20)], { from: 200, to: 400 });
+    expect(one.some(([, y]) => y > 0) && one.some(([, y]) => y < 0)).toBe(true);
+    expect(mirrored(one).map(([, y]) => +y.toFixed(9))).toEqual(other.map(([, y]) => +y.toFixed(9)));
+  });
+
+  it('uses the length gauge when there is one, the velocity gauge otherwise, and ignores states with neither', () => {
+    expect(rotatoryStrength({ ...state(4, 0.1), rotatoryLength: 5, rotatoryVelocity: 7 })).toBe(5);
+    expect(rotatoryStrength({ ...state(4, 0.1), rotatoryVelocity: 7 })).toBe(7);
+    expect(rotatoryStrength(state(4, 0.1))).toBe(0);
+    expect(hasEcd([state(4, 0.1)])).toBe(false);
+    expect(hasEcd([state(4, 0.1), chiral(5, -1)])).toBe(true);
+    expect(ecdCurve([state(4, 0.9)], { from: 200, to: 400 }).every(([, y]) => y === 0)).toBe(true);
+  });
+
+  it('says when a measured spectrum is the mirror of the calculated one, which means the other enantiomer', () => {
+    const calc = ecdCurve([chiral(4, 30), chiral(4.6, -20)], { from: 200, to: 400, points: 400 });
+    const same = matchCurves(calc, calc, { signed: true })!;
+    const flipped = matchCurves(calc, mirrored(calc), { signed: true })!;
+    expect(same.overlap).toBeCloseTo(1, 6);
+    expect(flipped.overlap).toBeCloseTo(-1, 6);
+    // the strongest point is the one furthest from zero, whichever way it points
+    const negative = matchCurves(mirrored(calc), mirrored(calc), { signed: true })!;
+    expect(negative.calculatedPeak).toBeLessThan(0);
+    expect(negative.calculatedMax).toBeCloseTo(same.calculatedMax, 6);
+    // without `signed` the strongest point is the highest, so a downward band is not seen
+    expect(matchCurves(mirrored(calc), mirrored(calc))!.calculatedPeak).toBeGreaterThan(0);
   });
 });

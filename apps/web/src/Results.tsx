@@ -2,8 +2,9 @@ import { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '@clausto/viewport';
 import { SkipBackIcon, SkipForwardIcon } from 'lucide-react';
 import { copy } from './clipboard';
-import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, normalizeSpectrum, type GaussianLog, type MeasuredSpectrum } from '@clausto/io';
-import { broadenIr, fitScale, irPeaks, irRange, irTable, suggestedScale, type ScaleFit } from './irSpectrum';
+import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, normalizeSigned, normalizeSpectrum, type GaussianLog, type MeasuredSpectrum } from '@clausto/io';
+import { broadenIr, fitScale, hasSpectrum, irRange, irTable, suggestedScale, vibrationalPeaks, type ScaleFit, type VibrationalSpectrum } from './irSpectrum';
+import { matchCurves } from './spectra';
 import { ChargesSection, NboSection, NmrSection, ScanSection, UvVisSection } from './ResultsMore';
 import { ThermoSection } from './ThermoSection';
 import { EnergyChart } from './EnergyChart';
@@ -12,7 +13,7 @@ import { ircInput, isTsSearch, pushedInput } from './modeTools';
 import { openInputs } from './newInputs';
 import { openProfile } from './ProfileDialog';
 import { WhatWentWrong } from './WhatWentWrong';
-import { MatchBadge, MeasuredRow, readMeasured } from './MeasuredSpectrum';
+import { MatchBadge, MeasuredRow, MirrorVerdict, readMeasured } from './MeasuredSpectrum';
 
 const fmtE = (v?: number) => (v === undefined ? '—' : v.toFixed(6));
 
@@ -29,6 +30,13 @@ function Value({ v, digits = 6, unit, label }: { v?: number; digits?: number; un
   );
 }
 
+/** What each vibrational spectrum is called, what it is measured in, and what a measured file of it may hold. */
+const SPECTRUM_INFO: Record<VibrationalSpectrum, { name: string; axis: string; unit: string; quantity: string; accepts: ('ir' | 'raman' | 'nmr' | 'uv')[]; article: string; digits: number }> = {
+  ir: { name: 'IR', axis: 'IR', unit: 'km/mol', quantity: 'IR intensity (km/mol)', accepts: ['ir', 'raman'], article: 'an IR one', digits: 1 },
+  raman: { name: 'Raman', axis: 'Raman', unit: 'arb.', quantity: 'Raman intensity (arbitrary units)', accepts: ['raman', 'ir'], article: 'a Raman one', digits: 2 },
+  vcd: { name: 'VCD', axis: '\u0394\u03b5, VCD', unit: 'M\u207b\u00b9cm\u207b\u00b9', quantity: 'Delta epsilon (L/mol/cm)', accepts: ['ir', 'raman'], article: 'a VCD one', digits: 4 },
+};
+
 /**
  * The calculated IR spectrum, drawn like a lab spectrum (wavenumber falling to the right, bands pointing down).
  * Each band is a vibration: clicking it (or using the arrow keys) plays that vibration in the 3D view.
@@ -36,22 +44,39 @@ function Value({ v, digits = 6, unit, label }: { v?: number; digits?: number; un
 function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | null; onPick: (i: number | null) => void }) {
   const [scale, setScale] = useState(1);
   const [fwhm, setFwhm] = useState(20);
+  const [kind, setKind] = useState<VibrationalSpectrum>('ir');
+  const [laserNm, setLaserNm] = useState(532);
   const [hover, setHover] = useState<number | null>(null);
   const [measured, setMeasured] = useState<MeasuredSpectrum | null>(null);
   const [fit, setFit] = useState<ScaleFit | null>(null);
-  const peaks = useMemo(() => irPeaks(log.modes, scale), [log, scale]);
+  // Raman and VCD are only there if the job asked for them; the chooser appears when there is a choice
+  const kinds = useMemo(() => (['ir', 'raman', 'vcd'] as VibrationalSpectrum[]).filter((k) => hasSpectrum(log.modes, k)), [log]);
+  const shownKind = kinds.includes(kind) ? kind : 'ir';
+  const signed = shownKind === 'vcd';
+  const peaks = useMemo(() => vibrationalPeaks(log.modes, shownKind, { scale, fwhm, laserNm }), [log, shownKind, scale, fwhm, laserNm]);
   const { from, to } = useMemo(() => irRange(peaks, fwhm), [peaks, fwhm]);
   const curve = useMemo(() => broadenIr(peaks, { from, to, fwhm }), [peaks, from, to, fwhm]);
-  // the measurement, turned the right way up (transmittance dips where the calculation peaks) and scaled to match
-  const theirs = useMemo(() => (measured ? normalizeSpectrum(measured, 1) : null), [measured]);
+  // the measurement: an absorption one turned the right way up and its baseline moved to zero; a VCD one left
+  // about zero, because which side of zero a VCD band falls on is the measurement
+  const theirs = useMemo(() => (measured ? (signed ? normalizeSigned(measured, 1) : normalizeSpectrum(measured, 1)) : null), [measured, signed]);
+  const match = useMemo(() => (signed && theirs ? matchCurves(curve, theirs, { signed: true }) : null), [signed, curve, theirs]);
   const openMeasured = async (file: File) => {
-    const m = await readMeasured(file, ['ir', 'raman'], 'an IR one', 'cm⁻¹');
+    const want = SPECTRUM_INFO[shownKind];
+    const m = await readMeasured(file, want.accepts, want.article, 'cm⁻¹');
     if (!m) return;
     setMeasured(m);
-    const f = fitScale(irPeaks(log.modes), normalizeSpectrum(m, 1), { fwhm });
+    if (signed) {
+      setFit(null);
+      return;
+    }
+    const f = fitScale(vibrationalPeaks(log.modes, shownKind, { fwhm, laserNm }), normalizeSpectrum(m, 1), { fwhm });
     setFit(f);
     if (f) useEditor.getState().say(`${file.name}: ${m.points.length} points. The bands line up best at scale ${f.scale} (${(f.overlap * 100).toFixed(0)}% overlap).`);
   };
+  useEffect(() => {
+    setMeasured(null);
+    setFit(null);
+  }, [shownKind]);
   if (!peaks.length) return null;
   const typical = suggestedScale(log.routes.join(' '));
   const W = 250;
@@ -60,10 +85,12 @@ function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | nu
   const R = 6;
   const T = 16;
   const B = 18;
-  const norm = Math.max(...curve.map((c) => c[1]), ...peaks.map((p) => p.intensity), 1e-9);
+  const norm = Math.max(...curve.map((c) => Math.abs(c[1])), ...peaks.map((p) => Math.abs(p.intensity)), 1e-9);
   const x = (wn: number) => L + ((W - L - R) * (to - wn)) / (to - from);
-  const y = (v: number) => T + ((H - T - B) * v) / norm;
-  const area = `M${x(from).toFixed(1)},${T} ${curve.map(([wn, v]) => `L${x(wn).toFixed(1)},${y(v).toFixed(1)}`).join(' ')} L${x(to).toFixed(1)},${T} Z`;
+  // an absorption spectrum hangs from the top; a signed one (VCD) hangs from a zero line through the middle
+  const zero = signed ? T + (H - T - B) / 2 : T;
+  const y = (v: number) => zero + (((signed ? (H - T - B) / 2 : H - T - B) * v) / norm) * (signed ? -1 : 1);
+  const area = `M${x(from).toFixed(1)},${zero} ${curve.map(([wn, v]) => `L${x(wn).toFixed(1)},${y(v).toFixed(1)}`).join(' ')} L${x(to).toFixed(1)},${zero} Z`;
   const ticks: number[] = [];
   for (let wn = Math.ceil(from / 500) * 500; wn <= to; wn += 500) ticks.push(wn);
   // the band nearest the pointer (within a few pixels), so close bands can still be picked
@@ -86,7 +113,8 @@ function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | nu
   };
   const shown = hover ?? mode;
   const lit = peaks.find((p) => p.mode === shown);
-  const label = (p: typeof peaks[number]) => `${p.wavenumber.toFixed(0)} cm⁻¹, ${p.intensity.toFixed(1)} km/mol (mode ${p.mode + 1}${log.modes[p.mode].symmetry ? `, ${log.modes[p.mode].symmetry}` : ''})`;
+  const info = SPECTRUM_INFO[shownKind];
+  const label = (p: typeof peaks[number]) => `${p.wavenumber.toFixed(0)} cm⁻¹, ${p.intensity.toFixed(info.digits)} ${info.unit} (mode ${p.mode + 1}${log.modes[p.mode].symmetry ? `, ${log.modes[p.mode].symmetry}` : ''})`;
   return (
     <div className="ir">
       <svg
@@ -94,7 +122,7 @@ function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | nu
         viewBox={`0 0 ${W} ${H}`}
         role="slider"
         tabIndex={0}
-        aria-label="Calculated IR spectrum: click a band, or use the arrow keys, to play that vibration"
+        aria-label={`Calculated ${info.name} spectrum: click a band, or use the arrow keys, to play that vibration`}
         aria-valuemin={1}
         aria-valuemax={log.modes.length}
         aria-valuenow={mode !== null ? mode + 1 : undefined}
@@ -114,7 +142,7 @@ function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | nu
         }}
         style={{ cursor: hover !== null ? 'pointer' : undefined }}
       >
-        <line x1={L} x2={W - R} y1={T} y2={T} className="grid" />
+        <line x1={L} x2={W - R} y1={zero} y2={zero} className={signed ? 'axis' : 'grid'} />
         {ticks.map((wn) => (
           <g key={wn}>
             <line x1={x(wn)} x2={x(wn)} y1={H - B} y2={H - B + (wn % 1000 ? 2 : 4)} className="axis" />
@@ -124,7 +152,7 @@ function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | nu
         <line x1={L} x2={W - R} y1={H - B} y2={H - B} className="axis" />
         <path d={area} className="area" />
         {peaks.map((p) => (
-          <line key={p.mode} x1={x(p.wavenumber)} x2={x(p.wavenumber)} y1={T} y2={y(p.intensity)} className={`stick${p.mode === mode ? ' on' : ''}`} data-mode={p.mode}>
+          <line key={p.mode} x1={x(p.wavenumber)} x2={x(p.wavenumber)} y1={zero} y2={y(p.intensity)} className={`stick${p.mode === mode ? ' on' : ''}`} data-mode={p.mode}>
             <title>{`${label(p)}: click to play`}</title>
           </line>
         ))}
@@ -140,14 +168,36 @@ function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | nu
           <path
             d={`M${theirs
               .filter(([wn]) => wn >= from && wn <= to)
-              .map(([wn, v], i) => `${i ? 'L' : ''}${x(wn).toFixed(1)},${(T + (H - T - B) * v).toFixed(1)}`)
+              .map(([wn, v], i) => `${i ? 'L' : ''}${x(wn).toFixed(1)},${(zero + (signed ? -1 : 1) * (signed ? (H - T - B) / 2 : H - T - B) * v).toFixed(1)}`)
               .join(' ')}`}
             className="measured"
           />
         )}
-        <text x={L} y={T - 5} className="tick">IR, calculated{theirs ? ' and measured' : ''}</text>
+        <text x={L} y={T - 5} className="tick">{info.axis}, calculated{theirs ? ' and measured' : ''}</text>
         <text x={W - R} y={T - 5} className="tick" textAnchor="end">cm⁻¹</text>
       </svg>
+      {kinds.length > 1 && (
+        <div className="row-inline small ir-controls chart-kinds" id="ir-kinds">
+          {kinds.map((k) => (
+            <button
+              key={k}
+              type="button"
+              className={`link small${k === shownKind ? ' on' : ''}`}
+              id={`ir-kind-${k}`}
+              onClick={() => setKind(k)}
+              title={
+                k === 'ir'
+                  ? 'Infrared absorption, in km/mol'
+                  : k === 'raman'
+                    ? 'Raman scattering: the same vibrations, but what a Raman spectrometer sees rather than what an IR one does. A band strong in one is often weak in the other.'
+                    : 'Vibrational circular dichroism: each band points up or down, and the pattern tells one enantiomer from the other.'
+              }
+            >
+              {SPECTRUM_INFO[k].name}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="row-inline small ir-controls">
         <label htmlFor="ir-scale" title="Calculated frequencies run a few % high: multiply them to compare with an experimental spectrum">Scale ×</label>
         <input id="ir-scale" type="number" min={0.8} max={1.1} step={0.001} value={scale} onChange={(e) => setScale(+e.target.value > 0 ? +e.target.value : 1)} />
@@ -158,7 +208,15 @@ function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | nu
         )}
         <label htmlFor="ir-fwhm" title="Width of each band at half height">Width</label>
         <input id="ir-fwhm" type="number" min={2} max={200} step={1} value={fwhm} onChange={(e) => setFwhm(Math.min(200, Math.max(2, +e.target.value || 20)))} />
-        <button type="button" className="link small ml-auto" onClick={() => copy(irTable(curve, peaks, fwhm, scale), 'the IR spectrum (paste into Excel)')} title="Copy the spectrum as a table (tab-separated) to plot it in Excel or Origin">
+        {shownKind === 'raman' && (
+          <>
+            <label htmlFor="ir-laser" title="Your laser's wavelength. Gaussian prints the scattering activity; what a spectrometer sees also goes as the fourth power of the scattered frequency and depends on how many molecules sit in the ground state, which lifts the low-wavenumber bands a long way.">
+              Laser nm
+            </label>
+            <input id="ir-laser" type="number" min={200} max={1200} step={1} value={laserNm} onChange={(e) => setLaserNm(Math.min(1200, Math.max(200, +e.target.value || 532)))} />
+          </>
+        )}
+        <button type="button" className="link small ml-auto" onClick={() => copy(irTable(curve, peaks, fwhm, scale, info.quantity), `the ${info.name} spectrum (paste into Excel)`)} title="Copy the spectrum as a table (tab-separated) to plot it in Excel or Origin">
           Copy data
         </button>
       </div>
@@ -178,13 +236,17 @@ function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | nu
             fit: {fit.scale}
           </button>
         )}
-        <button type="button" className="link small" id="ir-refit" onClick={() => setFit(measured ? fitScale(irPeaks(log.modes), normalizeSpectrum(measured, 1), { fwhm }) : null)} title="Fit the scale again at the band width now set">
-          refit
-        </button>
+        {!signed && (
+          <button type="button" className="link small" id="ir-refit" onClick={() => setFit(measured ? fitScale(vibrationalPeaks(log.modes, shownKind, { fwhm, laserNm }), normalizeSpectrum(measured, 1), { fwhm }) : null)} title="Fit the scale again at the band width now set">
+            refit
+          </button>
+        )}
+        {match && <MirrorVerdict id="ir-vcd" overlap={match.overlap} what="VCD" />}
       </MeasuredRow>
     </div>
   );
 }
+
 
 /** Whether the frequencies say what the job was after: one imaginary for a transition state, none for a minimum. */
 function FrequencyCheck({ log }: { log: GaussianLog }) {
@@ -264,6 +326,8 @@ export function Results() {
   const scfMethod = log.frames.map((x) => x.method).filter(Boolean).at(-1);
   const ok = log.terminations.length > 0 && log.terminations.every(Boolean);
   const imag = log.modes.filter((m) => m.frequency < 0).length;
+  const hasRaman = log.modes.some((m) => m.ramanActivity !== undefined);
+  const hasVcd = log.modes.some((m) => m.rotatoryStrength !== undefined);
   const crit = f?.convergence;
   const t = log.thermo;
   const scfLabel = `SCF energy${scfMethod ? ` (${scfMethod.replace(/^[RU]O?(?=[A-Z])/, '')})` : ''}`;
@@ -374,7 +438,14 @@ export function Results() {
           <div className="mode-table" ref={table}>
             <table>
               <thead>
-                <tr><th>#</th><th>cm⁻¹</th><th>Sym.</th><th>IR</th></tr>
+                <tr>
+                  <th>#</th>
+                  <th>cm⁻¹</th>
+                  <th>Sym.</th>
+                  <th title="Infrared intensity, km/mol">IR</th>
+                  {hasRaman && <th title="Raman scattering activity as the output prints it, Å⁴/amu (the chart turns this into what a spectrometer at your laser would see)">Raman</th>}
+                  {hasVcd && <th title="VCD rotatory strength, 10⁻⁴⁴ cgs: its sign is which way that band points">R</th>}
+                </tr>
               </thead>
               <tbody>
                 {log.modes.map((m, i) => (
@@ -383,6 +454,8 @@ export function Results() {
                     <td>{m.frequency < 0 ? `${Math.abs(m.frequency).toFixed(1)}i` : m.frequency.toFixed(1)}</td>
                     <td>{m.symmetry}</td>
                     <td>{m.irIntensity?.toFixed(1) ?? ''}</td>
+                    {hasRaman && <td>{m.ramanActivity?.toFixed(2) ?? ''}</td>}
+                    {hasVcd && <td>{m.rotatoryStrength?.toFixed(1) ?? ''}</td>}
                   </tr>
                 ))}
               </tbody>

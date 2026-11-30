@@ -776,6 +776,76 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   if (outDir) await page.screenshot({ path: join(outDir, 'clausto-charges.png') });
   await page.getByLabel('Colour atoms by charge').uncheck();
 }
+// the other spectra a job can print: Raman and VCD under the frequencies, ECD under the excited states
+{
+  const IR_ROW = ' IR Inten    --     75.3217                 1.6528                17.8935';
+  const withRaman = String(logText).replace(
+    IR_ROW,
+    [IR_ROW, ' Raman Activ --      2.5000                85.0000                30.0000', ' Depolar (P) --      0.7500                 0.1000                 0.7500', ' Rot. str.   --    -12.0000                 4.0000                20.0000'].join('\n'),
+  );
+  const ecdBlock = [
+    ' Excitation energies and oscillator strengths:',
+    '',
+    ' Excited State   1:      Singlet-B1     7.1081 eV  174.43 nm  f=0.0164  <S**2>=0.000',
+    '       5 ->   6         0.70322',
+    ' Excited State   2:      Singlet-A2     8.8941 eV  139.40 nm  f=0.0100  <S**2>=0.000',
+    '       5 ->   7         0.70429',
+    ' <0|del|b> * <b|rxdel|0> + <0|del|b> * <b|r+rxdel|0>',
+    '      state          XX          YY          ZZ     R(velocity)    E-M Angle',
+    '         1         1.1000      2.2000      3.3000        29.0000      95.12',
+    '         2         0.0000      0.0000      0.0000         0.0000      90.00',
+    ' 1/2[<0|r|b>*<b|rxdel|0> + (<0|rxdel|b>*<b|r|0>)*]',
+    '      state          XX          YY          ZZ     R(length)',
+    '         1         1.0000      2.0000      3.0000        30.0000',
+    '         2         0.0000      0.0000      0.0000         0.0000',
+    ' 1/2[<0|r|b>*<b|r|0>]',
+    '',
+  ].join('\n');
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water-raman-vcd-ecd.log', mimeType: 'text/plain', buffer: Buffer.from(`${withRaman}\n${ecdBlock}`) });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'water-raman-vcd-ecd.log');
+  await tab(page, 'Results');
+  await page.waitForSelector('#ir-kinds');
+  const kinds = await page.$$eval('#ir-kinds button', (b) => b.map((x) => x.textContent));
+  const strongest = async () => {
+    const vals = await page.$$eval('.ir line.stick', (ls) => ls.map((l) => ({ mode: l.dataset.mode, h: Math.abs(+l.getAttribute('y2') - +l.getAttribute('y1')), title: l.querySelector('title')?.textContent ?? '' })));
+    return vals.reduce((a, b) => (b.h > a.h ? b : a));
+  };
+  const irTop = await strongest();
+  await page.click('#ir-kind-raman');
+  const ramanTop = await strongest();
+  check('a job with freq=raman offers the Raman spectrum, where a different band is the strongest', kinds.join('/') === 'IR/Raman/VCD' && irTop.mode === '0' && ramanTop.mode === '1' && /arb\./.test(ramanTop.title), `${kinds.join('/')} | IR mode ${irTop.mode}, Raman mode ${ramanTop.mode} | ${ramanTop.title}`);
+  // the laser matters: scattering goes as the fourth power of the scattered frequency, so a redder laser gives less
+  const intensityOf = (t) => +(/,\s*([\d.]+) arb\./.exec(t)?.[1] ?? 0);
+  await page.fill('#ir-laser', '785');
+  const redder = await strongest();
+  const drop = intensityOf(ramanTop.title) / intensityOf(redder.title);
+  await page.fill('#ir-laser', '532');
+  await page.click('#ir-kind-vcd');
+  // a VCD chart hangs from a zero line through the middle, so its bands point both ways
+  const vcd = await page.$$eval('.ir line.stick', (ls) => ls.map((l) => +l.getAttribute('y2') - +l.getAttribute('y1')));
+  const modeCols = await page.$$eval('.modes thead th', (h) => h.map((x) => x.textContent));
+  const modeRow = await page.$$eval('#mode-row-0 td', (t) => t.map((x) => x.textContent));
+  check('VCD is drawn about a zero line, with the one negative band pointing the other way, and the table gains both columns', vcd.length === 3 && vcd.filter((d) => d > 0).length === 1 && vcd.filter((d) => d < 0).length === 2 && modeCols.join('/') === '#/cm\u207b\u00b9/Sym./IR/Raman/R' && modeRow.join('/') === '1/1713.1/A1/75.3/2.50/-12.0', `${vcd.map((d) => d.toFixed(1)).join(' ')} | ${modeCols.join('/')} | ${modeRow.join('/')}`);
+  check('the Raman laser wavelength changes the intensities, as the fourth power of the scattered frequency', redder.mode === '1' && drop > 7.5 && drop < 8.1, `532 nm is ${drop.toFixed(2)}x 785 nm (expected ${(((1e7 / 532 - 3727) / (1e7 / 785 - 3727)) ** 4).toFixed(2)})`);
+  // ECD: the same excited states, but each band signed by its rotatory strength
+  await page.waitForSelector('#uv-kind-ecd');
+  const rColumn = await page.$$eval('.uvvis thead th', (h) => h.map((x) => x.textContent));
+  await page.click('#uv-kind-ecd');
+  const axis = await page.$$eval('.uvvis text.tick', (t) => t.map((x) => x.textContent).filter((x) => /calculated/.test(x ?? ''))[0]);
+  const heading = await page.locator('.uvvis h3').innerText();
+  check('a TD-DFT job with rotatory strengths offers ECD, and names the strongest Cotton effect', rColumn.includes('R') && /^\u0394\u03b5, calculated/.test(axis ?? '') && /ECD/.test(heading) && /strongest Cotton effect at 174 nm \(R = 30\.0\)/.test(heading), `${rColumn.join(',')} | ${axis} | ${heading}`);
+  // a measurement whose bands point the other way says the sample is the other enantiomer
+  const plotted = /([\d.]+) to ([\d.]+) nm/.exec(await page.locator('.uv-chart').getAttribute('aria-label'));
+  const mirror = ['nm,de'];
+  for (let nm = +plotted[1]; nm <= +plotted[2]; nm += 0.5) mirror.push(`${nm},${(-Math.exp(-(((nm - 174.4) / 12) ** 2))).toFixed(5)}`);
+  await page.setInputFiles('#uv-measured input[type=file]', { name: 'measured-ecd.csv', mimeType: 'text/csv', buffer: Buffer.from(mirror.join('\n')) });
+  await page.waitForSelector('#uv-ecd');
+  const verdict = await page.locator('#uv-ecd').innerText();
+  const detail = await page.locator('#uv-match-detail').innerText();
+  check('a measured ECD that is the mirror of the calculated one says it is the other enantiomer', /mirrored — the other enantiomer/.test(verdict) && /calculated 17\d nm \(positive\), measured 17\d nm \(negative\) — the same band/.test(detail), `${verdict} | ${detail.slice(0, 90)}`);
+  await page.locator('#uv-measured-remove').click();
+  await page.click('#uv-kind-abs');
+}
 // .cube: an orbital surface (±isovalue) on the molecule shown when the atoms match; the slider changes it
 {
   const cubeText = await page.evaluate(() => {

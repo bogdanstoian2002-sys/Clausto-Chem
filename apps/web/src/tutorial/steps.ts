@@ -345,6 +345,18 @@ export const STEPS: TourStep[] = [
     doIt: { label: 'Play one for me', run: () => ed().setMode(Math.min(ed().log?.modes.length ? ed().log!.modes.length - 1 : 0, 30)) },
   },
   {
+    id: 'other-spectra',
+    chapter: 'opt',
+    title: 'Raman, VCD and ECD',
+    text: 'A frequency job knows more than the IR spectrum, if you asked for it:\n\n\u2022 **freq=raman** also gives the **Raman** spectrum. A band strong in the IR is often weak in the Raman and the other way round, so the two together say much more than either alone. Clausto turns the activity Gaussian prints into what a spectrometer at your **laser** wavelength would see, which lifts the low-wavenumber bands a long way.\n\u2022 **freq=vcd** gives **VCD**, where each band points up or down. A TD-DFT job gives the same thing for the electronic spectrum, **ECD**.\n\nFor those two the signs are the content: lay your measurement over the calculation and Clausto says whether the bands point the same way (the enantiomer you built) or all the other way (the mirror image). That is how an absolute configuration is assigned.\n\nA chooser appears above this chart when the output has them; this sample is IR only.',
+    target: '.ir',
+    side: 'left',
+    enter: () => {
+      showSideTab('results');
+      setTimeout(() => visible('.ir')?.scrollIntoView({ block: 'center' }), 150);
+    },
+  },
+  {
     id: 'results-thermo',
     chapter: 'opt',
     title: 'Free energy at your conditions',

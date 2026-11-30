@@ -1,10 +1,10 @@
 import { type MouseEvent, useEffect, useMemo, useState } from 'react';
 import { divergingColor, useAnnotations, useEditor } from '@clausto/viewport';
-import { normalizeSpectrum, type ChargeScheme, type GaussianLog, type MeasuredSpectrum } from '@clausto/io';
+import { normalizeSigned, normalizeSpectrum, type ChargeScheme, type GaussianLog, type MeasuredSpectrum } from '@clausto/io';
 import { copy } from './clipboard';
 import { UvVisOrbitals } from './UvVisOrbitals';
-import { TMS_DEFAULT, excitations, homoNumber, matchCurves, nmrPeaks, scanPoints, uvVisCurve, uvVisRange } from './spectra';
-import { MatchBadge, MeasuredRow, readMeasured } from './MeasuredSpectrum';
+import { TMS_DEFAULT, ecdCurve, excitations, hasEcd, homoNumber, matchCurves, nmrPeaks, rotatoryStrength, scanPoints, uvVisCurve, uvVisRange } from './spectra';
+import { MatchBadge, MeasuredRow, MirrorVerdict, readMeasured } from './MeasuredSpectrum';
 
 const atomName = (log: GaussianLog, mol: { atoms: { element: string }[] }, i: number) => `${mol.atoms[i]?.element ?? log.nmr.find((s) => s.atom === i)?.element ?? '?'}${i + 1}`;
 
@@ -20,14 +20,20 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
   const [pick, setPick] = useState<number | null>(null);
   const [sigma, setSigma] = useState(0.4);
   const [measured, setMeasured] = useState<MeasuredSpectrum | null>(null);
-  const range = useMemo(() => (states.length ? uvVisRange(states, sigma) : { from: 200, to: 400 }), [states, sigma]);
-  const curve = useMemo(() => uvVisCurve(states, { ...range, sigmaEv: sigma }), [states, range, sigma]);
-  const theirs = useMemo(() => (measured ? normalizeSpectrum(measured, 1) : null), [measured]);
-  const match = useMemo(() => (theirs ? matchCurves(curve, theirs) : null), [curve, theirs]);
+  // ECD is only on offer when the job printed rotatory strengths, which only a chiral molecule has
+  const [wantEcd, setWantEcd] = useState(false);
+  const canEcd = useMemo(() => hasEcd(states), [states]);
+  const ecd = canEcd && wantEcd;
+  const strengthOf = ecd ? rotatoryStrength : (st: typeof states[number]) => st.f;
+  const range = useMemo(() => (states.length ? uvVisRange(states, sigma, ecd ? rotatoryStrength : undefined) : { from: 200, to: 400 }), [states, sigma, ecd]);
+  const curve = useMemo(() => (ecd ? ecdCurve(states, { ...range, sigmaEv: sigma }) : uvVisCurve(states, { ...range, sigmaEv: sigma })), [states, range, sigma, ecd]);
+  const theirs = useMemo(() => (measured ? (ecd ? normalizeSigned(measured, 1) : normalizeSpectrum(measured, 1)) : null), [measured, ecd]);
+  const match = useMemo(() => (theirs ? matchCurves(curve, theirs, { signed: ecd }) : null), [curve, theirs, ecd]);
   useEffect(() => {
     setPick(null);
     setMeasured(null);
   }, [log]);
+  useEffect(() => setMeasured(null), [ecd]);
   if (!states.length) return null;
   const homo = homoNumber(log);
   const W = 250;
@@ -36,10 +42,12 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
   const R = 6;
   const T = 16;
   const B = 24;
-  const maxEps = Math.max(...curve.map((c) => c[1]), 1e-9);
-  const maxF = Math.max(...states.map((s) => s.f), 1e-9);
+  const maxEps = Math.max(...curve.map((c) => Math.abs(c[1])), 1e-9);
+  const maxF = Math.max(...states.map((st) => Math.abs(strengthOf(st))), 1e-9);
   const x = (nm: number) => L + ((W - L - R) * (nm - range.from)) / (range.to - range.from);
-  const y = (frac: number) => H - B - (H - T - B) * frac;
+  // absorption grows up from the axis; an ECD band grows either way from a zero line through the middle
+  const zero = ecd ? T + (H - T - B) / 2 : H - B;
+  const y = (frac: number) => zero - (ecd ? (H - T - B) / 2 : H - T - B) * frac;
   const inView = states.map((s, i) => ({ s, i })).filter(({ s }) => s.wavelengthNm >= range.from && s.wavelengthNm <= range.to);
   const path = curve.map(([nm, e], k) => `${k ? 'L' : 'M'}${x(nm).toFixed(1)},${y(e / maxEps).toFixed(1)}`).join(' ');
   const span = range.to - range.from;
@@ -47,6 +55,7 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
   const ticks: number[] = [];
   for (let nm = Math.ceil(range.from / step) * step; nm <= range.to; nm += step) ticks.push(nm);
   const brightest = states.reduce((a, b) => (b.f > a.f ? b : a));
+  const strongest = states.reduce((a, b) => (Math.abs(rotatoryStrength(b)) > Math.abs(rotatoryStrength(a)) ? b : a));
   const nearest = (e: MouseEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const vx = ((e.clientX - r.left) / r.width) * W;
@@ -62,9 +71,32 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
   return (
     <div className="uvvis">
       <h3 className="small">
-        UV-Vis: {states.length} excited state{states.length === 1 ? '' : 's'}
-        {brightest.f > 0 && <span className="muted"> · strongest at {brightest.wavelengthNm.toFixed(0)} nm (f = {brightest.f.toFixed(3)})</span>}
+        {ecd ? 'ECD' : 'UV-Vis'}: {states.length} excited state{states.length === 1 ? '' : 's'}
+        {ecd
+          ? Math.abs(strengthOf(strongest)) > 0 && (
+              <span className="muted">
+                {' '}
+                · strongest Cotton effect at {strongest.wavelengthNm.toFixed(0)} nm (R = {rotatoryStrength(strongest).toFixed(1)})
+              </span>
+            )
+          : brightest.f > 0 && <span className="muted"> · strongest at {brightest.wavelengthNm.toFixed(0)} nm (f = {brightest.f.toFixed(3)})</span>}
       </h3>
+      {canEcd && (
+        <div className="row-inline small ir-controls chart-kinds" id="uv-kinds">
+          <button type="button" className={`link small${ecd ? '' : ' on'}`} id="uv-kind-abs" onClick={() => setWantEcd(false)} title="Absorption: how strongly the molecule absorbs at each wavelength">
+            Absorption
+          </button>
+          <button
+            type="button"
+            className={`link small${ecd ? ' on' : ''}`}
+            id="uv-kind-ecd"
+            onClick={() => setWantEcd(true)}
+            title="Electronic circular dichroism: the same states, but each band points up or down depending on how it twists circularly polarised light. The pattern of signs is what tells one enantiomer from the other, which is how an absolute configuration is assigned."
+          >
+            ECD
+          </button>
+        </div>
+      )}
       <svg
         className="chart ir-chart uv-chart"
         viewBox={`0 0 ${W} ${H}`}
@@ -84,18 +116,22 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
         </defs>
         {range.to > 380 && range.from < 750 && <rect x={x(Math.max(380, range.from))} width={x(Math.min(750, range.to)) - x(Math.max(380, range.from))} y={H - B + 1} height={3} fill="url(#uv-rainbow)" opacity={0.85} />}
         <line x1={L} x2={W - R} y1={H - B} y2={H - B} className="axis" />
+        {ecd && <line x1={L} x2={W - R} y1={zero} y2={zero} className="axis" />}
         {ticks.map((nm) => (
           <g key={nm}>
             <line x1={x(nm)} x2={x(nm)} y1={H - B} y2={H - B + 5} className="axis" />
             <text x={x(nm)} y={H - 6} className="tick" textAnchor={x(nm) < 14 ? 'start' : x(nm) > W - 14 ? 'end' : 'middle'}>{nm}</text>
           </g>
         ))}
-        {brightest.f > 0 && <path d={`${path} L${x(range.to).toFixed(1)},${H - B} L${x(range.from).toFixed(1)},${H - B} Z`} className="area" />}
-        {inView.map(({ s, i }) => (
-          <line key={i} x1={x(s.wavelengthNm)} x2={x(s.wavelengthNm)} y1={H - B} y2={y(Math.max(0.02, s.f / maxF))} className={`stick${pick === i ? ' on' : ''}${s.f === 0 ? ' dark' : ''}`} data-state={s.state}>
-            <title>{`State ${s.state} (${s.label}): ${s.wavelengthNm.toFixed(1)} nm, ${s.energyEv.toFixed(2)} eV, f = ${s.f}`}</title>
-          </line>
-        ))}
+        {(ecd ? Math.abs(strengthOf(strongest)) > 0 : brightest.f > 0) && <path d={`${path} L${x(range.to).toFixed(1)},${zero} L${x(range.from).toFixed(1)},${zero} Z`} className="area" />}
+        {inView.map(({ s, i }) => {
+          const v = strengthOf(s) / maxF;
+          return (
+            <line key={i} x1={x(s.wavelengthNm)} x2={x(s.wavelengthNm)} y1={zero} y2={y(v === 0 ? 0.02 : v + 0.02 * Math.sign(v))} className={`stick${pick === i ? ' on' : ''}${strengthOf(s) === 0 ? ' dark' : ''}`} data-state={s.state}>
+              <title>{`State ${s.state} (${s.label}): ${s.wavelengthNm.toFixed(1)} nm, ${s.energyEv.toFixed(2)} eV, ${ecd ? `R = ${rotatoryStrength(s).toFixed(1)}` : `f = ${s.f}`}`}</title>
+            </line>
+          );
+        })}
         {theirs && (
           <path
             d={theirs
@@ -105,12 +141,13 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
             className="measured"
           />
         )}
-        <text x={L} y={T - 5} className="tick">ε, calculated{theirs ? ' and measured' : ''}</text>
+        <text x={L} y={T - 5} className="tick">{ecd ? 'Δε' : 'ε'}, calculated{theirs ? ' and measured' : ''}</text>
         <text x={W - R} y={T - 5} className="tick" textAnchor="end">nm</text>
       </svg>
       {cur && (
         <p className="small uv-detail">
           <b>State {cur.state}</b> ({cur.label}) {cur.wavelengthNm.toFixed(1)} nm · {cur.energyEv.toFixed(3)} eV · f = {cur.f}
+          {canEcd && <> · R = {rotatoryStrength(cur).toFixed(1)}</>}
           <br />
           {excitations(cur, homo).map((e) => `${e.text} ${e.percent.toFixed(0)}%`).join(', ') || 'no excitations printed'}
           <br />
@@ -121,7 +158,7 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
       <div className="mode-table">
         <table>
           <thead>
-            <tr><th>#</th><th>nm</th><th>eV</th><th>f</th><th>Main</th></tr>
+            <tr><th>#</th><th>nm</th><th>eV</th><th>f</th>{canEcd && <th title="Rotatory strength in 10⁻⁴⁰ cgs: its sign is which way that ECD band points">R</th>}<th>Main</th></tr>
           </thead>
           <tbody>
             {states.map((s, i) => {
@@ -132,6 +169,7 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
                   <td>{s.wavelengthNm.toFixed(1)}</td>
                   <td>{s.energyEv.toFixed(2)}</td>
                   <td>{s.f.toFixed(4)}</td>
+                  {canEcd && <td>{rotatoryStrength(s).toFixed(1)}</td>}
                   <td>{main ? `${main.text} ${main.percent.toFixed(0)}%` : ''}</td>
                 </tr>
               );
@@ -142,7 +180,16 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
       <div className="row-inline small ir-controls">
         <label htmlFor="uv-sigma" title="Band width: σ of each Gaussian band in eV (0.4 eV is GaussView's 0.333 eV half-width at half height)">Width (eV)</label>
         <input id="uv-sigma" type="number" min={0.05} max={1.5} step={0.05} value={sigma} onChange={(e) => setSigma(Math.min(1.5, Math.max(0.05, +e.target.value || 0.4)))} />
-        <button type="button" className="link small ml-auto" onClick={() => copy([...table, '', 'Wavelength (nm)\tEpsilon (L/mol/cm)', ...curve.map(([nm, e]) => `${nm.toFixed(1)}\t${e.toFixed(1)}`)].join('\n'), 'the excited states and UV-Vis spectrum (paste into Excel)')}>
+        <button
+          type="button"
+          className="link small ml-auto"
+          onClick={() =>
+            copy(
+              [...table, '', `Wavelength (nm)\t${ecd ? 'Delta epsilon (L/mol/cm)' : 'Epsilon (L/mol/cm)'}`, ...curve.map(([nm, e]) => `${nm.toFixed(1)}\t${ecd ? e.toFixed(4) : e.toFixed(1)}`)].join('\n'),
+              `the excited states and ${ecd ? 'ECD' : 'UV-Vis'} spectrum (paste into Excel)`,
+            )
+          }
+        >
           Copy data
         </button>
       </div>
@@ -150,14 +197,21 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
         id="uv-measured"
         measured={measured}
         label="Compare with a measured spectrum…"
-        onOpen={(f) => void readMeasured(f, ['uv'], 'a UV-Vis one', 'nm').then((m) => m && setMeasured(m))}
+        onOpen={(f) => void readMeasured(f, ['uv'], ecd ? 'a UV-Vis or ECD one' : 'a UV-Vis one', 'nm').then((m) => m && setMeasured(m))}
         onRemove={() => setMeasured(null)}
       >
-        {match && <MatchBadge id="uv-match" overlap={match.overlap} title="How much of one curve lies under the other, once both are scaled to the same height. A good calculation on the right molecule usually gets past 60%, but where the bands sit matters more than this number." />}
+        {match && !ecd && <MatchBadge id="uv-match" overlap={match.overlap} title="How much of one curve lies under the other, once both are scaled to the same height. A good calculation on the right molecule usually gets past 60%, but where the bands sit matters more than this number." />}
+        {match && ecd && <MirrorVerdict id="uv-ecd" overlap={match.overlap} what="ECD" />}
       </MeasuredRow>
       {match && (
         <p className="small muted" id="uv-match-detail">
-          λ<sub>max</sub> calculated {match.calculatedMax.toFixed(0)} nm, measured {match.measuredMax.toFixed(0)} nm{Math.abs(match.shift) < 1 ? ' — the same band' : ` — ${Math.abs(match.shift).toFixed(0)} nm to the ${match.shift > 0 ? 'red' : 'blue'} of the calculated one`}. TD-DFT with a hybrid functional is normally out by 0.1–0.5 eV, which is tens of nm, so a shift of this size is expected; the shape and the order of the bands say more than the absolute positions.
+          {ecd ? <>Strongest band</> : <>λ<sub>max</sub></>} calculated {match.calculatedMax.toFixed(0)} nm
+          {ecd && <> ({match.calculatedPeak > 0 ? 'positive' : 'negative'})</>}, measured {match.measuredMax.toFixed(0)} nm
+          {ecd && <> ({match.measuredPeak > 0 ? 'positive' : 'negative'})</>}
+          {Math.abs(match.shift) < 1 ? ' — the same band' : ` — ${Math.abs(match.shift).toFixed(0)} nm to the ${match.shift > 0 ? 'red' : 'blue'} of the calculated one`}.{' '}
+          {ecd
+            ? 'For ECD the signs are what matter: if the measured bands point the way the calculated ones do, the sample is the enantiomer you built, and if they are all turned over it is the other one. Check the bands line up first, because a sign comparison means nothing between bands that are not the same band.'
+            : 'TD-DFT with a hybrid functional is normally out by 0.1–0.5 eV, which is tens of nm, so a shift of this size is expected; the shape and the order of the bands say more than the absolute positions.'}
         </p>
       )}
     </div>

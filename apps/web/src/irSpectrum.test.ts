@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { VibrationalMode } from '@clausto/io';
-import { broadenIr, fitScale, irPeaks, irRange, irTable, lorentzian, suggestedScale } from './irSpectrum';
+import { broadenIr, fitScale, hasSpectrum, irPeaks, irRange, irTable, lorentzian, ramanIntensity, suggestedScale, vibrationalPeaks } from './irSpectrum';
 
 const mode = (frequency: number, irIntensity?: number): VibrationalMode => ({ frequency, symmetry: 'A1', irIntensity, displacements: [] });
+const full = (frequency: number, extra: Partial<VibrationalMode>): VibrationalMode => ({ frequency, symmetry: 'A', displacements: [], ...extra });
 
 describe('IR spectrum', () => {
   it('takes real vibrations with an intensity, scaled', () => {
@@ -35,9 +36,13 @@ describe('IR spectrum', () => {
   it('copies as a table, high wavenumber first, with the lines after', () => {
     const peaks = irPeaks([mode(1650, 75)]);
     const t = irTable(broadenIr(peaks, { from: 400, to: 4000 }), peaks, 20, 1).split('\n');
-    expect(t[0]).toBe('Wavenumber (cm-1)\tIntensity (Lorentzian, FWHM 20 cm-1)');
+    expect(t[0]).toBe('Wavenumber (cm-1)\tIR intensity (km/mol), Lorentzian FWHM 20 cm-1');
     expect(t[1].startsWith('4000.0\t')).toBe(true);
     expect(t.at(-1)).toBe('1\t1650.0\t75');
+    // another spectrum names its own quantity, in both the curve and the line table
+    const vcd = irTable([[1000, -0.5]], vibrationalPeaks([full(1000, { rotatoryStrength: -8 })], 'vcd'), 8, 0.98, 'Delta epsilon (L/mol/cm)').split('\n');
+    expect(vcd[0]).toBe('Wavenumber (cm-1)\tDelta epsilon (L/mol/cm), Lorentzian FWHM 8 cm-1, frequencies x 0.98');
+    expect(vcd.at(-2)).toBe('Mode\tWavenumber (cm-1)\tDelta epsilon (L/mol/cm)');
   });
 
   it('suggests a typical scale factor for common methods', () => {
@@ -92,5 +97,48 @@ describe('fitting the scale to a measured spectrum', () => {
     const narrow = measuredFrom([1000, 1600]).filter(([x]) => x <= 2000);
     const fit = fitScale(calculated, narrow)!;
     expect(fit.scale).toBeCloseTo(0.97, 2);
+  });
+});
+
+describe('Raman and VCD', () => {
+  it('turns a Raman activity into what a spectrometer at that laser would see', () => {
+    // the (ν̃₀−ν̃)⁴ / ν̃ / Boltzmann factor lifts a low band far above a high one of the same activity
+    const low = ramanIntensity(10, 200, 532);
+    const high = ramanIntensity(10, 3000, 532);
+    expect(low / high).toBeGreaterThan(10);
+    // a redder laser scatters less: 785 nm against 532 nm, at the fourth power of the scattered frequency
+    const ratio = ramanIntensity(10, 1000, 532) / ramanIntensity(10, 1000, 785);
+    expect(ratio).toBeCloseTo(((1e7 / 532 - 1000) / (1e7 / 785 - 1000)) ** 4, 6);
+    // nothing comes back for a band beyond the laser, or for a frequency that is not a vibration
+    expect(ramanIntensity(10, 20000, 532)).toBe(0);
+    expect(ramanIntensity(10, 0, 532)).toBe(0);
+  });
+
+  it('picks the lines of whichever spectrum was asked for, and skips what the job did not print', () => {
+    const modes = [full(-412, { irIntensity: 5 }), full(1000, { irIntensity: 30, ramanActivity: 12, rotatoryStrength: -8 }), full(3000, { irIntensity: 2 })];
+    expect(vibrationalPeaks(modes, 'ir').map((p) => [p.mode, p.intensity])).toEqual([
+      [1, 30],
+      [2, 2],
+    ]);
+    // only the middle mode has a Raman activity or a rotatory strength, and the imaginary one is never a band
+    expect(vibrationalPeaks(modes, 'raman').map((p) => p.mode)).toEqual([1]);
+    expect(vibrationalPeaks(modes, 'vcd').map((p) => p.mode)).toEqual([1]);
+    expect(vibrationalPeaks(modes, 'raman', { laserNm: null })[0].intensity).toBe(12);
+    expect(vibrationalPeaks(modes, 'vcd')[0].intensity).toBeLessThan(0);
+    expect([hasSpectrum(modes, 'ir'), hasSpectrum(modes, 'raman'), hasSpectrum(modes, 'vcd')]).toEqual([true, true, true]);
+    expect(hasSpectrum([full(1000, { irIntensity: 30 })], 'raman')).toBe(false);
+    // the frequency scale factor moves these lines as it moves the IR ones
+    expect(vibrationalPeaks(modes, 'raman', { scale: 0.96 })[0].wavenumber).toBe(960);
+  });
+
+  it('gives a VCD band whose area matches the rotatory strength that made it', () => {
+    // the relation CD is defined by: R = 2.296e-39 ∫ Δε(ν̃)/ν̃ dν̃, with R in cgs and Δε in L mol⁻¹ cm⁻¹
+    const r = 30; // 10⁻⁴⁴ cgs
+    const fwhm = 8;
+    const peaks = vibrationalPeaks([full(1500, { rotatoryStrength: r })], 'vcd', { fwhm });
+    const curve = broadenIr(peaks, { from: 1, to: 4000, fwhm, maxPoints: 200000 });
+    let integral = 0;
+    for (let k = 1; k < curve.length; k++) integral += ((curve[k - 1][1] / curve[k - 1][0] + curve[k][1] / curve[k][0]) / 2) * (curve[k][0] - curve[k - 1][0]);
+    expect((integral * 2.296e-39) / 1e-44).toBeCloseTo(r, 0);
   });
 });

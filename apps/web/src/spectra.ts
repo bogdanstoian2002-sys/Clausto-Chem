@@ -25,9 +25,52 @@ export function uvVisCurve(states: ExcitedState[], opts: { from: number; to: num
   return out;
 }
 
+/**
+ * Δε per unit ECD rotatory strength. The defining relation is R = 2.296·10⁻³⁹ ∫ Δε(ν̃)/ν̃ dν̃ with R in cgs and
+ * Δε in L mol⁻¹ cm⁻¹, so one band carries ∫Δε dν̃ ≈ ν̃ᵢ·R/2.296·10⁻³⁹. A Gaussian of height h and 1/e half-width
+ * σ has area h·σ·√π, and Gaussian prints electronic R in 10⁻⁴⁰ cgs, which gives the factor here. The absorption
+ * constant above is the same derivation from f = 4.3195·10⁻⁹ ∫ε dν̃.
+ */
+const DEPS_PER_R = 1e-40 / (2.296e-39 * Math.sqrt(Math.PI));
+
+/**
+ * The ECD spectrum Δε(λ): the same Gaussian bands as the absorption spectrum, but each weighted by its **signed**
+ * rotatory strength rather than its oscillator strength. A band pointing up or down is what tells one enantiomer
+ * from the other, so the sign is the whole content of the spectrum; swapping every sign gives the mirror image.
+ *
+ * The length gauge is used where the output has it, the velocity gauge otherwise (they agree for a complete basis).
+ */
+export function ecdCurve(states: ExcitedState[], opts: { from: number; to: number; sigmaEv?: number; points?: number }): [number, number][] {
+  const sigma = (opts.sigmaEv ?? 0.4) * EV_TO_WAVENUMBER;
+  const n = opts.points ?? 400;
+  const out: [number, number][] = [];
+  for (let k = 0; k <= n; k++) {
+    const nm = opts.from + ((opts.to - opts.from) * k) / n;
+    const wn = 1e7 / nm;
+    let deps = 0;
+    for (const s of states) {
+      const r = rotatoryStrength(s);
+      if (!r) continue;
+      const centre = s.energyEv * EV_TO_WAVENUMBER;
+      deps += ((DEPS_PER_R * r * centre) / sigma) * Math.exp(-(((wn - centre) / sigma) ** 2));
+    }
+    out.push([nm, deps]);
+  }
+  return out;
+}
+
+/** A state's rotatory strength (10⁻⁴⁰ cgs): the length gauge where the output printed it, else the velocity one. */
+export const rotatoryStrength = (s: ExcitedState) => s.rotatoryLength ?? s.rotatoryVelocity ?? 0;
+
+/** True when the output carries rotatory strengths at all, i.e. it was a TD-DFT job on a chiral molecule. */
+export const hasEcd = (states: ExcitedState[] | undefined) => !!states?.some((s) => rotatoryStrength(s) !== 0);
+
+/** Every y turned over: the spectrum the other enantiomer would give. */
+export const mirrored = (curve: [number, number][]): [number, number][] => curve.map(([x, y]) => [x, -y]);
+
 /** Wavelength window for the chart: the bright states and their bands, in 50 nm steps, at most 100–1500 nm. */
-export function uvVisRange(states: ExcitedState[], sigmaEv = 0.4): { from: number; to: number } {
-  const bright = states.filter((s) => s.f > 0);
+export function uvVisRange(states: ExcitedState[], sigmaEv = 0.4, strengthOf: (s: ExcitedState) => number = (s) => s.f): { from: number; to: number } {
+  const bright = states.filter((s) => strengthOf(s) !== 0);
   const use = bright.length ? bright : states;
   const lo = Math.max(...use.map((s) => s.energyEv)) + 2 * sigmaEv;
   const hi = Math.min(...use.map((s) => s.energyEv)) - 2 * sigmaEv;
@@ -141,8 +184,15 @@ export interface SpectrumMatch {
   measuredMax: number;
   /** measuredMax − calculatedMax: how far the calculation sits from the measurement. */
   shift: number;
-  /** 0 to 1: how much of the two curves lies on top of each other, over the range both cover. */
+  /**
+   * How much of the two curves lies on top of each other, over the range both cover: 0 to 1 normally, and −1 to 1
+   * for a signed spectrum, where a negative value means the measurement looks like the mirror image — the other
+   * enantiomer.
+   */
   overlap: number;
+  /** The value at each curve's strongest point. For a signed spectrum the sign is that band's Cotton effect. */
+  calculatedPeak: number;
+  measuredPeak: number;
 }
 
 /**
@@ -151,8 +201,13 @@ export interface SpectrumMatch {
  * its own height, because a measured spectrum's units are its own.
  *
  * For UV-Vis this gives the number a paper quotes: λmax calculated against λmax measured.
+ *
+ * With `signed` (ECD, VCD) the strongest point is the one furthest from zero either way, and the overlap keeps its
+ * sign, so −0.9 says the measurement is the mirror of the calculation.
  */
-export function matchCurves(calculated: [number, number][], measured: [number, number][], points = 600): SpectrumMatch | null {
+export function matchCurves(calculated: [number, number][], measured: [number, number][], opts: { points?: number; signed?: boolean } = {}): SpectrumMatch | null {
+  const points = opts.points ?? 600;
+  const rank = opts.signed ? Math.abs : (v: number) => v;
   if (calculated.length < 2 || measured.length < 2) return null;
   const sorted = (c: [number, number][]) => (c[0][0] <= c.at(-1)![0] ? c : [...c].reverse());
   const a = sorted(calculated);
@@ -177,8 +232,8 @@ export function matchCurves(calculated: [number, number][], measured: [number, n
   let ab = 0;
   let aa = 0;
   let bb = 0;
-  let bestA = { x: from, v: -Infinity };
-  let bestB = { x: from, v: -Infinity };
+  let bestA = { x: from, v: 0, rank: -Infinity };
+  let bestB = { x: from, v: 0, rank: -Infinity };
   for (let k = 0; k <= points; k++) {
     const x = from + ((to - from) * k) / points;
     const va = at(a, x);
@@ -186,12 +241,14 @@ export function matchCurves(calculated: [number, number][], measured: [number, n
     ab += va * vb;
     aa += va * va;
     bb += vb * vb;
-    if (va > bestA.v) bestA = { x, v: va };
-    if (vb > bestB.v) bestB = { x, v: vb };
+    if (rank(va) > bestA.rank) bestA = { x, v: va, rank: rank(va) };
+    if (rank(vb) > bestB.rank) bestB = { x, v: vb, rank: rank(vb) };
   }
   return {
     calculatedMax: bestA.x,
     measuredMax: bestB.x,
+    calculatedPeak: bestA.v,
+    measuredPeak: bestB.v,
     shift: bestB.x - bestA.x,
     overlap: aa > 0 && bb > 0 ? ab / Math.sqrt(aa * bb) : 0,
   };

@@ -70,3 +70,26 @@ export function MatchBadge({ id, overlap, title }: { id: string; overlap: number
     </span>
   );
 }
+
+/**
+ * What a signed comparison (VCD, ECD) actually answers. Matching the calculation means the sample is the enantiomer
+ * you drew; matching its mirror means it is the other one, which is the whole reason the spectrum was measured.
+ */
+export function MirrorVerdict({ id, overlap, what }: { id: string; overlap: number; what: string }) {
+  const strong = Math.abs(overlap) > 0.4;
+  return (
+    <span
+      id={id}
+      className={!strong ? '' : overlap > 0 ? 'good-text' : 'bad-text'}
+      title={
+        !strong
+          ? `The two ${what} spectra are not alike either way (${(overlap * 100).toFixed(0)}%), so this says nothing about which enantiomer it is. Check that the bands line up at all before reading anything into the signs.`
+          : overlap > 0
+            ? `The measured bands point the same way as the calculated ones (${(overlap * 100).toFixed(0)}%), so the sample is the enantiomer you drew.`
+            : `The measured bands point the opposite way to the calculated ones (${(overlap * 100).toFixed(0)}%), so the sample is the mirror image — the other enantiomer. Build it the other way round, or relabel the one you have.`
+      }
+    >
+      {!strong ? `${(Math.abs(overlap) * 100).toFixed(0)}% either way` : overlap > 0 ? `${(overlap * 100).toFixed(0)}% — this enantiomer` : `${(-overlap * 100).toFixed(0)}% mirrored — the other enantiomer`}
+    </span>
+  );
+}
