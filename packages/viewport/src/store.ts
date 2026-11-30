@@ -332,6 +332,17 @@ let resourcesUrl = 'openchemlib-resources.json';
 export function setChemResourcesUrl(url: string) {
   resourcesUrl = url;
 }
+let pocketEngine: Promise<Pick<Chem, 'pocketFit' | 'pocketFitMessage'>> | null = null;
+/**
+ * Fitting a ligand into a pocket needs none of OpenChemLib, so it loads the chemistry package on its own rather
+ * than the engine above: pressing the broom on a protein does not wait for 2.3 MB it will never use.
+ */
+function loadPocketFit() {
+  pocketEngine ??= import('@clausto/chem').then((m) => ({ pocketFit: m.pocketFit, pocketFitMessage: m.pocketFitMessage }));
+  pocketEngine.catch(() => (pocketEngine = null));
+  return pocketEngine;
+}
+
 /** The chemistry engine (~1 MB plus 1.3 MB of force-field tables) loads only when first needed. */
 function loadChemistry(): Promise<ChemEngine> {
   chemistry ??= (async () => {
@@ -797,19 +808,20 @@ export const useEditor = create<EditorState>((set, get) => {
       if (plan.kind === 'error') return set({ message: plan.message });
       set({ busy: true, message: plan.kind === 'pocket' ? 'Fitting into the pocket (the rest of the protein holds still)…' : 'Cleaning…' });
       try {
-        const engine = await loadChemistry();
         if (plan.kind === 'pocket') {
+          const fit = await loadPocketFit();
           await new Promise((r) => setTimeout(r, 30)); // let the message show before the work starts
           const mol = get().mol;
           if (mol !== start.mol) return;
-          const r = engine.pocketFit(mol, plan);
+          const r = fit.pocketFit(mol, plan);
           if (!r) return set({ message: 'Nothing to fit' });
           const moved = new Set([...r.ligand, ...r.sideChainAtoms]);
           const atoms = mol.atoms.map((a, i) => (moved.has(i) ? { ...a, position: r.positions[i] } : a));
           sync(history.push({ ...mol, atoms }));
-          set({ message: engine.pocketFitMessage(mol, r) });
+          set({ message: fit.pocketFitMessage(mol, r) });
           return;
         }
+        const engine = await loadChemistry();
         const r = engine.broom(engine.OCL, get().mol);
         if (r.mol !== get().mol) sync(history.push(r.mol));
         set({ message: r.message });
