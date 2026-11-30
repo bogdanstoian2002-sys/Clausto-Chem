@@ -6,6 +6,7 @@ import { SearchIcon } from 'lucide-react';
 import { openTabs, useDisplay, useEditor, useZone } from '@clausto/viewport';
 import { requestCloseTab } from './TabBar';
 import { openCalcGuide } from './calc/CalcGuide';
+import { openCompare } from './CompareDialog';
 import { startTutorial } from './tutorial/tourStore';
 import { copyAtoms, pasteAtoms } from './copyPaste';
 import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, atomLabel, centroid, components, extractAtoms, findResidues, formula, isBiomolecule, residueFullName, residueGroups, residueLabel, search, waterAtoms, type Molecule } from '@clausto/core';
@@ -98,6 +99,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
     cmd('Save picture (.png)', 'Ctrl+P', () => hooks.onPicture!(false), 'screenshot image png export render photo');
     cmd('Save picture with transparent background', 'Ctrl+Shift+P', () => hooks.onPicture!(true), 'screenshot image png transparent alpha slides');
   }
+  if (s.tabs.length > 1) cmd('Compare two structures (RMSD)', 'Compare', openCompare, 'rmsd compare superimpose superpose overlay align deviation crystal pose difference fit');
   cmd('Display settings', 'View', () => window.dispatchEvent(new Event('clausto:display')), 'background colour color lighting material opacity hide elements');
   {
     const d = useDisplay.getState();

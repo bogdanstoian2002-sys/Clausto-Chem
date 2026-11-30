@@ -24,3 +24,4 @@ export * from './secondary';
 export * from './biobonds';
 export * from './pocket';
 export * from './hbonds';
+export * from './compare';

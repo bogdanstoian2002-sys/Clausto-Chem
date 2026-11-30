@@ -489,6 +489,53 @@ await page.waitForTimeout(300);
   await page.evaluate(() => window.clausto.getState().clearSelection());
 }
 
+// comparing two structures: the same molecule in two files, one of them turned, moved and with its oxygen pushed
+{
+  const atoms = [['C', -0.75, -0.22, 0], ['C', 0.68, 0.25, 0.1], ['O', 1.52, -0.85, -0.2], ['H', -1.4, 0.6, 0.3], ['H', -0.9, -0.6, -1.0], ['H', -1.0, -1.0, 0.7], ['H', 0.9, 0.6, 1.1], ['H', 0.85, 1.07, -0.6], ['H', 2.44, -0.58, -0.1]];
+  const xyz = (list) => `9\nethanol\n${list.map(([e, x, y, z]) => `${e} ${x.toFixed(3)} ${y.toFixed(3)} ${z.toFixed(3)}`).join('\n')}\n`;
+  const [c, sn] = [Math.cos(0.9), Math.sin(0.9)];
+  const turned = atoms.map(([e, x, y, z], i) => [e, x * c - y * sn + 6, x * sn + y * c - 3, z + 2].map((v, k) => (k === 1 && i === 2 ? v + 0.5 : v)));
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'ethanol-a.xyz', mimeType: 'text/plain', buffer: Buffer.from(xyz(atoms)) });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'ethanol-a.xyz');
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'ethanol-b.xyz', mimeType: 'text/plain', buffer: Buffer.from(xyz(turned)) });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'ethanol-b.xyz');
+  await page.evaluate(() => window.dispatchEvent(new Event('clausto:compare')));
+  await page.waitForSelector('#compare-body');
+  await page.selectOption('#compare-with', { label: 'ethanol-a' });
+  await page.waitForTimeout(300);
+  const rmsd = Number(await page.locator('#compare-rmsd').innerText());
+  const worst = (await page.locator('#compare-worst button').first().innerText()).replace(/\n/g, ' ');
+  const before = await page.evaluate(() => window.clausto.getState().mol.atoms.map((a) => a.position));
+  await page.locator('#compare-superimpose').click();
+  await page.waitForTimeout(300);
+  // the fit matches the atoms it was given - the heavy ones, since hydrogens are left out - so those centres must meet
+  const heavy = atoms.filter((a) => a[0] !== 'H');
+  const centre = [0, 1, 2].map((k) => heavy.reduce((t, a) => t + a[k + 1], 0) / heavy.length);
+  const after = await page.evaluate(
+    ({ before, centre }) => {
+      const st = window.clausto.getState();
+      const mine = st.mol.atoms.filter((a) => a.element !== 'H');
+      const here = [0, 1, 2].map((k) => mine.reduce((t, a) => t + a.position[k], 0) / mine.length);
+      return {
+        message: st.message,
+        moved: st.mol.atoms.some((a, i) => a.position.some((v, k) => Math.abs(v - before[i][k]) > 0.1)),
+        gap: Math.hypot(here[0] - centre[0], here[1] - centre[1], here[2] - centre[2]),
+      };
+    },
+    { before, centre },
+  );
+  await page.locator('#compare-colour').click();
+  await page.waitForTimeout(200);
+  const colourLabel = await page.locator('#compare-colour').innerText();
+  check(
+    'comparing two tabs: the RMSD, the atom that moved, and putting one structure on the other',
+    rmsd > 0.1 && rmsd < 0.35 && /^O3 /.test(worst) && after.moved && after.gap < 0.01 && /RMSD 0\.\d+ Å over 3 atoms/.test(after.message) && /colours on/i.test(colourLabel),
+    `RMSD ${rmsd}, worst ${worst}, centres ${after.gap.toFixed(3)} Å apart after · ${after.message} · ${colourLabel}`,
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+}
+
 // ---- Phase 3b: Gaussian output ----
 const logText = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'water-opt-freq.log'));
 await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water.log', mimeType: 'text/plain', buffer: logText });

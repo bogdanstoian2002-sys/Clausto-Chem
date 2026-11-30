@@ -44,6 +44,7 @@ import { loadSession, watchSession } from './session';
 import { CalcGuide, openCalcGuide } from './calc/CalcGuide';
 import { ProfileDialog } from './ProfileDialog';
 import { EnsembleDialog } from './EnsembleDialog';
+import { CompareDialog, openCompare } from './CompareDialog';
 import { WhatMoves } from './WhatMoves';
 import { SettingsButton } from './SettingsButton';
 import { useTheme } from './theme';
@@ -74,6 +75,7 @@ import {
   FolderOpenIcon,
   MagnetIcon,
   CircleDashedIcon,
+  GitCompareArrowsIcon,
   HexagonIcon,
   KeyboardIcon,
   Link2Icon,
@@ -521,6 +523,9 @@ function StageMenu() {
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={!s.mol.atoms.length} onSelect={() => void savePicture(false)}>
           <ImageIcon /> Save picture <DropdownMenuShortcut>Ctrl P</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={openCompare}>
+          <GitCompareArrowsIcon /> Compare with another tab…
         </DropdownMenuItem>
         <SplitMenuItems />
       </DropdownMenuContent>
@@ -1335,6 +1340,7 @@ function FullApp() {
         <CalcGuide />
         <ProfileDialog />
         <EnsembleDialog />
+        <CompareDialog />
         <Tour />
         <main className="stage relative flex min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
           <div className="stage-main relative h-full min-w-0 flex-1">

@@ -1,6 +1,7 @@
 import { partsOf, useAnnotations, useDisplay, useEditor, useVolumes, useZone } from '@clausto/viewport';
 import type { Molecule } from '@clausto/core';
 import { openCalcGuide } from '../calc/CalcGuide';
+import { openCompare } from '../CompareDialog';
 import { RESULT_SAMPLES, openResultSample } from '../samples';
 import { choose, press, showSample, showSideTab, visible, waitFor } from './tourStore';
 
@@ -51,7 +52,7 @@ export const CHAPTERS: TourChapter[] = [
   { id: 'animate', title: 'Animate', about: 'An optimization from first to last step, vibrations, videos' },
   { id: 'protein', title: 'Proteins from the PDB', about: 'Cartoon, waters, the active site, residue search, docking the ligand with the broom, pocket calculations' },
   { id: 'region', title: 'A region of any structure', about: 'The pocket tools on ordinary molecules: a radius, fitting one part into the rest, cluster models and ONIOM' },
-  { id: 'more', title: 'Handy extras', about: 'Side by side, the panel, shortcuts, where to find this again' },
+  { id: 'more', title: 'Handy extras', about: 'Side by side, comparing two structures, the panel, shortcuts, where to find this again' },
 ];
 
 const ed = () => useEditor.getState();
@@ -708,6 +709,20 @@ export const STEPS: TourStep[] = [
     text: 'Right-click the view (without dragging) and choose **Show side by side with…** to put another open tab next to this one, for example a reactant beside its transition state. ⇄ swaps them.',
     target: '.stage',
     side: 'left',
+  },
+  {
+    id: 'compare',
+    chapter: 'more',
+    title: 'Compare two structures',
+    text: 'Right-click the view \u2192 **Compare with another tab\u2026** (or Ctrl+F, \u201ccompare\u201d) puts the structure you are looking at on any other open tab and says how far apart they are.\n\n\u2022 The **RMSD** in \u00c5 over the atoms it could match, and how it matched them: by residue and atom name for a protein (so a missing loop does not matter), otherwise atom by atom in file order. Hydrogens are left out unless you ask, and a protein can be compared on its **backbone alone** \u2014 the fold, not the side chains.\n\u2022 **Put this one on it** moves and turns this structure onto the other (one undo step), so they overlay in space.\n\u2022 **Colour by deviation** paints each atom by how far it ended from its partner, and the lists give the atoms and residues that moved most; click one to select and frame it.\n\nThis is the answer to \u201chow close is my optimized geometry to the crystal structure?\u201d and \u201chow far is the pose the broom found from the measured one?\u201d',
+    target: '#compare-body',
+    side: 'left',
+    enter: () => {
+      if (!visible('#compare-body')) openCompare();
+    },
+    leave: () => {
+      if (visible('#compare-body')) closeDialog();
+    },
   },
   {
     id: 'panel',

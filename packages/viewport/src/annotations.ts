@@ -10,8 +10,8 @@ import { useEditor } from './store';
 export interface AtomAnnotations {
   /** What the values are, e.g. "Mulliken charges". */
   title: string;
-  /** The output they were read from. */
-  log: GaussianLog;
+  /** The output they were read from, or null when they come from the structure itself (a comparison). */
+  log: GaussianLog | null;
   /** Text per atom (null: nothing on that atom). */
   text: (string | null)[];
   /** Colour per atom (null or missing: the element colour). */
