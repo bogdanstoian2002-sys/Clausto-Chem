@@ -571,7 +571,7 @@ export function CalcGuide() {
               <Button variant="ghost" onClick={() => setOpen(false)}>
                 Cancel
               </Button>
-              <Button variant="default" onClick={apply} disabled={!!blocked} title={blocked ?? undefined}>
+              <Button variant="default" onClick={apply} disabled={!!blocked} title={blocked ?? undefined} data-tour="calc-use">
                 <SparklesIcon /> Use for this molecule
               </Button>
             </div>

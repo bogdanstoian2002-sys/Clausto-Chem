@@ -12,7 +12,7 @@ export const DialogDescription = ({ className, ...p }: React.ComponentProps<type
  * A dialog moves when you drag its title or its empty margins, or drag anywhere on it with the right mouse button
  * (not on a field, so text can still be selected and copied). It opens centred each time.
  */
-export function DialogContent({ className, children, style, onPointerDown, onContextMenu, onCloseAutoFocus, ...props }: React.ComponentProps<typeof D.Content>) {
+export function DialogContent({ className, children, style, onPointerDown, onContextMenu, onCloseAutoFocus, onInteractOutside, ...props }: React.ComponentProps<typeof D.Content>) {
   const [off, setOff] = React.useState({ x: 0, y: 0 });
   const start = (e: React.PointerEvent<HTMLDivElement>) => {
     onPointerDown?.(e);
@@ -58,6 +58,11 @@ export function DialogContent({ className, children, style, onPointerDown, onCon
         onCloseAutoFocus={(e) => {
           setOff({ x: 0, y: 0 });
           onCloseAutoFocus?.(e);
+        }}
+        onInteractOutside={(e) => {
+          // the tutorial's card talks about this dialog: using it must not close the dialog
+          if ((e.target as HTMLElement | null)?.closest?.('[data-tour-card]')) e.preventDefault();
+          else onInteractOutside?.(e);
         }}
         {...props}
       >

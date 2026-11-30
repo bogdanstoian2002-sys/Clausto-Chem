@@ -6,6 +6,7 @@ import { SearchIcon } from 'lucide-react';
 import { openTabs, useDisplay, useEditor } from '@clausto/viewport';
 import { requestCloseTab } from './TabBar';
 import { openCalcGuide } from './calc/CalcGuide';
+import { startTutorial } from './tutorial/tourStore';
 import { copyAtoms, pasteAtoms } from './copyPaste';
 import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, components, extractAtoms, formula, search, type Molecule } from '@clausto/core';
 import { parseXyz, writeByFormat } from '@clausto/io';
@@ -50,6 +51,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   cmd('New molecule (new tab)', 'Command', s.newTab, 'new tab empty blank workspace start');
   cmd(`Close tab (${s.fileName})`, 'Command', () => requestCloseTab(), 'close tab file document');
   for (const t of openTabs(s)) if (t.id !== s.activeTab) cmd(`Go to tab: ${t.fileName}${t.unsaved ? ' (unsaved)' : ''}`, 'Tab', () => useEditor.getState().switchTab(t.id), 'switch tab open molecule file');
+  cmd('Tutorial: learn Clausto step by step', 'Command', () => startTutorial(), 'tutorial tour guide learn help start beginner newbie walkthrough how to introduction lesson course');
   cmd('Calculation guide: what should Gaussian run?', 'Command', openCalcGuide, 'gaussian job route opt freq optimization frequency ts transition irc scan td uv nmr nbo method basis level time estimate manual help');
   cmd('Reaction energy profile of the open outputs', 'Command', openProfile, 'energy diagram profile reaction pathway barrier activation delta g gibbs transition state ts intermediate plot figure paper');
   cmd('Conformer ensemble: averaged NMR and spectra of the folder', 'Command', openEnsemble, 'conformer ensemble boltzmann population average weighted nmr shift ir uv vis spectrum folder crest mixture');

@@ -86,6 +86,7 @@ import {
   EyeIcon,
   AtomIcon,
   GripHorizontalIcon,
+  GraduationCapIcon,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
 import { Tip, TooltipProvider } from './components/ui/tooltip';
@@ -111,6 +112,8 @@ import { ViewToggles } from './ViewToggles';
 import { VolumePanel } from './VolumePanel';
 import { StepCounter, arrowStep } from './StepCounter';
 import { SplitMenuItems, SplitPane } from './SplitView';
+import { Tour } from './tutorial/Tour';
+import { startTutorial } from './tutorial/tourStore';
 import { HidePanelButton, ShowPanelTab, SideResizeHandle, sideColumn, useSidePanel } from './sidePanel';
 import { watchVolumes } from './cube';
 import { cn, keys } from './lib/utils';
@@ -161,7 +164,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" className="text-[13px]">
+          <Button variant="ghost" size="sm" className="text-[13px]" data-tour="file-menu">
             File <ChevronDownIcon className="size-3.5! opacity-60" />
           </Button>
         </DropdownMenuTrigger>
@@ -200,6 +203,9 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
               ))}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+          <DropdownMenuItem onSelect={() => startTutorial()}>
+            <GraduationCapIcon /> Tutorial: learn Clausto step by step
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => requestCloseTab()}>
             <XIcon /> <span className="truncate">Close tab ({s.fileName})</span>
           </DropdownMenuItem>
@@ -289,6 +295,11 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
             </Button>
           </Tip>
         )}
+        <Tip label="Tutorial: build, calculate, read the results and animate, step by step" side="bottom">
+          <Button variant="ghost" size="sm" className="text-[13px] max-sm:px-2" onClick={() => startTutorial()} data-tour="tutorial-button" aria-label="Tutorial">
+            <GraduationCapIcon /> <span className="max-lg:hidden">Tutorial</span>
+          </Button>
+        </Tip>
         {/* the connector runs beside the Claude desktop app, so phones don't get the button */}
         <div className="contents max-sm:hidden">
           <ClaudeButton />
@@ -544,6 +555,9 @@ function EmptyState() {
             <FolderOpenIcon /> Open a file
           </Button>
         </div>
+        <button type="button" className="mt-3 inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-primary hover:underline" onClick={() => startTutorial()} id="empty-tutorial">
+          <GraduationCapIcon className="size-3.5" /> New here? Take the tutorial
+        </button>
         <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <span>Or try</span>
           {['Water', 'Benzene', 'Caffeine'].map((n) => (
@@ -827,7 +841,7 @@ function JobPanel() {
   const spin = useEditor((s) => spinMismatch(s.mol));
   const hasAtoms = useEditor((s) => s.mol.atoms.length > 0);
   return (
-    <section>
+    <section data-tour="job-panel">
       <h2>
         Gaussian job
         <button
@@ -1078,6 +1092,15 @@ function FullApp() {
   const [help, setHelp] = useState(false);
   const [palette, setPalette] = useState(false);
   const [tab, setTab] = useState('build');
+  useEffect(() => {
+    // the tutorial (or anything else) can show a tab of the side panel
+    const show = (e: Event) => {
+      const t = (e as CustomEvent<string>).detail;
+      if (t === 'build' || t === 'results' || t === 'animate') setTab(t);
+    };
+    window.addEventListener('clausto:side-tab', show);
+    return () => window.removeEventListener('clausto:side-tab', show);
+  }, []);
   const [drawer, setDrawer] = useState(false);
   const narrow = useIsNarrow();
   const side = useSidePanel();
@@ -1204,6 +1227,7 @@ function FullApp() {
         <CalcGuide />
         <ProfileDialog />
         <EnsembleDialog />
+        <Tour />
         <main className="stage relative flex min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
           <div className="stage-main relative h-full min-w-0 flex-1">
             <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} />
@@ -1234,7 +1258,7 @@ function FullApp() {
             </Drawer.Portal>
           </Drawer.Root>
         ) : (
-          <aside className={`side relative min-h-0 flex-col border-l border-border bg-card [grid-area:side] ${side.hidden ? 'hidden' : 'flex'}`}>
+          <aside data-tour="side-panel" className={`side relative min-h-0 flex-col border-l border-border bg-card [grid-area:side] ${side.hidden ? 'hidden' : 'flex'}`}>
             <SideResizeHandle />
             <SidePanel tab={tab} setTab={setTab} canHide />
           </aside>
@@ -1255,6 +1279,20 @@ function FullApp() {
           >
             <DialogTitle>How to, and keyboard shortcuts</DialogTitle>
             <DialogDescription className="sr-only">Common building tasks, then every keyboard shortcut in Clausto</DialogDescription>
+            <button
+              type="button"
+              className="flex cursor-pointer items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-left text-sm text-primary hover:bg-primary/20"
+              onClick={() => {
+                setHelp(false);
+                startTutorial();
+              }}
+            >
+              <GraduationCapIcon className="size-4 shrink-0" />
+              <span>
+                <b>Tutorial</b>
+                <span className="block text-xs text-muted-foreground">Build a molecule, set up a calculation, read the results and animate them, step by step.</span>
+              </span>
+            </button>
             <div className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm" aria-label="How to">
               {HOW_TO.map(([task, how]) => (
                 <div key={task}>

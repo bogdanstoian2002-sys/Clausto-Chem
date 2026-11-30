@@ -1355,6 +1355,65 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   check('a reload reopens the tabs, keeping unsaved edits', back.join() === 'first.gjf (unsaved),second.gjf*', back.join());
   await again.close();
 }
+// the tutorial: a card with a highlight on what to press, tasks that tick by themselves, chapters, skip, leave and come back
+{
+  const tp = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const tErrors = [];
+  tp.on('pageerror', (e) => tErrors.push(e.message));
+  await tp.goto(`http://localhost:${port}/`);
+  await tp.waitForFunction(() => window.clausto?.getState().mol.atoms.length > 0);
+  await tp.locator('[data-tour="tutorial-button"]').click();
+  await tp.waitForSelector('#tour-card');
+  const title = () => tp.locator('#tour-title').textContent();
+  const first = await title();
+  await tp.click('#tour-next');
+  const emptyStep = await title();
+  const spotOnPlus = await tp.evaluate(() => {
+    const s = document.querySelector('.tour-spot')?.getBoundingClientRect();
+    const t = document.querySelector('button[aria-label="New tab"]')?.getBoundingClientRect();
+    return !!s && !!t && s.left <= t.left && s.right >= t.right && s.top <= t.top && s.bottom >= t.bottom;
+  });
+  // three tasks done with "Do it for me": each ticks and moves on by itself
+  const titles = [];
+  for (let k = 0; k < 4; k++) {
+    const before = await title();
+    await tp.click('#tour-doit');
+    await tp.waitForFunction((t) => document.querySelector('#tour-title')?.textContent !== t, before, { timeout: 8000 }).catch(() => {});
+    titles.push(await title());
+  }
+  const built = await tp.evaluate(() => { const s = window.clausto.getState(); return `${s.tabs.length} tabs, ${s.mol.atoms.filter((a) => a.element === 'C').length} C ${s.mol.atoms.filter((a) => a.element === 'H').length} H`; });
+  check(
+    'tutorial: opens from the top bar, highlights the + for an empty tab, and Do it for me builds benzene step by step',
+    first === 'Welcome to Clausto' && emptyStep === 'Start with an empty sheet' && spotOnPlus && titles.join('|') === 'Open the builder|Pick the benzene ring|Put it in the view|Look at it from every side' && built === '2 tabs, 6 C 6 H',
+    `${first} → ${emptyStep}, spot on + ${spotOnPlus}, ${titles.join(' → ')}, ${built}`,
+  );
+  // Skip goes to the next chapter; the chapter list jumps anywhere; leaving and coming back resumes there
+  await tp.click('.tour-skip');
+  const afterSkip = await tp.locator('.tour-chapter').innerText();
+  await tp.click('#tour-card button[aria-label="Chapters"]');
+  const chapterCount = await tp.locator('.tour-chapters li').count();
+  // Welcome was read; Build was skipped before its last two steps, so only Welcome has a tick
+  const ticks = [await tp.locator('.tour-chapters li').nth(0).locator('svg').count(), await tp.locator('.tour-chapters li').nth(1).locator('svg').count()].join('');
+  await tp.locator('.tour-chapters button', { hasText: 'Animate' }).click();
+  await tp.waitForFunction(() => document.querySelector('#tour-title')?.textContent === 'Animate an optimization');
+  await tp.waitForFunction(() => window.clausto.getState().fileName === 'n-methylaniline-opt-freq.log', null, { timeout: 15000 }).catch(() => {});
+  await tp.waitForSelector('#tour-doit:not([disabled])', { timeout: 15000 }).catch(() => {});
+  await tp.click('#tour-doit');
+  await tp.waitForFunction(() => document.querySelector('#tour-title')?.textContent !== 'Animate an optimization', null, { timeout: 8000 }).catch(() => {});
+  const animTitle = await title();
+  const panelTab = await tp.evaluate(() => `${document.querySelector('[data-tour="side-panel"] [role="tab"][aria-selected="true"]')?.textContent?.trim()} ${document.querySelector('#anim-source')?.value}`);
+  await tp.click('#tour-close');
+  const closed = (await tp.locator('#tour-card').count()) === 0;
+  await tp.locator('[data-tour="tutorial-button"]').click();
+  await tp.waitForSelector('#tour-card');
+  const resumed = await title();
+  check(
+    'tutorial: Skip moves to the next chapter, the chapter list ticks read ones and jumps to Animate, which opens a sample and plays its steps; closing and reopening resumes',
+    /^2\. Clean it up/i.test(afterSkip) && chapterCount === 12 && ticks === '10' && animTitle !== 'Animate an optimization' && /Animate optimisation$/.test(panelTab) && closed && resumed === animTitle && tErrors.length === 0,
+    `${afterSkip} | ${chapterCount} chapters, ticks ${ticks} | ${animTitle} on ${panelTab} | closed ${closed}, resumed at ${resumed} | ${tErrors.join(' ')}`,
+  );
+  await tp.close();
+}
 // Embed mode for iframes
 const embedPage = await browser.newPage();
 await embedPage.goto(`http://localhost:${port}/?embed&sample=caffeine&style=tube&spin&bg=ffffff`);
