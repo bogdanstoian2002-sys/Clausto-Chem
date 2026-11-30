@@ -53,10 +53,14 @@ function kindOf(dataType: string, xUnits: string, yUnits: string): SpectrumKind 
  * - SQZ: the first digit becomes a letter, @ A-I for +0-9 and a-i for −1-−9 (@ is +0).
  * - DIF: like SQZ but the value is the difference from the one before: % J-R for +0-9, j-r for −1-−9.
  * - DUP: S-Z and s repeat the value before, 1 to 9 times and more.
+ *
+ * `dif` says whether any value on the line was a difference, which decides whether its first y is the check copy of
+ * the line before's last one (DIF) or a real point that happens to have the same value (a flat baseline in AFFN).
  */
-export function decodeJcampLine(line: string, previous: number | undefined): { x: number; y: number[] } {
+export function decodeJcampLine(line: string): { x: number; y: number[]; dif: boolean } {
   const out: number[] = [];
   let dif = false; // the last value read was a difference, so it adds to the one before
+  let anyDif = false; // any difference at all on this line, which makes it a DIF line
   let i = 0;
   const SQZ = '@ABCDEFGHI';
   const NSQZ = 'abcdefghi';
@@ -116,14 +120,14 @@ export function decodeJcampLine(line: string, previous: number | undefined): { x
     if (kind === 'dif' && out.length) {
       out.push(out.at(-1)! + value);
       dif = true;
+      anyDif = true;
     } else {
       out.push(value);
       dif = false;
     }
   }
-  void previous;
   const x = out.shift() ?? Number.NaN;
-  return { x, y: out };
+  return { x, y: out, dif: anyDif };
 }
 
 /** Read a JCAMP-DX file. Throws when it holds no data table. */
@@ -179,11 +183,12 @@ export function parseJcamp(text: string): MeasuredSpectrum {
       const line = lines[i];
       if (/^\s*##/.test(line)) break;
       if (!line.trim()) continue;
-      const { x, y } = decodeJcampLine(line, previous);
+      const { x, y, dif } = decodeJcampLine(line);
       if (!Number.isFinite(x) || !y.length) continue;
       const x0 = x * xFactor;
-      // DIF lines repeat the last y of the line before as their own first value: drop it when it agrees
-      const start = previous !== undefined && Math.abs(y[0] * yFactor - previous) < 1e-9 && points.length ? 1 : 0;
+      // A DIF line repeats the last y of the line before as its own first value: drop it when it agrees. Only a DIF
+      // line does that — in plain numbers or SQZ, two equal values in a row are a flat baseline and both are real.
+      const start = dif && previous !== undefined && Math.abs(y[0] * yFactor - previous) < 1e-9 && points.length ? 1 : 0;
       const step = Number.isFinite(delta) ? delta : 1;
       for (let k = start; k < y.length; k++) points.push([x0 + (k - start + (start ? 1 : 0)) * step, y[k] * yFactor]);
       previous = y.at(-1)! * yFactor;

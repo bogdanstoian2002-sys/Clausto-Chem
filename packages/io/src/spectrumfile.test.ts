@@ -4,40 +4,40 @@ import { decodeJcampLine, normalizeSpectrum, parseJcamp, parseSpectrumFile, pars
 /** The compressions a JCAMP-DX file uses, as the standard writes them (McDonald & Wilks, Appl. Spectrosc. 1988). */
 describe('JCAMP-DX compressions', () => {
   it('reads plain numbers (AFFN)', () => {
-    expect(decodeJcampLine('500 12 13 14', undefined)).toEqual({ x: 500, y: [12, 13, 14] });
-    expect(decodeJcampLine('500, 12, 13', undefined)).toEqual({ x: 500, y: [12, 13] });
+    expect(decodeJcampLine('500 12 13 14')).toEqual({ x: 500, y: [12, 13, 14], dif: false });
+    expect(decodeJcampLine('500, 12, 13')).toEqual({ x: 500, y: [12, 13], dif: false });
   });
 
   it('reads numbers run together with their signs (PAC)', () => {
-    expect(decodeJcampLine('500+12+13-14', undefined)).toEqual({ x: 500, y: [12, 13, -14] });
+    expect(decodeJcampLine('500+12+13-14')).toEqual({ x: 500, y: [12, 13, -14], dif: false });
     // an exponent's sign is part of the number, not the start of the next one
-    expect(decodeJcampLine('500 1.2E-3 4', undefined)).toEqual({ x: 500, y: [0.0012, 4] });
+    expect(decodeJcampLine('500 1.2E-3 4')).toEqual({ x: 500, y: [0.0012, 4], dif: false });
   });
 
   it('reads squeezed values (SQZ): the first digit is a letter, lower case for a minus', () => {
     // @=+0 A=+1 … I=+9, a=−1 … i=−9
-    expect(decodeJcampLine('500 A2 B3 c4', undefined)).toEqual({ x: 500, y: [12, 23, -34] });
-    expect(decodeJcampLine('500 @ I', undefined)).toEqual({ x: 500, y: [0, 9] });
+    expect(decodeJcampLine('500 A2 B3 c4')).toEqual({ x: 500, y: [12, 23, -34], dif: false });
+    expect(decodeJcampLine('500 @ I')).toEqual({ x: 500, y: [0, 9], dif: false });
   });
 
   it('reads differences (DIF): each value is added to the one before', () => {
     // % = +0, J = +1 … R = +9, j = −1 … r = −9
-    expect(decodeJcampLine('500 A0 J K', undefined)).toEqual({ x: 500, y: [10, 11, 13] });
-    expect(decodeJcampLine('500 B0 j', undefined)).toEqual({ x: 500, y: [20, 19] });
-    expect(decodeJcampLine('500 A0 J5', undefined)).toEqual({ x: 500, y: [10, 25] });
+    expect(decodeJcampLine('500 A0 J K')).toEqual({ x: 500, y: [10, 11, 13], dif: true });
+    expect(decodeJcampLine('500 B0 j')).toEqual({ x: 500, y: [20, 19], dif: true });
+    expect(decodeJcampLine('500 A0 J5')).toEqual({ x: 500, y: [10, 25], dif: true });
   });
 
   it('reads duplicates (DUP): S..Z repeats the value before', () => {
     // the count includes the value already there: S is 1 (nothing added), T is 2, V is 4
-    expect(decodeJcampLine('500 A0 S', undefined)).toEqual({ x: 500, y: [10] });
-    expect(decodeJcampLine('500 A0 T', undefined)).toEqual({ x: 500, y: [10, 10] });
-    expect(decodeJcampLine('500 A0 V', undefined)).toEqual({ x: 500, y: [10, 10, 10, 10] });
+    expect(decodeJcampLine('500 A0 S')).toEqual({ x: 500, y: [10], dif: false });
+    expect(decodeJcampLine('500 A0 T')).toEqual({ x: 500, y: [10, 10], dif: false });
+    expect(decodeJcampLine('500 A0 V')).toEqual({ x: 500, y: [10, 10, 10, 10], dif: false });
     // after a difference, a duplicate repeats the step, not the value
-    expect(decodeJcampLine('500 A0 J T', undefined)).toEqual({ x: 500, y: [10, 11, 12] });
+    expect(decodeJcampLine('500 A0 J T')).toEqual({ x: 500, y: [10, 11, 12], dif: true });
   });
 
   it('stops at a $$ comment', () => {
-    expect(decodeJcampLine('500 1 2 $$ checkpoint 3 4', undefined)).toEqual({ x: 500, y: [1, 2] });
+    expect(decodeJcampLine('500 1 2 $$ checkpoint 3 4')).toEqual({ x: 500, y: [1, 2], dif: false });
   });
 });
 
@@ -80,9 +80,21 @@ describe('a JCAMP-DX file', () => {
   });
 
   it('drops the repeated y that a DIF line starts the next line with', () => {
-    // two lines: the second starts by repeating the last value of the first (90 80 70 | 70 60 50)
+    // 90 and then steps of −10, in two DIF lines; the second starts by repeating the last value of the first
+    const s = parseJcamp(jcamp('400I0j0j0\n402G0j0j0'));
+    expect(s.points.map((p) => [p[0], +(p[1] * 100).toFixed(3)])).toEqual([
+      [400, 90],
+      [401, 80],
+      [402, 70],
+      [403, 60],
+      [404, 50],
+    ]);
+  });
+
+  it('keeps a repeated value that is a flat baseline rather than a DIF check', () => {
+    // in plain numbers two equal values in a row are two real points, so the 70 the second line starts with stays
     const s = parseJcamp(jcamp('400 90 80 70\n403 70 60 50').replace('##LASTX= 404.0', '##LASTX= 405.0').replace('##NPOINTS= 5', '##NPOINTS= 6'));
-    expect(s.points.map((p) => +(p[1] * 100).toFixed(3))).toEqual([90, 80, 70, 60, 50]);
+    expect(s.points.map((p) => +(p[1] * 100).toFixed(3))).toEqual([90, 80, 70, 70, 60, 50]);
   });
 
   it('reads an x,y peak table', () => {
