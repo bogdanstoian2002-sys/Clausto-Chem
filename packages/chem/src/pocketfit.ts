@@ -1,4 +1,4 @@
-import { type Molecule, type Vec3, atomLabel, isDummySymbol, residueLabel, residueOf } from '@clausto/core';
+import { type Molecule, type Vec3, atomLabel, formula, isBiomolecule, isDummySymbol, residueLabel, residueOf } from '@clausto/core';
 import { lbfgs } from './lbfgs';
 import { uffEnergy, uffSetup } from './uff';
 
@@ -730,15 +730,20 @@ export function pocketFit(mol: Molecule, opts: PocketFitOptions): PocketFitResul
   };
 }
 
-/** A one-line summary of a fit for the status bar. */
+/**
+ * A one-line summary of a fit for the status bar. The same fit serves a protein pocket and an ordinary structure (a
+ * guest in a host, a molecule on a surface), so the wording follows what is open.
+ */
 export function pocketFitMessage(mol: Molecule, r: PocketFitResult): string {
+  const bio = isBiomolecule(mol);
+  const where = bio ? 'the pocket' : 'the rest';
   const groups = new Set(r.ligand.map((i) => residueOf(mol, i)?.key ?? '-'));
   const g = residueOf(mol, r.ligand[0]);
-  const name = groups.size === 1 && g ? residueLabel(g.res) : groups.size === 1 ? 'the added molecule' : `${r.ligand.length} atoms`;
+  const name = groups.size === 1 && g ? residueLabel(g.res) : bio && groups.size === 1 ? 'the added molecule' : groups.size === 1 ? formula(mol, r.ligand) : `${r.ligand.length} atoms`;
   const nameOf = (i: number) => mol.atoms[i].name ?? `${mol.atoms[i].element}${i + 1}`;
   const hb = r.hbonds.slice(0, 3).map((h) => `${nameOf(h.ligand)}···${atomLabel(mol, h.partner)} ${h.distance.toFixed(1)} Å`);
   const parts = [
-    r.bondedTo ? `${name} is bonded to ${r.bondedTo}, so it was relaxed where it is` : r.newPose ? `Found a better pose for ${name} in the pocket` : `Fitted ${name} into the pocket`,
+    r.bondedTo ? `${name} is bonded to ${r.bondedTo}, so it was relaxed where it is` : r.newPose ? `Found a better pose for ${name} in ${where}` : `Fitted ${name} into ${where}`,
     `score ${r.scoreBefore.toFixed(1)} → ${r.scoreAfter.toFixed(1)} kcal/mol`,
     r.hbonds.length ? `${r.hbonds.length} H-bond${r.hbonds.length === 1 ? '' : 's'} (${hb.join(', ')}${r.hbonds.length > 3 ? ', …' : ''})` : 'no H-bonds',
     `moved ${r.shift.toFixed(1)} Å`,
@@ -753,5 +758,5 @@ export function pocketFitMessage(mol: Molecule, r: PocketFitResult): string {
     if (r.ligand.some((i) => Math.hypot(r.positions[i][0] - a.position[0], r.positions[i][1] - a.position[1], r.positions[i][2] - a.position[2]) < 4)) hiddenWaters++;
   }
   const note = hiddenWaters ? ` ${hiddenWaters} hidden water${hiddenWaters === 1 ? '' : 's'} near it ${hiddenWaters === 1 ? 'was' : 'were'} left out (show waters to include them).` : '';
-  return `${parts.join(', ')}. The rest of the protein was held still.${note}`;
+  return `${parts.join(', ')}. The rest of the ${bio ? 'protein' : 'structure'} was held still.${note}`;
 }

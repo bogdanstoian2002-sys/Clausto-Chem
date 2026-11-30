@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { type Molecule, type Vec3, atomsNear, centroid, components, isBiomolecule, residueGroups, residueOf, waterAtoms } from '@clausto/core';
+import { type Molecule, type Vec3, atomsNear, centroid, components, formula, isBiomolecule, residueGroups, residueOf, waterAtoms } from '@clausto/core';
 import type { RenderStyle } from './store';
 
 /**
@@ -22,6 +22,27 @@ export interface Zone {
   search: boolean;
   /** Where the site is (the centre of `center` when it was chosen), kept for when those atoms are deleted. */
   point: Vec3 | null;
+  /**
+   * How the site grows out from the radius: `auto` keeps whole residues (a protein) or whole molecules (anything
+   * else), `atom` takes the atoms within the radius and nothing more, cutting through bonds.
+   */
+  grain: Grain;
+}
+
+export type Grain = 'auto' | 'atom';
+
+/** What `atomsNear` should keep whole for this structure at this grain. */
+export function zoneMode(mol: Molecule, grain: Grain): 'atom' | 'residue' | 'molecule' {
+  if (grain === 'atom') return 'atom';
+  return mol.atoms.some((a) => a.res) ? 'residue' : 'molecule';
+}
+
+/**
+ * The atoms of a site or region: within `radius` of `center`, grown to whole residues or whole molecules unless the
+ * grain says atoms only. The same function behind the Protein panel's active site and the Region panel.
+ */
+export function regionAtoms(mol: Molecule, center: number[], radius: number, grain: Grain = 'auto'): number[] {
+  return atomsNear(mol, center, radius, zoneMode(mol, grain));
 }
 
 export const useZone = create<Zone & { set: (patch: Partial<Zone>) => void }>((set) => ({
@@ -33,6 +54,7 @@ export const useZone = create<Zone & { set: (patch: Partial<Zone>) => void }>((s
   flexible: false,
   search: false,
   point: null,
+  grain: 'auto',
   set: (patch) => set(patch),
 }));
 
@@ -43,10 +65,10 @@ export function zoneAtoms(mol: Molecule, zone: Zone, tab: number): Set<number> |
   if (!zone.on || zone.tab !== tab || !zone.center.length) return null;
   const center = zone.center.filter((i) => i < mol.atoms.length);
   if (!center.length) return null;
-  const key = `${center.join(',')}|${zone.radius}`;
+  const key = `${center.join(',')}|${zone.radius}|${zone.grain}`;
   const hit = zoneCache.get(mol.atoms);
   if (hit && hit.key === key) return hit.atoms;
-  const atoms = new Set(atomsNear(mol, center, zone.radius, mol.atoms.some((a) => a.res) ? 'residue' : 'molecule'));
+  const atoms = new Set(regionAtoms(mol, center, zone.radius, zone.grain));
   zoneCache.set(mol.atoms, { key, atoms });
   return atoms;
 }
@@ -114,6 +136,32 @@ export function ligandsOf(mol: Molecule): { label: string; atoms: number[]; adde
   return out.map(({ heavy: _h, ...rest }) => rest);
 }
 
+/**
+ * The separate molecules of an ordinary structure (a solvated cluster, a host and its guest, two reactants), largest
+ * first and named by formula, for the Region panel's “Around” list. Waters are left out: they are a class of their
+ * own there. At most `limit` of them, so a box of a thousand solvent molecules does not fill a menu.
+ */
+export function partsOf(mol: Molecule, limit = 40): { label: string; atoms: number[] }[] {
+  const water = new Set(waterAtoms(mol));
+  const parts = components(mol)
+    .filter((c) => !c.every((i) => water.has(i)))
+    .map((atoms) => ({ atoms, heavy: atoms.filter((i) => mol.atoms[i].element !== 'H').length }))
+    .sort((a, b) => b.heavy - a.heavy || a.atoms[0] - b.atoms[0])
+    .slice(0, limit);
+  const named = parts.map(({ atoms }) => ({ atoms, f: formula(mol, atoms) }));
+  const total = new Map<string, number>();
+  for (const { f } of named) total.set(f, (total.get(f) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return named.map(({ atoms, f }) => {
+    const n = (seen.get(f) ?? 0) + 1;
+    seen.set(f, n);
+    return { label: (total.get(f) ?? 1) > 1 ? `${f} (${n})` : f, atoms };
+  });
+}
+
+/** Above this many atoms, cleaning a whole structure is impractical, so the broom fits the selection instead. */
+export const BROOM_WHOLE_LIMIT = 300;
+
 export type BroomPlan =
   | { kind: 'whole' }
   | { kind: 'error'; message: string }
@@ -124,7 +172,13 @@ export type BroomPlan =
  * else what was added by hand, else the largest ligand) and the rest holds still; anything else: the usual clean-up.
  */
 export function broomPlan(mol: Molecule, selection: number[], zone: Zone, tab: number): BroomPlan {
-  if (!isBiomolecule(mol)) return { kind: 'whole' };
+  if (!isBiomolecule(mol)) {
+    // a big structure that is not a protein (a solvated cluster, a crystal fragment, a host and its guest): cleaning
+    // all of it would take far too long, so a selection means “fit this part into the rest”, as in a pocket
+    const moving = selection.filter((i) => i < mol.atoms.length && !mol.atoms[i].hidden);
+    if (mol.atoms.length > BROOM_WHOLE_LIMIT && moving.length && moving.length < mol.atoms.length) return { kind: 'pocket', moving, flexibleSideChains: false, search: zone.tab === tab && zone.search ? true : undefined };
+    return { kind: 'whole' };
+  }
   const shown = (i: number) => i < mol.atoms.length && !mol.atoms[i].hidden;
   const polymer = (i: number) => {
     const k = residueOf(mol, i)?.kind;

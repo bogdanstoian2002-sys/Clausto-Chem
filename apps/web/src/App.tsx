@@ -1,5 +1,5 @@
 import React, { Fragment, useEffect, useRef, useState } from 'react';
-import { Viewport, cartoonOn, useDisplay, useEditor, useMoveOptions } from '@clausto/viewport';
+import { Viewport, cartoonOn, useDisplay, useEditor, useMoveOptions, useZone } from '@clausto/viewport';
 import {
   ELEMENTS,
   FRAGMENTS,
@@ -7,6 +7,7 @@ import {
   MOVE_SCOPE_LABEL,
   angleDeg,
   atomLabel,
+  centroid,
   dihedralDeg,
   isBiomolecule,
   residueGroups,
@@ -71,6 +72,8 @@ import {
   FlaskConicalIcon,
   FocusIcon,
   FolderOpenIcon,
+  MagnetIcon,
+  CircleDashedIcon,
   HexagonIcon,
   KeyboardIcon,
   Link2Icon,
@@ -549,8 +552,29 @@ function LookMenuItems() {
   ];
   const groups = [...new Set(sel.map((i) => residueOf(s.mol, i)).filter((g) => !!g))];
   const chains = [...new Set(groups.map((g) => g!.res.chain))];
+  const zone = useZone.getState();
+  const fittable = sel.length > 0 && sel.length < s.mol.atoms.filter((a) => !a.hidden).length;
   return (
     <>
+      {fittable && (
+        <>
+          <DropdownMenuItem
+            disabled={s.busy}
+            onSelect={() => void s.fitSelection()}
+            title="Move, turn and search the selection into place against everything else, which holds still but takes full part"
+          >
+            <MagnetIcon /> Fit the selection into the rest
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => {
+              zone.set({ tab: s.activeTab, center: [...sel].sort((a, b) => a - b), point: centroid(s.mol.atoms, sel), on: true, grain: isBiomolecule(s.mol) ? 'auto' : 'atom' });
+              s.say(`Showing what is within ${zone.radius} Å of the selection (the Protein or Region panel changes the radius)`);
+            }}
+          >
+            <CircleDashedIcon /> Show only what is near the selection
+          </DropdownMenuItem>
+        </>
+      )}
       <DropdownMenuSub>
         <DropdownMenuSubTrigger id="show-as">
           <PaletteIcon /> Draw the selection as

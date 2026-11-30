@@ -1,4 +1,4 @@
-import { useAnnotations, useEditor, useVolumes } from '@clausto/viewport';
+import { partsOf, useAnnotations, useEditor, useVolumes, useZone } from '@clausto/viewport';
 import type { Molecule } from '@clausto/core';
 import { openCalcGuide } from '../calc/CalcGuide';
 import { RESULT_SAMPLES, openResultSample } from '../samples';
@@ -50,6 +50,7 @@ export const CHAPTERS: TourChapter[] = [
   { id: 'orbitals', title: 'Orbitals and surfaces', about: 'The orbital list, densities, the isovalue' },
   { id: 'animate', title: 'Animate', about: 'An optimization from first to last step, vibrations, videos' },
   { id: 'protein', title: 'Proteins from the PDB', about: 'Cartoon, waters, the active site, residue search, docking the ligand with the broom, pocket calculations' },
+  { id: 'region', title: 'A region of any structure', about: 'The pocket tools on ordinary molecules: a radius, fitting one part into the rest, cluster models and ONIOM' },
   { id: 'more', title: 'Handy extras', about: 'Side by side, the panel, shortcuts, where to find this again' },
 ];
 
@@ -572,7 +573,7 @@ export const STEPS: TourStep[] = [
     id: 'protein-panel',
     chapter: 'protein',
     title: 'The Protein panel',
-    text: 'This panel appears by itself for a protein or nucleic acid, and is gone again for an ordinary molecule.\n\nAt the top: the chains and their first and last residue, how many residues are in helices and sheets, and the **charge at pH 7** (Asp and Glu negative, Lys and Arg positive, His neutral, plus the chain ends).\n\n**Show** switches whole classes on and off: the crystal **waters** (hidden to start with, because they are usually in the way), the **ligands**, the **ions**.',
+    text: 'This panel appears by itself for a protein or nucleic acid; an ordinary molecule gets the lighter **Region** panel instead (its own chapter further on).\n\nAt the top: the chains and their first and last residue, how many residues are in helices and sheets, and the **charge at pH 7** (Asp and Glu negative, Lys and Arg positive, His neutral, plus the chain ends).\n\n**Show** switches whole classes on and off: the crystal **waters** (hidden to start with, because they are usually in the way), the **ligands**, the **ions**.',
     target: '#bio-panel',
     side: 'left',
     enter: () => showSideTab('build'),
@@ -647,6 +648,45 @@ export const STEPS: TourStep[] = [
     target: '[data-tour="site-calc"]',
     side: 'left',
     enter: () => showSideTab('build'),
+  },
+  // ---------- a region of an ordinary structure ----------
+  {
+    id: 'region-panel',
+    chapter: 'region',
+    title: 'The Region panel',
+    text: 'Nothing here is only for proteins. Open any structure of about thirty atoms or more — a solvated cluster, a crystal fragment, a host with a guest, two reactants — and you get the **Region** panel, the Protein panel’s tools without the parts that only mean something for a protein.\n\nThis is the proline aminoxylation transition state: two molecules, the enamine and nitrosobenzene.\n\n• **Around** picks what the region sits around: one of the molecules, or the selection.\n• **Radius** takes a slider or a typed number, as for an active site.\n• **Whole molecules** decides whether a molecule reaching into the radius comes whole or is cut at it. A protein does the same with whole residues.\n• **Waters** hides or shows the water molecules, wherever they came from.\n\nUnder it: the molecules the region touches with their distances, **Select the region**, **Balls & sticks for the region** (a different look for part of the same structure) and **Frame it**.',
+    target: '#region-panel',
+    side: 'left',
+    enter: async () => {
+      await showSample('proline-aminoxylation-ts.log');
+      showSideTab('build');
+    },
+    task: 'Put the region around nitrosobenzene',
+    done: () => useZone.getState().tab === ed().activeTab && useZone.getState().center.length > 0,
+    doIt: { label: 'Do it for me', run: () => choose('#region-center', '1') },
+  },
+  {
+    id: 'region-fit',
+    chapter: 'region',
+    title: 'Fit one part into the rest',
+    text: 'The pocket fit is not only for pockets. Select one molecule and **Fit the selection into the rest**: it is moved, turned and, when it starts badly, searched into place, while everything else holds still but takes full part — a guest in a host, a molecule on a surface, a ligand in a pocket.\n\nThe score is the same empirical docking score (shape, repulsion, hydrophobic contact, hydrogen bonds) with UFF for the moving part’s own shape, and the message gives it before and after, the hydrogen bonds made and how far the part moved. **Ctrl+Z** takes it back.\n\nIt is also in the right-click menu, and under **Ctrl+F**, together with **Show only what is near the selection**.\n\nOn a structure of more than a few hundred atoms the broom itself does this when you have a selection, instead of trying to clean every atom.\n\nFurther down, **Calculation on the region** gives the region the same treatment a pocket gets: hydrogens where they are missing, **Freeze all but the region**, a **cluster model** cut out with hydrogen caps, or **ONIOM** with the region high and the rest low.',
+    target: '#region-fit',
+    side: 'left',
+    enter: () => {
+      showSideTab('build');
+      before = ed().mol;
+    },
+    task: 'Fit nitrosobenzene against the enamine',
+    done: () => !ed().busy && !!before && ed().mol !== before && /score/i.test(ed().message),
+    doIt: {
+      label: 'Fit it for me',
+      run: async () => {
+        const mol = ed().mol;
+        const parts = partsOf(mol);
+        ed().setSelection(parts[parts.length - 1]?.atoms ?? []);
+        await ed().fitSelection();
+      },
+    },
   },
   // ---------- extras ----------
   {

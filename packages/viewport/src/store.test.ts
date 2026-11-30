@@ -35,6 +35,22 @@ describe('unsaved changes', () => {
   });
 });
 
+describe('fitting one part of a structure into the rest', () => {
+  const s = () => useEditor.getState();
+  const guestAndHost = () => parseXyz('6\nhost and guest\nNe 0 0 0\nNe 4 0 0\nNe 0 4 0\nNe 4 4 0\nNe 2 2 8\nNe 2 2 12\n');
+
+  it('says what to select rather than fitting nothing, or everything', async () => {
+    s().load(guestAndHost(), 'host.xyz');
+    s().clearSelection();
+    await s().fitSelection();
+    expect(s().message).toMatch(/Select the atoms that should move/);
+    s().selectAll();
+    await s().fitSelection();
+    expect(s().message).toMatch(/Everything is selected/);
+    expect(s().busy).toBe(false);
+  });
+});
+
 describe('tabs', () => {
   const s = () => useEditor.getState();
   const water = () => parseXyz('3\nwater\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n');

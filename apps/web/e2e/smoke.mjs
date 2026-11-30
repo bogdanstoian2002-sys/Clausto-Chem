@@ -357,7 +357,7 @@ check('searching "asparagine 1944" selects that residue', /Asn1944/.test(firstHi
 await page.evaluate(() => { const s = window.clausto.getState(); s.clearSelection(); s.say(''); });
 const beforeFit = await page.evaluate(() => window.clausto.getState().mol.atoms.map((a) => a.position));
 await page.getByRole('button', { name: 'Clean (broom)' }).click();
-await page.waitForFunction(() => /pocket|score|Nothing|failed/i.test(window.clausto.getState().message), null, { timeout: 180000 });
+await page.waitForFunction(() => /kcal\/mol|Nothing to fit|No ligand to fit|Broom failed/i.test(window.clausto.getState().message), null, { timeout: 180000 });
 const fit = await page.evaluate((before) => {
   const s = window.clausto.getState();
   const moved = s.mol.atoms.flatMap((a, i) => (a.position.some((v, k) => Math.abs(v - before[i][k]) > 1e-6) ? [i] : []));
@@ -384,6 +384,72 @@ check(
 );
 const clusterH = await page.evaluate(() => window.clausto.getState().mol.atoms.filter((a) => a.element === 'H').length);
 check('the cluster model got its hydrogens at pH 7', clusterH > cut.atoms / 3, `${clusterH} H of ${cut.atoms} atoms`);
+
+// ---- Phase 3d: the same tools on an ordinary structure (the Region panel) ----
+await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'proline-aminoxylation-ts.log', mimeType: 'text/plain', buffer: proteinFile('proline-aminoxylation-ts.log') });
+await page.waitForFunction(() => window.clausto.getState().fileName === 'proline-aminoxylation-ts.log');
+await tab(page, 'Build');
+await page.waitForTimeout(400);
+check(
+  'an ordinary structure gets the Region panel, not the Protein panel',
+  (await page.locator('#region-panel').isVisible()) && !(await page.locator('#bio-panel').isVisible()),
+  (await page.locator('#region-summary').innerText()).replace(/\n/g, ' '),
+);
+await page.selectOption('#region-center', '0'); // the bigger molecule: the enamine
+await page.fill('#region-radius', '3.5');
+await page.waitForTimeout(300);
+const regionWhole = await page.locator('#region-count').innerText();
+const nearChips = await page.locator('#region-near button').allInnerTexts();
+await page.locator('#region-whole').uncheck(); // cut at the radius instead of taking whole molecules
+await page.waitForTimeout(300);
+const regionCut = await page.locator('#region-count').innerText();
+const atomsOf = (t) => Number((t.match(/^(\d+) atom/) ?? [])[1]);
+check(
+  'a region of an ordinary structure: whole molecules within a radius, or cut at it',
+  atomsOf(regionWhole) > atomsOf(regionCut) && atomsOf(regionCut) > 0 && nearChips.length === 1 && /C6H6NO/.test(nearChips[0]),
+  `${regionWhole.replace(/\n/g, ' ')} → cut: ${regionCut.replace(/\n/g, ' ')} · near: ${nearChips.map((t) => t.replace(/\n/g, ' ')).join(', ')}`,
+);
+await page.locator('#region-whole').check();
+await page.locator('#region-only').check();
+await page.waitForTimeout(300);
+check('showing only the region works on an ordinary structure too', await page.isChecked('#region-only'));
+await page.locator('#region-only').uncheck();
+// fit one molecule into the rest: the chip selects the other molecule, then the panel's own button fits it
+await page.locator('#region-near button').first().click();
+await page.waitForTimeout(200);
+const beforeRegionFit = await page.evaluate(() => ({ positions: window.clausto.getState().mol.atoms.map((a) => a.position), selection: [...window.clausto.getState().selection] }));
+await page.locator('#region-fit').click();
+await page.waitForFunction(() => /kcal\/mol|Nothing to fit|Fit failed|Select the atoms|Everything is selected/i.test(window.clausto.getState().message), null, { timeout: 180000 });
+const regionFit = await page.evaluate((before) => {
+  const s = window.clausto.getState();
+  const moved = s.mol.atoms.flatMap((a, i) => (a.position.some((v, k) => Math.abs(v - before.positions[i][k]) > 1e-6) ? [i] : []));
+  return { message: s.message, moved: moved.length, onlySelected: moved.every((i) => before.selection.includes(i)), selected: before.selection.length };
+}, beforeRegionFit);
+check(
+  'fitting one molecule into the rest of an ordinary structure moves only that molecule',
+  /score .* kcal\/mol/.test(regionFit.message) && /rest of the structure was held still/.test(regionFit.message) && regionFit.moved > 3 && regionFit.onlySelected,
+  `${regionFit.moved} of ${regionFit.selected} selected atoms moved · ${regionFit.message}`,
+);
+await page.evaluate(() => window.clausto.getState().undo());
+// ONIOM layers on the region (the pocket tools, without a protein). Cut at the radius, so part of the structure
+// really is left in the low layer and the cut bonds get link atoms
+await page.locator('#region-whole').uncheck();
+await page.waitForTimeout(300);
+const tabsBeforeOniom = await page.evaluate(() => window.clausto.getState().tabs.length);
+await page.locator('#site-oniom').click();
+await page.waitForFunction((n) => window.clausto.getState().tabs.length > n, tabsBeforeOniom, { timeout: 30000 });
+await page.waitForTimeout(400);
+const regionOniom = await page.evaluate(() => {
+  const s = window.clausto.getState();
+  return { file: s.fileName, route: s.mol.job.route, high: s.mol.atoms.filter((a) => a.layer === 'H').length, low: s.mol.atoms.filter((a) => a.layer === 'L').length, message: s.message };
+});
+check(
+  'ONIOM layers can be set up on a region of an ordinary molecule',
+  /-oniom\.gjf$/.test(regionOniom.file) && /oniom\(/i.test(regionOniom.route) && regionOniom.high > 5 && regionOniom.low > 0 && /link atom/.test(regionOniom.message) && /region/.test(regionOniom.message),
+  `${regionOniom.file}: ${regionOniom.high} high, ${regionOniom.low} low · ${regionOniom.route} · ${regionOniom.message}`,
+);
+await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
+await page.waitForTimeout(300);
 
 // ---- Phase 3b: Gaussian output ----
 const logText = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'water-opt-freq.log'));
@@ -1492,8 +1558,8 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   const resumed = await title();
   check(
     'tutorial: Skip moves to the next chapter, the chapter list ticks read ones and jumps to Animate, which opens a sample and plays its steps; closing and reopening resumes',
-    /^2\. Clean it up/i.test(afterSkip) && chapterCount >= 12 && /Proteins from the PDB/i.test(chapterNames.join(' ')) && ticks === '10' && animTitle !== 'Animate an optimization' && /Animate optimisation$/.test(panelTab) && closed && resumed === animTitle && tErrors.length === 0,
-    `${afterSkip} | ${chapterCount} chapters (protein chapter ${/Proteins from the PDB/i.test(chapterNames.join(' '))}), ticks ${ticks} | ${animTitle} on ${panelTab} | closed ${closed}, resumed at ${resumed} | ${tErrors.join(' ')}`,
+    /^2\. Clean it up/i.test(afterSkip) && chapterCount >= 12 && /Proteins from the PDB/i.test(chapterNames.join(' ')) && /A region of any structure/i.test(chapterNames.join(' ')) && ticks === '10' && animTitle !== 'Animate an optimization' && /Animate optimisation$/.test(panelTab) && closed && resumed === animTitle && tErrors.length === 0,
+    `${afterSkip} | ${chapterCount} chapters (protein chapter ${/Proteins from the PDB/i.test(chapterNames.join(' '))}, region chapter ${/A region of any structure/i.test(chapterNames.join(' '))}), ticks ${ticks} | ${animTitle} on ${panelTab} | closed ${closed}, resumed at ${resumed} | ${tErrors.join(' ')}`,
   );
   await tp.close();
 }

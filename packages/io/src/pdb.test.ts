@@ -162,6 +162,17 @@ describe('setting up a calculation on the pocket', () => {
     expect(again.atoms[0].res?.name).toBe(mol.atoms[0].res?.name);
   });
 
+  it('freezes whole residues at the edge, or cuts at the radius when asked', () => {
+    const mol = trypsin();
+    const ligand = residueGroups(mol).find((g) => g.res.name === 'GBS')!.atoms;
+    const high = pocketAtoms(mol, ligand, 5);
+    const whole = oniomLayers(mol, high, { freezeBeyond: 10, center: ligand });
+    const cut = oniomLayers(mol, high, { freezeBeyond: 10, center: ligand, whole: 'atom' });
+    // cutting at the radius leaves fewer atoms free to move: a residue reaching in no longer comes whole
+    expect(cut.frozen).toBeGreaterThan(whole.frozen);
+    expect(cut.high).toBe(whole.high);
+  });
+
   it('adds hydrogens at pH 7: Asp and Glu charged, Lys protonated, His neutral', () => {
     const mol = trypsin();
     const h = protonate(mol).mol;

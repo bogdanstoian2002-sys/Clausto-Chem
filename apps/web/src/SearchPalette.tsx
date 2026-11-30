@@ -8,7 +8,7 @@ import { requestCloseTab } from './TabBar';
 import { openCalcGuide } from './calc/CalcGuide';
 import { startTutorial } from './tutorial/tourStore';
 import { copyAtoms, pasteAtoms } from './copyPaste';
-import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, atomLabel, components, extractAtoms, findResidues, formula, isBiomolecule, residueFullName, residueGroups, residueLabel, search, waterAtoms, type Molecule } from '@clausto/core';
+import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, atomLabel, centroid, components, extractAtoms, findResidues, formula, isBiomolecule, residueFullName, residueGroups, residueLabel, search, waterAtoms, type Molecule } from '@clausto/core';
 import { parseXyz, writeByFormat } from '@clausto/io';
 import { copy } from './clipboard';
 import { RESULT_SAMPLES, SAMPLES, openResultSample } from './samples';
@@ -128,6 +128,24 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
       const alias = s.aliases[`mol:${f}@${c[0]}`];
       items.push({ label: `Molecule: ${alias ?? f}`, hint: `${c.length} atoms`, run: () => s.setSelection(c), keywords: alias ? f : '' });
     }
+  // the same tools a protein gets, for an ordinary structure: fit one part into the rest, a region around the selection
+  if (s.selection.length && s.selection.length < mol.atoms.filter((a) => !a.hidden).length) {
+    cmd('Fit the selection into the rest', 'Fit', () => void s.fitSelection(), 'dock docking pose guest host ligand pocket broom fit place surface');
+    const z0 = useZone.getState();
+    cmd('Show only what is near the selection', 'Region', () => {
+      z0.set({ tab: s.activeTab, center: [...s.selection].sort((a, b) => a - b), point: centroid(mol.atoms, s.selection), on: true, grain: isBiomolecule(mol) ? 'auto' : 'atom' });
+      s.say(`Showing what is within ${z0.radius} Å of the selection (the ${isBiomolecule(mol) ? 'Protein' : 'Region'} panel changes the radius)`);
+    }, 'region zone radius around near pocket site only hide rest');
+  }
+  if (!isBiomolecule(mol)) {
+    const waters = waterAtoms(mol);
+    if (waters.length) {
+      const hidden = waters.some((i) => mol.atoms[i].hidden);
+      cmd(hidden ? 'Show the waters' : 'Hide the waters', 'Region', () => s.setHidden(waters, !hidden), 'water solvent box show hide');
+    }
+    const z = useZone.getState();
+    if (z.tab === s.activeTab && z.center.length) cmd(z.on ? 'Show the whole structure' : 'Show only the region', 'Region', () => z.set({ on: !z.on }), 'region zone radius around near only');
+  }
   if (isBiomolecule(mol)) {
     const waters = waterAtoms(mol);
     if (waters.length) {

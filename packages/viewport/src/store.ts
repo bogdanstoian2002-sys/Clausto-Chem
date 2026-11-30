@@ -178,6 +178,12 @@ export interface EditorState {
   freezeSelected: (frozen: boolean) => void;
   /** Run the broom (force-field clean-up). Loads the chemistry engine on first use. */
   runBroom: () => Promise<void>;
+  /**
+   * Fit the selected atoms into the rest of the structure: the selection moves (and turns, and is searched into
+   * place when it starts badly), everything else holds still but takes full part. A guest into a host, a ligand into
+   * a pocket, a molecule onto a surface.
+   */
+  fitSelection: () => Promise<void>;
   /** Fill missing valences with H (the selected atoms, or all). */
   addHydrogens: () => void;
   /** Delete hydrogens (on the selected atoms, or all). */
@@ -827,6 +833,31 @@ export const useEditor = create<EditorState>((set, get) => {
         set({ message: r.message });
       } catch (e) {
         set({ message: `Broom failed: ${(e as Error).message}` });
+      } finally {
+        set({ busy: false });
+      }
+    },
+    fitSelection: async () => {
+      if (get().busy) return;
+      const start = get();
+      const mol0 = start.mol;
+      const moving = start.selection.filter((i) => i < mol0.atoms.length && !mol0.atoms[i].hidden);
+      if (!moving.length) return set({ message: 'Select the atoms that should move first; the rest of the structure holds still' });
+      if (moving.length === mol0.atoms.filter((a) => !a.hidden).length) return set({ message: 'Everything is selected: leave out the part that should hold still (or use the broom to clean it all)' });
+      set({ busy: true, message: 'Fitting the selection into the rest (it holds still)…' });
+      try {
+        const fit = await loadPocketFit();
+        await new Promise((r) => setTimeout(r, 30)); // let the message show before the work starts
+        const mol = get().mol;
+        if (mol !== mol0) return;
+        const r = fit.pocketFit(mol, { moving, search: useZone.getState().search || undefined });
+        if (!r) return set({ message: 'Nothing to fit' });
+        const moved = new Set(r.ligand);
+        const atoms = mol.atoms.map((a, i) => (moved.has(i) ? { ...a, position: r.positions[i] } : a));
+        sync(history.push({ ...mol, atoms }));
+        set({ message: fit.pocketFitMessage(mol, r) });
+      } catch (e) {
+        set({ message: `Fit failed: ${(e as Error).message}` });
       } finally {
         set({ busy: false });
       }

@@ -8,6 +8,8 @@ const read = (f: string) => parseCif(readFileSync(new URL(`../../../apps/web/src
 /** Waters are hidden when a protein opens, so the fit should behave as it does in the app. */
 const hideWaters = (mol: Molecule): Molecule => ({ ...mol, atoms: mol.atoms.map((a) => (a.res?.name === 'HOH' ? { ...a, hidden: true } : a)) });
 const ligandOf = (mol: Molecule, name: string) => residueGroups(mol).find((g) => g.res.name === name)!.atoms;
+/** The same atoms with no residues at all: a host and a guest, as if the structure had been built by hand. */
+const noResidues = (mol: Molecule): Molecule => ({ ...mol, atoms: mol.atoms.map(({ res: _r, name: _n, ...a }) => a) });
 
 /** The ligand moved and turned, to see whether the search finds its way back. */
 function displace(mol: Molecule, atoms: number[], shift: Vec3, turn: number): Molecule {
@@ -111,6 +113,25 @@ describe('the broom in a protein pocket', () => {
     // and the waters really were ignored: showing them changes the score
     const shown = { ...crystal, atoms: crystal.atoms.map(({ hidden: _h, ...rest }) => rest) };
     expect(pocketFit(shown, { moving: ligand })!.scoreBefore).not.toBe(r.scoreBefore);
+  });
+
+  it('fits a guest into a host with no residues at all (an ordinary structure, not a protein)', () => {
+    const host = noResidues(crystal);
+    const away = displace(host, ligand, [3, -2.5, 1.5], 1.2);
+    const r = pocketFit(away, { moving: ligand, center: centre })!;
+    expect(r.searched).toBe(true);
+    expect(r.scoreAfter).toBeLessThan(r.scoreBefore);
+    expect(r.scoreAfter).toBeLessThan(0);
+    expect(r.clashes).toBe(0);
+    const back: Vec3 = [0, 0, 0];
+    for (const i of ligand) for (let k = 0; k < 3; k++) back[k] += r.positions[i][k] / ligand.length;
+    expect(Math.hypot(back[0] - centre[0], back[1] - centre[1], back[2] - centre[2])).toBeLessThan(2.5);
+    // nothing but the guest moved, and the wording follows the structure (no residues to name, no “pocket”)
+    const moved = host.atoms.flatMap((a, i) => (r.positions[i].some((v, k) => Math.abs(v - a.position[k]) > 1e-9) ? [i] : []));
+    expect(moved.every((i) => ligand.includes(i))).toBe(true);
+    const msg = pocketFitMessage(away, r);
+    expect(msg).toMatch(/rest of the structure was held still/);
+    expect(msg).not.toMatch(/pocket|protein/);
   });
 
   it('gives nothing back when there is nothing to move', () => {

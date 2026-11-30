@@ -11,4 +11,4 @@ export { useAnnotations, divergingColor, type AtomAnnotations } from './annotati
 export { useVolumes, useShownVolume, useShownWave, type VolumeEntry, type WaveEntry } from './volume';
 export { isosurface, sampleGrid } from './isosurface';
 export { useStage, applyStage, resetStage } from './stage';
-export { useZone, zoneAtoms, atomLooks, withBioDefaults, broomPlan, ligandsOf, cartoonOn, type Zone, type BroomPlan } from './bio';
+export { useZone, zoneAtoms, zoneMode, regionAtoms, atomLooks, withBioDefaults, broomPlan, ligandsOf, partsOf, cartoonOn, BROOM_WHOLE_LIMIT, type Zone, type Grain, type BroomPlan } from './bio';

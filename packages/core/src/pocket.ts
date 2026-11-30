@@ -140,14 +140,16 @@ export function pocketAtoms(mol: Molecule, center: number[], radius: number): nu
 }
 
 /**
- * ONIOM layers for a protein: the pocket (and ligand) high, everything else low; atoms farther than `freezeBeyond` Å
- * from the center are frozen (they keep the protein's shape and save time). Returns the new molecule and the counts.
+ * ONIOM layers: the pocket or region (and whatever is in it) high, everything else low; atoms farther than
+ * `freezeBeyond` Å from the center are frozen (they keep the structure's shape and save time). `whole` says what the
+ * frozen edge keeps together, as for the region itself: whole residues (a protein), whole molecules, or atoms alone.
+ * Returns the new molecule and the counts.
  */
-export function oniomLayers(mol: Molecule, high: number[], opts: { freezeBeyond?: number; center?: number[] } = {}) {
+export function oniomLayers(mol: Molecule, high: number[], opts: { freezeBeyond?: number; center?: number[]; whole?: 'atom' | 'residue' | 'molecule' } = {}) {
   const hi = new Set(high);
   let far = new Set<number>();
   if (opts.freezeBeyond && opts.center?.length) {
-    const near = new Set(atomsNear(mol, opts.center, opts.freezeBeyond, 'residue'));
+    const near = new Set(atomsNear(mol, opts.center, opts.freezeBeyond, opts.whole ?? 'residue'));
     far = new Set(mol.atoms.map((_, i) => i).filter((i) => !near.has(i)));
   }
   const atoms = mol.atoms.map((a, i) => {
