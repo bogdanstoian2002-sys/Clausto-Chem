@@ -4,6 +4,7 @@ import { openCalcGuide } from '../calc/CalcGuide';
 import { openCompare } from '../CompareDialog';
 import { openConformers } from '../ConformersDialog';
 import { openTsGuess } from '../TsGuessDialog';
+import { openOrca } from '../OrcaDialog';
 import { RESULT_SAMPLES, openResultSample } from '../samples';
 import { choose, press, showSample, showSideTab, visible, waitFor } from './tourStore';
 
@@ -273,6 +274,18 @@ export const STEPS: TourStep[] = [
     enter: () => {
       if (visible('#calc-guide-desc')) closeDialog();
     },
+  },
+  {
+    id: 'orca',
+    chapter: 'calc',
+    title: 'Or run it in ORCA',
+    text: 'Gaussian costs money. **ORCA** is free for academics and does most of the same chemistry, so plenty of groups run both \u2014 and spend afternoons translating one input into the other.\n\n**ORCA\u2026** next to Copy input writes the job you have set up as an ORCA `.inp`: the functional and basis set under their ORCA names, the job type, the solvent as CPCM or SMD, the cores, and `%maxcore`, which is memory **per core** where Gaussian\u2019s `%mem` is for the whole job.\n\nThe one that quietly ruins a run: **ORCA counts atoms from 0 and Gaussian from 1**, so every frozen atom, constraint and scanned bond is shifted by one here. A scan is turned from Gaussian\u2019s \u201cstart here, step by this much\u201d into ORCA\u2019s \u201cfrom here to there in this many points\u201d.\n\nWhatever cannot be carried across is listed under the file rather than dropped in silence \u2014 ONIOM, NBO, Gen basis sets and Raman all need something of ORCA\u2019s own.',
+    target: '#orca-body',
+    side: 'left',
+    enter: () => {
+      if (!visible('#orca-body')) openOrca();
+    },
+    leave: () => closeDialog(),
   },
   // ---------- optimization ----------
   {

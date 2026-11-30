@@ -677,6 +677,43 @@ check('shows normal termination', await page.getByText('Normal termination (2 jo
   await dlg.getByRole('button', { name: 'Cancel' }).click();
   await page.evaluate(() => { const s = window.clausto.getState(); s.undo(); s.undo(); });
 }
+// the same job written for ORCA: its own keywords, its own blocks, and atoms counted from 0 instead of 1
+{
+  await tab(page, 'Build');
+  await page.evaluate(() => {
+    window.clausto.getState().setJob({
+      route: '#p B3LYP/def2SVP opt=modredundant EmpiricalDispersion=GD3BJ SCRF=(SMD,Solvent=Water)',
+      trailing: 'B 1 2 S 10 0.1',
+      link0: ['%nprocshared=8', '%mem=16GB'],
+      title: 'Scan for ORCA',
+    });
+  });
+  await page.locator('#job-orca').click();
+  await page.waitForSelector('#orca-body');
+  const inp = await page.locator('#orca-text').innerText();
+  const orcaNotes = await page.locator('#orca-notes').innerText();
+  const keywordLine = inp.split('\n').find((l) => l.startsWith('! ')) ?? '';
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.locator('#orca-copy').click();
+  await page.waitForTimeout(200);
+  const onClipboard = await page.evaluate(() => navigator.clipboard.readText());
+  check(
+    'writes the Gaussian job as an ORCA input: its keywords, %maxcore per core, and the scan as first/last/how many',
+    keywordLine === '! B3LYP def2-SVP D3BJ Opt CPCM(water)' &&
+      /%pal nprocs 8 end/.test(inp) &&
+      /%maxcore 1536/.test(inp) &&
+      /%cpcm\n\s+smd true\n\s+SMDsolvent "water"\nend/.test(inp) &&
+      /B 0 1 = \d+\.\d{4}, \d+\.\d{4}, 11/.test(inp) &&
+      /\* xyz 0 1/.test(inp) &&
+      onClipboard.trim() === inp.trim(),
+    `${keywordLine} | ${(/B 0 1 = .*/.exec(inp) ?? [''])[0]} | clipboard matches ${onClipboard.trim() === inp.trim()}`,
+  );
+  check('says that ORCA counts atoms from 0 where Gaussian counts from 1, rather than shifting them silently', /numbers atoms from 0 and Gaussian from 1/.test(orcaNotes) && /per core/.test(orcaNotes), orcaNotes.replace(/\s+/g, ' ').slice(0, 110));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  await page.evaluate(() => window.clausto.getState().undo());
+  await page.waitForTimeout(150);
+}
 await tab(page, 'Results');
 await page.locator('#step-slider').fill('0');
 const z0 = await page.evaluate(() => window.clausto.getState().mol.atoms[0].position[2]);

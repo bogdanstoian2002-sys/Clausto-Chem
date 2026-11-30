@@ -47,6 +47,7 @@ import { EnsembleDialog } from './EnsembleDialog';
 import { CompareDialog, openCompare } from './CompareDialog';
 import { ConformersDialog, openConformers } from './ConformersDialog';
 import { TsGuessDialog, openTsGuess } from './TsGuessDialog';
+import { OrcaDialog, openOrca } from './OrcaDialog';
 import { WhatMoves } from './WhatMoves';
 import { SettingsButton } from './SettingsButton';
 import { useTheme } from './theme';
@@ -975,6 +976,9 @@ function JobPanel() {
         >
           Copy input
         </button>
+        <button type="button" className="link small" disabled={!hasAtoms} onClick={openOrca} id="job-orca" title="The same calculation written as an ORCA input, with what could not be carried over">
+          ORCA…
+        </button>
       </h2>
       <button type="button" id="open-calc-guide" className="mb-3 w-full justify-start! border border-primary/35! bg-primary/10! text-primary! hover:bg-primary/20!" onClick={openCalcGuide} title="Pick the calculation, read what it does and how long it takes, and put its line in the .gjf">
         <BookOpenIcon className="size-4" /> Calculation guide: what should Gaussian run?
@@ -1353,6 +1357,7 @@ function FullApp() {
         <CompareDialog />
         <ConformersDialog />
         <TsGuessDialog />
+        <OrcaDialog />
         <Tour />
         <main className="stage relative flex min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
           <div className="stage-main relative h-full min-w-0 flex-1">

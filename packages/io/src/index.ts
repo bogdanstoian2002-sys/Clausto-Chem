@@ -6,6 +6,7 @@ import { parseCif, parsePdb, writePdb } from './pdb';
 
 export * from './xyz';
 export * from './gaussian-input';
+export * from './orca-input';
 export * from './molfile';
 export * from './paste';
 export * from './pdb';
