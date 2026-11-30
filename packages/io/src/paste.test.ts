@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAtomsText } from './paste';
+import { looksLikeSmiles, parseAtomsText } from './paste';
 
 describe('pasted atoms', () => {
   it('reads an xyz file', () => {
@@ -22,5 +22,18 @@ describe('pasted atoms', () => {
   it('ignores text without atoms', () => {
     expect(parseAtomsText('hello world')).toBeNull();
     expect(parseAtomsText('Cat 1 2 3\nTotal 1 2 3')).toBeNull();
+  });
+
+  it('knows a line of text worth trying as a SMILES from one that is not', () => {
+    expect(looksLikeSmiles('CC(=O)Oc1ccccc1C(=O)O')).toBe(true);
+    expect(looksLikeSmiles('CCO')).toBe(true);
+    expect(looksLikeSmiles('[NH4+]')).toBe(true);
+    // prose, coordinates and file contents must never be mistaken for a structure
+    expect(looksLikeSmiles('aspirin')).toBe(false);
+    expect(looksLikeSmiles('C 0.0 0.0 0.0')).toBe(false);
+    expect(looksLikeSmiles('#p B3LYP/6-31G(d) opt')).toBe(false);
+    expect(looksLikeSmiles('')).toBe(false);
+    expect(looksLikeSmiles('  ')).toBe(false);
+    expect(looksLikeSmiles('C'.repeat(500))).toBe(false);
   });
 });

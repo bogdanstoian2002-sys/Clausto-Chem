@@ -6,3 +6,4 @@ export { uffClean, uffSetup, uffTypes, uffEnergy } from './uff';
 export { stereoLabels, type StereoLabels } from './stereo';
 export * from './ocl';
 export * from './conformers';
+export * from './smiles';

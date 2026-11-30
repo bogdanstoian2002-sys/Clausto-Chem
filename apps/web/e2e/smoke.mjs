@@ -1687,6 +1687,59 @@ check('folder table saves as CSV', csvText.length === 4 && csvText[0].startsWith
   await page.keyboard.press('Escape');
 }
 
+
+// Build from a SMILES: the structure is already a line of text in the paper, so typing it should be the whole job
+{
+  const was = await page.evaluate(() => window.clausto.getState().activeTab);
+  const before = await page.evaluate(() => window.clausto.getState().tabs.length);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('clausto:smiles', { detail: '' })));
+  await page.waitForSelector('#smiles-body');
+  await page.locator('#smiles-examples button', { hasText: 'aspirin' }).click();
+  const typed = await page.inputValue('#smiles-input');
+  await page.locator('#smiles-build').click();
+  // the chemistry engine (~2 MB) loads on first use, so give it room
+  await page.waitForFunction((n) => window.clausto.getState().tabs.length === n + 1, before, { timeout: 90000 });
+  const built = await page.evaluate(() => {
+    const s = window.clausto.getState();
+    const n = (e) => s.mol.atoms.filter((a) => a.element === e).length;
+    const z = s.mol.atoms.map((a) => a.position[2]);
+    return { file: s.fileName, c: n('C'), h: n('H'), o: n('O'), flat: Math.max(...z) - Math.min(...z) < 0.1, msg: s.message, title: s.mol.job.title };
+  });
+  check(
+    'builds aspirin from its SMILES in a new tab, with the hydrogens it leaves out and a real 3D shape',
+    typed === 'CC(=O)Oc1ccccc1C(=O)O' && built.c === 9 && built.h === 8 && built.o === 4 && !built.flat && built.file === 'C9H8O4.gjf' && built.title === 'CC(=O)Oc1ccccc1C(=O)O' && /optimize it before trusting any number/.test(built.msg),
+    JSON.stringify(built),
+  );
+
+  // a SMILES it cannot read says so and builds nothing
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('clausto:smiles', { detail: 'C1CC' })));
+  await page.waitForSelector('#smiles-body');
+  await page.fill('#smiles-input', 'C1CC');
+  await page.locator('#smiles-build').click();
+  await page.waitForSelector('#smiles-error', { timeout: 30000 });
+  const err = await page.locator('#smiles-error').innerText();
+  const tabsAfterError = await page.evaluate(() => window.clausto.getState().tabs.length);
+  check('a SMILES it cannot read says so and builds nothing', /not a SMILES|no atoms|3D shape/.test(err) && tabsAfterError === before + 1, `${err} | tabs ${tabsAfterError}`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  // pasting a SMILES copied out of a paper builds it, and the charge in the SMILES becomes the job charge
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'CC(=O)[O-]');
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await page.waitForFunction((n) => window.clausto.getState().tabs.length === n + 2, before, { timeout: 90000 });
+  const pasted = await page.evaluate(() => ({ charge: window.clausto.getState().mol.job.charge, file: window.clausto.getState().fileName, msg: window.clausto.getState().message }));
+  check('a SMILES pasted into the view is built, with its charge in the job', pasted.charge === -1 && pasted.file === 'C2H3O2.gjf' && /from the SMILES on the clipboard/.test(pasted.msg), JSON.stringify(pasted));
+
+  await page.evaluate((keep) => {
+    const s = window.clausto.getState();
+    for (const t of s.tabs) if (/^C9H8O4\.gjf$|^C2H3O2\.gjf$/.test(t.fileName)) s.closeTab(t.id);
+    window.clausto.getState().switchTab(keep);
+  }, was);
+  await page.waitForTimeout(250);
+}
 // Guess a transition state: pair the two ends of a reaction up, walk between them, write the QST2/QST3 input
 {
   const back = await page.evaluate(() => window.clausto.getState().activeTab);

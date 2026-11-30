@@ -49,6 +49,7 @@ import { CompareDialog, openCompare } from './CompareDialog';
 import { ConformersDialog, openConformers } from './ConformersDialog';
 import { TsGuessDialog, openTsGuess } from './TsGuessDialog';
 import { OrcaDialog, openOrca } from './OrcaDialog';
+import { SmilesDialog, openSmiles } from './SmilesDialog';
 import { WhatMoves } from './WhatMoves';
 import { SettingsButton } from './SettingsButton';
 import { useTheme } from './theme';
@@ -105,6 +106,7 @@ import {
   GripHorizontalIcon,
   GraduationCapIcon,
   MountainIcon,
+  TypeIcon,
   InfoIcon,
   CheckIcon,
   ShuffleIcon,
@@ -192,6 +194,9 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
         <DropdownMenuContent className="w-80">
           <DropdownMenuItem onSelect={() => s.newTab()}>
             <FilePlusIcon /> New molecule (new tab)
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => openSmiles()} id="file-smiles">
+            <TypeIcon /> Build from a SMILES…
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onOpen}>
             <FileUpIcon /> Open file… <DropdownMenuShortcut>Ctrl O</DropdownMenuShortcut>
@@ -1402,6 +1407,7 @@ function FullApp() {
         <ConformersDialog />
         <TsGuessDialog />
         <OrcaDialog />
+        <SmilesDialog />
         <Tour />
         <main className="stage relative flex min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
           <div className="stage-main relative h-full min-w-0 flex-1">

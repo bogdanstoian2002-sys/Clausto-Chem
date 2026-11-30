@@ -5,6 +5,7 @@ import { openCompare } from '../CompareDialog';
 import { openConformers } from '../ConformersDialog';
 import { openTsGuess } from '../TsGuessDialog';
 import { openOrca } from '../OrcaDialog';
+import { openSmiles } from '../SmilesDialog';
 import { RESULT_SAMPLES, openResultSample } from '../samples';
 import { choose, press, showSample, showSideTab, visible, waitFor } from './tourStore';
 
@@ -163,6 +164,18 @@ export const STEPS: TourStep[] = [
     target: '[data-tour="side-panel"]',
     side: 'left',
     enter: () => showSideTab('build'),
+  },
+  {
+    id: 'smiles',
+    chapter: 'build',
+    title: 'Or just type what it is',
+    text: 'Drawing a molecule atom by atom is the slowest way to start, and most of the time the structure already exists as a line of text: in the paper, in the supplementary information, in the catalogue entry.\n\n**File \u203a Build from a SMILES\u2026** (or Ctrl+F) takes that line. `CC(=O)Oc1ccccc1C(=O)O` is aspirin. Clausto adds the hydrogens SMILES leaves out, finds a 3D shape for it and cleans that with MMFF94s, in a new tab. A charge written into the SMILES, as in `CC(=O)[O-]`, becomes the job charge.\n\nYou can also just **paste** a SMILES onto the view with Ctrl+V and it is built.\n\nSMILES is a graph: it says what is bonded to what and nothing about where anything is. What you get is a sensible place for an optimization to start, never a geometry to quote a number from.',
+    target: '#smiles-body',
+    side: 'left',
+    enter: () => {
+      if (!visible('#smiles-body')) openSmiles();
+    },
+    leave: () => closeDialog(),
   },
   // ---------- clean ----------
   {

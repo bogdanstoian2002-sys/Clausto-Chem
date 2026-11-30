@@ -10,6 +10,7 @@ import { openCompare } from './CompareDialog';
 import { openConformers } from './ConformersDialog';
 import { openTsGuess } from './TsGuessDialog';
 import { openOrca } from './OrcaDialog';
+import { openSmiles } from './SmilesDialog';
 import { startTutorial } from './tutorial/tourStore';
 import { copyAtoms, pasteAtoms } from './copyPaste';
 import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, atomLabel, centroid, components, extractAtoms, findResidues, formula, isBiomolecule, residueFullName, residueGroups, residueLabel, search, waterAtoms, type Molecule } from '@clausto/core';
@@ -103,6 +104,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
     cmd('Save picture with transparent background', 'Ctrl+Shift+P', () => hooks.onPicture!(true), 'screenshot image png transparent alpha slides');
   }
   if (s.tabs.length > 1) cmd('Compare two structures (RMSD)', 'Compare', openCompare, 'rmsd compare superimpose superpose overlay align deviation crystal pose difference fit');
+  cmd('Build from a SMILES', 'Build', () => openSmiles(), 'smiles string text build from line notation structure paste draw molecule name formula ethanol aspirin caffeine');
   if (s.mol.atoms.length > 3) cmd('Find the conformers', 'Build', openConformers, 'conformer conformers rotamer shapes torsion rotatable bond search boltzmann population flexible ensemble mmff lowest energy');
   if (s.tabs.length > 1) cmd('Guess a transition state (QST2)', 'Build', openTsGuess, 'transition state ts saddle point qst2 qst3 reactant product barrier reaction path interpolate guess imaginary frequency atom order');
   if (s.mol.atoms.length) cmd('Run this in ORCA instead', 'Command', openOrca, 'orca inp input free academic licence non-gaussian translate convert keywords cpcm smd maxcore pal nprocs port export');

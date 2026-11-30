@@ -336,7 +336,7 @@ function readAliases(): Record<string, string> {
 }
 
 type Chem = typeof import('@clausto/chem');
-type ChemEngine = { broom: Chem['broom']; pocketFit: Chem['pocketFit']; pocketFitMessage: Chem['pocketFitMessage']; stereo: Chem['stereoLabels']; conformers: Chem['generateConformers']; OCL: typeof import('openchemlib') };
+type ChemEngine = { broom: Chem['broom']; pocketFit: Chem['pocketFit']; pocketFitMessage: Chem['pocketFitMessage']; stereo: Chem['stereoLabels']; conformers: Chem['generateConformers']; smiles: Chem['moleculeFromSmiles']; OCL: typeof import('openchemlib') };
 let chemistry: Promise<ChemEngine> | null = null;
 let resourcesUrl = 'openchemlib-resources.json';
 /** Where the app serves OpenChemLib's resources.json (the web app sets this from its bundler). */
@@ -359,7 +359,7 @@ function loadChemistry(): Promise<ChemEngine> {
   chemistry ??= (async () => {
     const [OCL, chem] = await Promise.all([import('openchemlib'), import('@clausto/chem')]);
     await OCL.Resources.registerFromUrl(resourcesUrl);
-    return { OCL, broom: chem.broom, pocketFit: chem.pocketFit, pocketFitMessage: chem.pocketFitMessage, stereo: chem.stereoLabels, conformers: chem.generateConformers };
+    return { OCL, broom: chem.broom, pocketFit: chem.pocketFit, pocketFitMessage: chem.pocketFitMessage, stereo: chem.stereoLabels, conformers: chem.generateConformers, smiles: chem.moleculeFromSmiles };
   })();
   chemistry.catch(() => (chemistry = null));
   return chemistry;
@@ -372,6 +372,15 @@ function loadChemistry(): Promise<ChemEngine> {
 export async function conformersOf(mol: Molecule, opts?: import('@clausto/chem').ConformerOptions): Promise<import('@clausto/chem').ConformerResult> {
   const engine = await loadChemistry();
   return engine.conformers(engine.OCL, mol, opts);
+}
+
+/**
+ * The molecule a SMILES describes, with hydrogens, a 3D shape and a force-field clean-up (loads the chemistry
+ * engine). SMILES is a graph and says nothing about geometry, so what comes back is a starting structure.
+ */
+export async function moleculeFromSmilesText(smiles: string): Promise<import('@clausto/chem').BuiltFromSmiles> {
+  const engine = await loadChemistry();
+  return engine.smiles(engine.OCL, smiles);
 }
 
 /** R / S stereocentres and E / Z double bonds of a molecule, from its 3D structure (loads the chemistry engine). */

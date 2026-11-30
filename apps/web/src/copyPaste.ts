@@ -1,6 +1,6 @@
-import { useEditor } from '@clausto/viewport';
-import { type Molecule, extractAtoms } from '@clausto/core';
-import { parseAtomsText, writeXyz } from '@clausto/io';
+import { moleculeFromSmilesText, useEditor } from '@clausto/viewport';
+import { type Molecule, extractAtoms, formula } from '@clausto/core';
+import { looksLikeSmiles, parseAtomsText, writeXyz } from '@clausto/io';
 import { copyText } from './clipboard';
 
 /** What was last copied in Clausto: pasting it here keeps bonds, bond orders and groups exactly. */
@@ -36,6 +36,12 @@ export function pasteText(text: string | null) {
   if (clip && (!text?.trim() || text.trim() === clip.text.trim())) return st.pasteAtoms(clip.piece);
   const mol = text ? parseAtomsText(text) : null;
   if (mol) return st.pasteAtoms(mol, { message: `Pasted ${plural(mol.atoms.length)} from the clipboard text (selected: G moves them)` });
+  // no atoms in the text, but a SMILES is a structure too: copying one out of a paper and pressing Ctrl+V should
+  // build it. Only once everything else has failed, and the message always says a SMILES is what it took it for.
+  if (text && looksLikeSmiles(text)) {
+    void buildPastedSmiles(text.trim());
+    return [];
+  }
   st.say(text?.trim() ? 'The clipboard holds text without atoms. Copy atoms (Ctrl+C), or .xyz / Gaussian input text from another program.' : 'Nothing to paste: copy atoms first (Ctrl+C)');
   return [];
 }
@@ -79,4 +85,21 @@ export function watchCopyPaste(): () => void {
     document.removeEventListener('cut', cut);
     document.removeEventListener('paste', onPaste);
   };
+}
+
+/**
+ * A pasted SMILES, built in the background: finding a 3D shape needs the chemistry engine, which loads on demand,
+ * so this cannot happen inside the paste itself. It lands as its own tab, like any other molecule that is opened.
+ */
+async function buildPastedSmiles(smiles: string) {
+  const st = useEditor.getState();
+  st.say(`Reading "${smiles}" as a SMILES and building it\u2026`);
+  try {
+    const { mol } = await moleculeFromSmilesText(smiles);
+    const name = formula(mol, mol.atoms.map((_, i) => i));
+    useEditor.getState().load(mol, `${name}.gjf`, { replace: false });
+    useEditor.getState().say(`Built ${name} from the SMILES on the clipboard. A force-field shape to start from: optimize it before trusting any number.`);
+  } catch (e) {
+    useEditor.getState().say(`The clipboard holds text without atoms, and it is not a SMILES either: ${(e as Error).message}`);
+  }
 }

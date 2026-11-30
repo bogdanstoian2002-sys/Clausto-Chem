@@ -58,3 +58,20 @@ export function parseAtomsText(text: string): Molecule | null {
   }
   return null;
 }
+
+/** Characters that only ever appear in a SMILES, so a line holding one is not prose or a column of numbers. */
+const SMILES_ONLY = /[=#@+\-[\]()\\/]|\d/;
+
+/**
+ * Whether a line of text is worth *trying* as a SMILES. Deliberately strict: this is used when deciding what a
+ * person pasted, and turning a stray word into a molecule is worse than not noticing one.
+ */
+export function looksLikeSmiles(text: string): boolean {
+  const t = text.trim();
+  if (!t || t.length > 400 || /\s/.test(t)) return false;
+  // every character a SMILES may contain
+  if (!/^[A-Za-z0-9@+\-[\]()=#$:./\\%*]+$/.test(t)) return false;
+  // a bare word of lower-case letters is prose far more often than it is an aromatic chain
+  if (/^[a-z]+$/.test(t)) return false;
+  return SMILES_ONLY.test(t) || /^[A-Z]/.test(t);
+}
