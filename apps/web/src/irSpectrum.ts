@@ -73,3 +73,94 @@ export function suggestedScale(route: string): number | undefined {
   if (has(/\bmp2\//)) return 0.95;
   return undefined;
 }
+
+/**
+ * How well a calculated spectrum matches a measured one, and the frequency scaling factor that matches it best.
+ *
+ * Calculated harmonic frequencies come out a few per cent high: the harmonic approximation, and what the method
+ * leaves out. Everyone multiplies them by a scaling factor from a table (see `suggestedScale`), but the honest
+ * factor is the one that lines *your* spectrum up with *your* measurement. This finds it by sliding the calculated
+ * bands across the measured curve and taking the scale with the best overlap — the two curves as vectors, their
+ * normalised dot product, which is 1 for a perfect match and 0 for no bands in common.
+ *
+ * Both curves are compared on the same grid, each scaled to its own height, so the arbitrary units of a measured
+ * spectrum (transmittance, absorbance, whatever the instrument wrote) do not matter.
+ */
+export interface ScaleFit {
+  scale: number;
+  /** 0 to 1: how much of the two curves lies on top of each other at that scale. */
+  overlap: number;
+  /** The overlap at a scale of 1, so the fit can be said to be worth making. */
+  unscaledOverlap: number;
+}
+
+/** The calculated curve on a grid, each band a Lorentzian, only where it reaches. */
+function sampleCalculated(peaks: IrPeak[], scale: number, grid: number[], fwhm: number): Float64Array {
+  const y = new Float64Array(grid.length);
+  if (!grid.length) return y;
+  const step = grid.length > 1 ? grid[1] - grid[0] : 1;
+  const reach = Math.max(fwhm * 12, 60); // a Lorentzian's tails are long, but not worth summing past this
+  for (const p of peaks) {
+    const centre = p.wavenumber * scale;
+    const lo = Math.max(0, Math.ceil((centre - reach - grid[0]) / step));
+    const hi = Math.min(grid.length - 1, Math.floor((centre + reach - grid[0]) / step));
+    for (let i = lo; i <= hi; i++) y[i] += p.intensity * lorentzian(grid[i], centre, fwhm);
+  }
+  return y;
+}
+
+/** The normalised dot product of two sampled curves: 1 when they have the same shape, 0 when they share nothing. */
+function overlapOf(a: Float64Array, b: Float64Array): number {
+  let ab = 0;
+  let aa = 0;
+  let bb = 0;
+  for (let i = 0; i < a.length; i++) {
+    ab += a[i] * b[i];
+    aa += a[i] * a[i];
+    bb += b[i] * b[i];
+  }
+  return aa > 0 && bb > 0 ? ab / Math.sqrt(aa * bb) : 0;
+}
+
+/**
+ * Fit the scaling factor. `peaks` must be the **unscaled** calculated bands (`irPeaks(modes)` with no scale, which
+ * is its default); `measured` is the measured curve, already turned the right way up (`normalizeSpectrum`).
+ */
+export function fitScale(peaks: IrPeak[], measured: [number, number][], opts: { fwhm?: number; from?: number; to?: number; min?: number; max?: number } = {}): ScaleFit | null {
+  if (!peaks.length || measured.length < 2) return null;
+  const fwhm = opts.fwhm ?? 20;
+  // only where both have something to say: outside the measured range there is nothing to match against
+  const from = Math.max(opts.from ?? 400, measured[0][0]);
+  const to = Math.min(opts.to ?? 4000, measured.at(-1)![0]);
+  if (!(to > from + 100)) return null;
+  const step = 4;
+  const grid: number[] = [];
+  for (let x = from; x <= to; x += step) grid.push(x);
+  const want = new Float64Array(grid.map((x) => sampleSpectrumAt(measured, x)));
+  const best = (lo: number, hi: number, by: number) => {
+    let top = { scale: 1, overlap: -1 };
+    for (let s = lo; s <= hi + 1e-9; s += by) {
+      const o = overlapOf(sampleCalculated(peaks, s, grid, fwhm), want);
+      if (o > top.overlap) top = { scale: s, overlap: o };
+    }
+    return top;
+  };
+  const coarse = best(opts.min ?? 0.85, opts.max ?? 1.05, 0.005);
+  const fine = best(Math.max(0.8, coarse.scale - 0.006), Math.min(1.1, coarse.scale + 0.006), 0.0005);
+  return { scale: +fine.scale.toFixed(4), overlap: fine.overlap, unscaledOverlap: overlapOf(sampleCalculated(peaks, 1, grid, fwhm), want) };
+}
+
+/** The measured value at `x` (straight-line interpolation, 0 outside the range). Kept here to avoid a cycle. */
+function sampleSpectrumAt(points: [number, number][], x: number): number {
+  if (x < points[0][0] || x > points.at(-1)![0]) return 0;
+  let lo = 0;
+  let hi = points.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (points[mid][0] <= x) lo = mid;
+    else hi = mid;
+  }
+  const [x0, y0] = points[lo];
+  const [x1, y1] = points[hi];
+  return x1 === x0 ? y0 : y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+}

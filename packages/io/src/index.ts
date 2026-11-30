@@ -37,3 +37,4 @@ export * from './cube';
 export * from './fchk';
 export * from './thermo';
 export * from './diagnose';
+export * from './spectrumfile';

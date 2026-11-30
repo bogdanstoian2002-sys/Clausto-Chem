@@ -131,3 +131,68 @@ export function scanPoints(log: GaussianLog): ScanPoint[] {
   const min = Math.min(...pts.map((p) => p.e));
   return pts.map((p) => ({ frame: p.frame, x: p.x, dE: (p.e - min) * HARTREE_TO_KCAL }));
 }
+
+/* ---------- a calculated curve against a measured one ---------- */
+
+export interface SpectrumMatch {
+  /** Where the calculated curve is highest, in the x units of the chart. */
+  calculatedMax: number;
+  /** Where the measured one is highest. */
+  measuredMax: number;
+  /** measuredMax − calculatedMax: how far the calculation sits from the measurement. */
+  shift: number;
+  /** 0 to 1: how much of the two curves lies on top of each other, over the range both cover. */
+  overlap: number;
+}
+
+/**
+ * Compare a calculated curve with a measured one: where each is highest, how far apart those are, and how much of
+ * the two shapes agree. The two are sampled onto a shared grid over the range they both cover and each scaled to
+ * its own height, because a measured spectrum's units are its own.
+ *
+ * For UV-Vis this gives the number a paper quotes: λmax calculated against λmax measured.
+ */
+export function matchCurves(calculated: [number, number][], measured: [number, number][], points = 600): SpectrumMatch | null {
+  if (calculated.length < 2 || measured.length < 2) return null;
+  const sorted = (c: [number, number][]) => (c[0][0] <= c.at(-1)![0] ? c : [...c].reverse());
+  const a = sorted(calculated);
+  const b = sorted(measured);
+  const from = Math.max(a[0][0], b[0][0]);
+  const to = Math.min(a.at(-1)![0], b.at(-1)![0]);
+  if (!(to > from)) return null;
+  const at = (c: [number, number][], x: number) => {
+    if (x <= c[0][0]) return c[0][1];
+    if (x >= c.at(-1)![0]) return c.at(-1)![1];
+    let lo = 0;
+    let hi = c.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (c[mid][0] <= x) lo = mid;
+      else hi = mid;
+    }
+    const [x0, y0] = c[lo];
+    const [x1, y1] = c[hi];
+    return x1 === x0 ? y0 : y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+  };
+  let ab = 0;
+  let aa = 0;
+  let bb = 0;
+  let bestA = { x: from, v: -Infinity };
+  let bestB = { x: from, v: -Infinity };
+  for (let k = 0; k <= points; k++) {
+    const x = from + ((to - from) * k) / points;
+    const va = at(a, x);
+    const vb = at(b, x);
+    ab += va * vb;
+    aa += va * va;
+    bb += vb * vb;
+    if (va > bestA.v) bestA = { x, v: va };
+    if (vb > bestB.v) bestB = { x, v: vb };
+  }
+  return {
+    calculatedMax: bestA.x,
+    measuredMax: bestB.x,
+    shift: bestB.x - bestA.x,
+    overlap: aa > 0 && bb > 0 ? ab / Math.sqrt(aa * bb) : 0,
+  };
+}

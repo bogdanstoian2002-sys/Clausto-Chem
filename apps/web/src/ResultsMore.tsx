@@ -1,9 +1,10 @@
 import { type MouseEvent, useEffect, useMemo, useState } from 'react';
 import { divergingColor, useAnnotations, useEditor } from '@clausto/viewport';
-import type { ChargeScheme, GaussianLog } from '@clausto/io';
+import { normalizeSpectrum, type ChargeScheme, type GaussianLog, type MeasuredSpectrum } from '@clausto/io';
 import { copy } from './clipboard';
 import { UvVisOrbitals } from './UvVisOrbitals';
-import { TMS_DEFAULT, excitations, homoNumber, nmrPeaks, scanPoints, uvVisCurve, uvVisRange } from './spectra';
+import { TMS_DEFAULT, excitations, homoNumber, matchCurves, nmrPeaks, scanPoints, uvVisCurve, uvVisRange } from './spectra';
+import { MatchBadge, MeasuredRow, readMeasured } from './MeasuredSpectrum';
 
 const atomName = (log: GaussianLog, mol: { atoms: { element: string }[] }, i: number) => `${mol.atoms[i]?.element ?? log.nmr.find((s) => s.atom === i)?.element ?? '?'}${i + 1}`;
 
@@ -18,9 +19,15 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
   const states = log.excited ?? [];
   const [pick, setPick] = useState<number | null>(null);
   const [sigma, setSigma] = useState(0.4);
+  const [measured, setMeasured] = useState<MeasuredSpectrum | null>(null);
   const range = useMemo(() => (states.length ? uvVisRange(states, sigma) : { from: 200, to: 400 }), [states, sigma]);
   const curve = useMemo(() => uvVisCurve(states, { ...range, sigmaEv: sigma }), [states, range, sigma]);
-  useEffect(() => setPick(null), [log]);
+  const theirs = useMemo(() => (measured ? normalizeSpectrum(measured, 1) : null), [measured]);
+  const match = useMemo(() => (theirs ? matchCurves(curve, theirs) : null), [curve, theirs]);
+  useEffect(() => {
+    setPick(null);
+    setMeasured(null);
+  }, [log]);
   if (!states.length) return null;
   const homo = homoNumber(log);
   const W = 250;
@@ -89,7 +96,16 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
             <title>{`State ${s.state} (${s.label}): ${s.wavelengthNm.toFixed(1)} nm, ${s.energyEv.toFixed(2)} eV, f = ${s.f}`}</title>
           </line>
         ))}
-        <text x={L} y={T - 5} className="tick">ε, calculated</text>
+        {theirs && (
+          <path
+            d={theirs
+              .filter(([nm]) => nm >= range.from && nm <= range.to)
+              .map(([nm, v], k) => `${k ? 'L' : 'M'}${x(nm).toFixed(1)},${y(v).toFixed(1)}`)
+              .join(' ')}
+            className="measured"
+          />
+        )}
+        <text x={L} y={T - 5} className="tick">ε, calculated{theirs ? ' and measured' : ''}</text>
         <text x={W - R} y={T - 5} className="tick" textAnchor="end">nm</text>
       </svg>
       {cur && (
@@ -130,6 +146,20 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
           Copy data
         </button>
       </div>
+      <MeasuredRow
+        id="uv-measured"
+        measured={measured}
+        label="Compare with a measured spectrum…"
+        onOpen={(f) => void readMeasured(f, ['uv'], 'a UV-Vis one', 'nm').then((m) => m && setMeasured(m))}
+        onRemove={() => setMeasured(null)}
+      >
+        {match && <MatchBadge id="uv-match" overlap={match.overlap} title="How much of one curve lies under the other, once both are scaled to the same height. A good calculation on the right molecule usually gets past 60%, but where the bands sit matters more than this number." />}
+      </MeasuredRow>
+      {match && (
+        <p className="small muted" id="uv-match-detail">
+          λ<sub>max</sub> calculated {match.calculatedMax.toFixed(0)} nm, measured {match.measuredMax.toFixed(0)} nm{Math.abs(match.shift) < 1 ? ' — the same band' : ` — ${Math.abs(match.shift).toFixed(0)} nm to the ${match.shift > 0 ? 'red' : 'blue'} of the calculated one`}. TD-DFT with a hybrid functional is normally out by 0.1–0.5 eV, which is tens of nm, so a shift of this size is expected; the shape and the order of the bands say more than the absolute positions.
+        </p>
+      )}
     </div>
   );
 }

@@ -527,6 +527,18 @@ export const STEPS: TourStep[] = [
     done: () => !!visible('#uv-story'),
     doIt: { label: 'Load them for me', run: () => press('#uv-load-orbitals') },
   },
+  {
+    id: 'measured',
+    chapter: 'uv',
+    title: 'Your own measured spectrum',
+    text: 'A calculation is only worth something if it agrees with the experiment. **Compare with a measured spectrum\u2026** opens the file your instrument wrote \u2014 a **.jdx** (JCAMP-DX) from any FT-IR, UV-Vis or NMR, or two columns of numbers from anything else \u2014 and lays it over the calculated curve as a dashed line.\n\nIt says where each curve is highest, how far apart the two are, and how much of one lies under the other. A transmittance spectrum is turned over so its dips line up with the calculated peaks.\n\nOn the **IR** spectrum it does more: it fits the **frequency scale factor** to your own measurement instead of a table value, and **fit: 0.962** sets it.',
+    target: '#uv-measured',
+    side: 'left',
+    enter: () => {
+      showSideTab('results');
+      setTimeout(() => visible('#uv-measured')?.scrollIntoView({ block: 'center' }), 150);
+    },
+  },
   // ---------- orbitals ----------
   {
     id: 'orbital-list',

@@ -2,8 +2,8 @@ import { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '@clausto/viewport';
 import { SkipBackIcon, SkipForwardIcon } from 'lucide-react';
 import { copy } from './clipboard';
-import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, type GaussianLog } from '@clausto/io';
-import { broadenIr, irPeaks, irRange, irTable, suggestedScale } from './irSpectrum';
+import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, normalizeSpectrum, type GaussianLog, type MeasuredSpectrum } from '@clausto/io';
+import { broadenIr, fitScale, irPeaks, irRange, irTable, suggestedScale, type ScaleFit } from './irSpectrum';
 import { ChargesSection, NboSection, NmrSection, ScanSection, UvVisSection } from './ResultsMore';
 import { ThermoSection } from './ThermoSection';
 import { EnergyChart } from './EnergyChart';
@@ -12,6 +12,7 @@ import { ircInput, isTsSearch, pushedInput } from './modeTools';
 import { openInputs } from './newInputs';
 import { openProfile } from './ProfileDialog';
 import { WhatWentWrong } from './WhatWentWrong';
+import { MatchBadge, MeasuredRow, readMeasured } from './MeasuredSpectrum';
 
 const fmtE = (v?: number) => (v === undefined ? '—' : v.toFixed(6));
 
@@ -36,9 +37,21 @@ function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | nu
   const [scale, setScale] = useState(1);
   const [fwhm, setFwhm] = useState(20);
   const [hover, setHover] = useState<number | null>(null);
+  const [measured, setMeasured] = useState<MeasuredSpectrum | null>(null);
+  const [fit, setFit] = useState<ScaleFit | null>(null);
   const peaks = useMemo(() => irPeaks(log.modes, scale), [log, scale]);
   const { from, to } = useMemo(() => irRange(peaks, fwhm), [peaks, fwhm]);
   const curve = useMemo(() => broadenIr(peaks, { from, to, fwhm }), [peaks, from, to, fwhm]);
+  // the measurement, turned the right way up (transmittance dips where the calculation peaks) and scaled to match
+  const theirs = useMemo(() => (measured ? normalizeSpectrum(measured, 1) : null), [measured]);
+  const openMeasured = async (file: File) => {
+    const m = await readMeasured(file, ['ir', 'raman'], 'an IR one', 'cm⁻¹');
+    if (!m) return;
+    setMeasured(m);
+    const f = fitScale(irPeaks(log.modes), normalizeSpectrum(m, 1), { fwhm });
+    setFit(f);
+    if (f) useEditor.getState().say(`${file.name}: ${m.points.length} points. The bands line up best at scale ${f.scale} (${(f.overlap * 100).toFixed(0)}% overlap).`);
+  };
   if (!peaks.length) return null;
   const typical = suggestedScale(log.routes.join(' '));
   const W = 250;
@@ -123,7 +136,16 @@ function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | nu
             </text>
           </>
         )}
-        <text x={L} y={T - 5} className="tick">IR, calculated</text>
+        {theirs && (
+          <path
+            d={`M${theirs
+              .filter(([wn]) => wn >= from && wn <= to)
+              .map(([wn, v], i) => `${i ? 'L' : ''}${x(wn).toFixed(1)},${(T + (H - T - B) * v).toFixed(1)}`)
+              .join(' ')}`}
+            className="measured"
+          />
+        )}
+        <text x={L} y={T - 5} className="tick">IR, calculated{theirs ? ' and measured' : ''}</text>
         <text x={W - R} y={T - 5} className="tick" textAnchor="end">cm⁻¹</text>
       </svg>
       <div className="row-inline small ir-controls">
@@ -140,6 +162,26 @@ function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | nu
           Copy data
         </button>
       </div>
+      <MeasuredRow
+        id="ir-measured"
+        measured={measured}
+        label="Compare with a measured spectrum…"
+        onOpen={(f) => void openMeasured(f)}
+        onRemove={() => {
+          setMeasured(null);
+          setFit(null);
+        }}
+      >
+        {fit && <MatchBadge id="ir-fit" overlap={fit.overlap} title="How much of the two curves lies on top of each other at the best scale: a real spectrum of the right molecule usually gets past 60%" />}
+        {fit && Math.abs(scale - fit.scale) > 5e-4 && (
+          <button type="button" className="link small" id="ir-use-fit" onClick={() => setScale(fit.scale)} title="Set the scale factor to the one that lines the calculated bands up best with this measurement, instead of a value from a table">
+            fit: {fit.scale}
+          </button>
+        )}
+        <button type="button" className="link small" id="ir-refit" onClick={() => setFit(measured ? fitScale(irPeaks(log.modes), normalizeSpectrum(measured, 1), { fwhm }) : null)} title="Fit the scale again at the band width now set">
+          refit
+        </button>
+      </MeasuredRow>
     </div>
   );
 }

@@ -494,3 +494,8 @@ body[data-resizing] canvas { pointer-events: none; }
 .conf-table tbody tr { cursor: pointer; }
 .conf-table tbody tr:hover { background: var(--accent); }
 .conf-table tbody tr.on { background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); font-weight: 600; }
+
+/* A measured spectrum laid over the calculated one */
+.chart path.measured { fill: none; stroke: var(--muted-foreground); stroke-width: 1; stroke-dasharray: 3 2; opacity: 0.85; }
+.measured-key { display: inline-block; width: 14px; height: 0; border-top: 1px dashed var(--muted-foreground); flex: 0 0 auto; }
+#ir-measured .truncate { max-width: 11ch; }

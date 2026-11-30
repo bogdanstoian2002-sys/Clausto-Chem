@@ -710,6 +710,27 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   await page.keyboard.press('Escape');
   m = await page.evaluate(() => window.clausto.getState().mode);
   check('Escape on the spectrum stops the vibration', m === null, String(m));
+  // your own measured spectrum, laid over the calculated one: a JCAMP-DX file whose bands sit at 0.955 of the calculated ones
+  const jdx = await page.evaluate(() => {
+    const modes = window.clausto.getState().log.modes.map((m) => [m.frequency * 0.955, m.irIntensity]);
+    const ys = [];
+    for (let x = 400; x <= 4000; x += 2) ys.push(modes.reduce((a, [c, i]) => a + (i * (9 * 9)) / ((x - c) ** 2 + 9 * 9), 0));
+    const top = Math.max(...ys);
+    const t = ys.map((v) => Math.round(1000 * (1 - (0.9 * v) / top))); // %T x10, written with YFACTOR 0.1
+    const rows = [];
+    for (let i = 0; i < t.length; i += 10) rows.push(`${400 + i * 2} ${t.slice(i, i + 10).join(' ')}`);
+    return `##TITLE= water (film)\n##JCAMP-DX= 4.24\n##DATA TYPE= INFRARED SPECTRUM\n##XUNITS= 1/CM\n##YUNITS= TRANSMITTANCE\n##XFACTOR= 1.0\n##YFACTOR= 0.1\n##FIRSTX= 400.0\n##LASTX= ${400 + (t.length - 1) * 2}\n##NPOINTS= ${t.length}\n##XYDATA= (X++(Y..Y))\n${rows.join('\n')}\n##END=\n`;
+  });
+  await page.setInputFiles('#ir-measured input[type=file]', { name: 'water-measured.jdx', mimeType: 'text/plain', buffer: Buffer.from(jdx) });
+  await page.waitForSelector('#ir-fit', { timeout: 20000 });
+  const meas = await page.evaluate(() => window.clausto.getState().message);
+  const fitBtn = await page.locator('#ir-use-fit').innerText();
+  check('reads a measured IR spectrum (JCAMP-DX, transmittance) and fits the scale factor to it', /water-measured\.jdx: 1801 points\./.test(meas) && /line up best at scale 0\.955 \(\d+% overlap\)\./.test(meas) && /0\.955/.test(fitBtn) && (await page.locator('.ir-chart path.measured').count()) === 1, `${meas} · ${fitBtn}`);
+  await page.locator('#ir-use-fit').click();
+  const scaled = await page.inputValue('#ir-scale');
+  await page.locator('#ir-measured-remove').click();
+  check('its scale factor goes into the spectrum, and removing the measurement puts the chart back', scaled === '0.955' && (await page.locator('.ir-chart path.measured').count()) === 0 && (await page.locator('#ir-measured-open').count()) === 1, scaled);
+  await page.locator('#ir-scale').fill('1');
 }
 // TD-DFT, NMR and charges from the same kind of output: UV-Vis spectrum, shifts vs TMS, charges coloured on the atoms
 {
@@ -730,6 +751,18 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   await page.locator('.uvvis tbody tr').nth(2).click();
   const detail = await page.locator('.uv-detail').textContent();
   check('clicking a state names its orbital excitations (H-1→L 95%)', /State 3/.test(detail) && /H-1→L 95%/.test(detail), detail);
+  // the same comparison on the UV-Vis chart, from two columns of numbers this time: one band three quarters of the way across
+  const plotted = /([\d.]+) to ([\d.]+) nm/.exec(await page.locator('.uv-chart').getAttribute('aria-label'));
+  const centre = Math.round(+plotted[1] + 0.75 * (+plotted[2] - +plotted[1]));
+  const rows = ['nm,A'];
+  for (let nm = +plotted[1]; nm <= +plotted[2]; nm += 0.5) rows.push(`${nm},${Math.exp(-(((nm - centre) / 8) ** 2)).toFixed(5)}`);
+  await page.setInputFiles('#uv-measured input[type=file]', { name: 'water-uv.csv', mimeType: 'text/csv', buffer: Buffer.from(rows.join('\n')) });
+  await page.waitForSelector('#uv-match', { timeout: 20000 });
+  const uvMatch = await page.locator('#uv-match').innerText();
+  const uvDetail = await page.locator('#uv-match-detail').innerText();
+  const read = /calculated (\d+) nm, measured (\d+) nm — (\d+) nm to the (red|blue)/.exec(uvDetail);
+  check('lays a measured UV-Vis spectrum over the calculated one and says how far apart the bands are', /\d+% match/.test(uvMatch) && !!read && +read[2] === centre && +read[3] === centre - +read[1] && read[4] === 'red' && (await page.locator('.uv-chart path.measured').count()) === 1, `band at ${centre} nm · ${uvMatch} · ${uvDetail.slice(0, 70)}`);
+  await page.locator('#uv-measured-remove').click();
   const nmrRow = await page.locator('.nmr tbody tr').first().textContent();
   check('NMR: equivalent H grouped, shift from the TMS reference', /H2, H3/.test(nmrRow) && /0\.83/.test(nmrRow), nmrRow);
   await page.locator('#tms-h').fill('32.05');

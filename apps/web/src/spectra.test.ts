@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseGaussianLog, type ExcitedState } from '@clausto/io';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { excitations, nmrPeaks, orbitalName, scanPoints, uvVisCurve, uvVisRange } from './spectra';
+import { excitations, matchCurves, nmrPeaks, orbitalName, scanPoints, uvVisCurve, uvVisRange } from './spectra';
 
 const state = (energyEv: number, f: number, transitions: ExcitedState['transitions'] = [], label = 'Singlet-A'): ExcitedState => ({ state: 1, label, energyEv, wavelengthNm: 1239.84198 / energyEv, f, transitions });
 
@@ -57,5 +57,44 @@ describe('relaxed scan', () => {
     expect(pts.map((p) => +p.x.toFixed(2))).toEqual([0.7, 0.8, 0.9, 1]);
     expect(pts[0].dE).toBe(0);
     expect(pts[3].dE).toBeCloseTo(0.019 * 627.5095, 1);
+  });
+});
+
+describe('a calculated curve against a measured one', () => {
+  const band = (centre: number, width: number, from = 200, to = 600): [number, number][] => {
+    const out: [number, number][] = [];
+    for (let x = from; x <= to; x += 1) out.push([x, Math.exp(-(((x - centre) / width) ** 2))]);
+    return out;
+  };
+
+  it('says where each is highest and how far apart they are', () => {
+    const m = matchCurves(band(350, 30), band(368, 30))!;
+    expect(m.calculatedMax).toBeCloseTo(350, 0);
+    expect(m.measuredMax).toBeCloseTo(368, 0);
+    expect(m.shift).toBeCloseTo(18, 0);
+    // the same shape 18 nm apart still overlaps a good deal
+    expect(m.overlap).toBeGreaterThan(0.6);
+    expect(m.overlap).toBeLessThan(0.95);
+  });
+
+  it('gives an overlap of about one for the same curve, whatever its height', () => {
+    const a = band(400, 20);
+    const b: [number, number][] = a.map(([x, y]) => [x, y * 1234]);
+    const m = matchCurves(a, b)!;
+    expect(m.overlap).toBeCloseTo(1, 5);
+    expect(m.shift).toBeCloseTo(0, 5);
+  });
+
+  it('reads a curve written backwards (high x first) the same way', () => {
+    const forward = matchCurves(band(350, 30), band(368, 30))!;
+    const backward = matchCurves([...band(350, 30)].reverse(), band(368, 30))!;
+    expect(backward.shift).toBeCloseTo(forward.shift, 6);
+  });
+
+  it('only compares where both reach, and gives nothing back when they never meet', () => {
+    expect(matchCurves(band(300, 20, 200, 400), band(500, 20, 450, 600))).toBeNull();
+    const partial = matchCurves(band(350, 30, 200, 600), band(360, 30, 300, 420))!;
+    expect(partial.measuredMax).toBeGreaterThan(300);
+    expect(partial.measuredMax).toBeLessThan(420);
   });
 });

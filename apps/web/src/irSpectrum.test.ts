@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VibrationalMode } from '@clausto/io';
-import { broadenIr, irPeaks, irRange, irTable, lorentzian, suggestedScale } from './irSpectrum';
+import { broadenIr, fitScale, irPeaks, irRange, irTable, lorentzian, suggestedScale } from './irSpectrum';
 
 const mode = (frequency: number, irIntensity?: number): VibrationalMode => ({ frequency, symmetry: 'A1', irIntensity, displacements: [] });
 
@@ -45,5 +45,52 @@ describe('IR spectrum', () => {
     expect(suggestedScale('# opt freq b3lyp/6-311+g(d,p)')).toBe(0.967);
     expect(suggestedScale('#P HF/STO-3G Freq')).toBe(0.9);
     expect(suggestedScale('#P PM7 Freq')).toBeUndefined();
+  });
+});
+
+describe('fitting the scale to a measured spectrum', () => {
+  /** A measured curve made from bands at known places, as an instrument would record them. */
+  const measuredFrom = (centres: number[], fwhm = 20): [number, number][] => {
+    const out: [number, number][] = [];
+    for (let x = 400; x <= 4000; x += 2) out.push([x, centres.reduce((a, c) => a + lorentzian(x, c, fwhm), 0)]);
+    return out;
+  };
+
+  it('finds the factor that lines the calculated bands up with the measured ones', () => {
+    // calculated bands 4% high, as harmonic frequencies are
+    const calculated = [1000, 1600, 2950, 3400].map((wn) => ({ mode: 0, wavenumber: wn / 0.96, intensity: 1 }));
+    const fit = fitScale(calculated, measuredFrom([1000, 1600, 2950, 3400]))!;
+    expect(fit).not.toBeNull();
+    expect(fit.scale).toBeCloseTo(0.96, 2);
+    expect(fit.overlap).toBeGreaterThan(0.95);
+    // and it is worth doing: unscaled they do not line up nearly as well
+    expect(fit.overlap).toBeGreaterThan(fit.unscaledOverlap + 0.1);
+  });
+
+  it('leaves a spectrum that already matches at a scale of 1', () => {
+    const centres = [900, 1450, 3010];
+    const fit = fitScale(centres.map((wn) => ({ mode: 0, wavenumber: wn, intensity: 1 })), measuredFrom(centres))!;
+    expect(fit.scale).toBeCloseTo(1, 2);
+    expect(fit.overlap).toBeGreaterThan(0.98);
+  });
+
+  it('reports a poor overlap when the two have nothing in common', () => {
+    const fit = fitScale([{ mode: 0, wavenumber: 1000, intensity: 1 }], measuredFrom([3800]))!;
+    expect(fit.overlap).toBeLessThan(0.3);
+  });
+
+  it('gives nothing back when there are no bands or no measurement', () => {
+    expect(fitScale([], measuredFrom([1000]))).toBeNull();
+    expect(fitScale([{ mode: 0, wavenumber: 1000, intensity: 1 }], [])).toBeNull();
+    // a measured range too narrow to say anything
+    expect(fitScale([{ mode: 0, wavenumber: 1000, intensity: 1 }], [[1000, 1], [1050, 1]])).toBeNull();
+  });
+
+  it('only compares where the measurement reaches', () => {
+    // a measurement that stops at 2000 cannot be told anything by the C–H bands above it
+    const calculated = [1000, 1600, 2950].map((wn) => ({ mode: 0, wavenumber: wn / 0.97, intensity: 1 }));
+    const narrow = measuredFrom([1000, 1600]).filter(([x]) => x <= 2000);
+    const fit = fitScale(calculated, narrow)!;
+    expect(fit.scale).toBeCloseTo(0.97, 2);
   });
 });
