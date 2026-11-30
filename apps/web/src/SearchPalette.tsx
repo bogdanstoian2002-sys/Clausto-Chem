@@ -3,12 +3,12 @@ import { openProfile } from './ProfileDialog';
 import { useEffect, useMemo, useState } from 'react';
 import { Command } from 'cmdk';
 import { SearchIcon } from 'lucide-react';
-import { openTabs, useDisplay, useEditor } from '@clausto/viewport';
+import { openTabs, useDisplay, useEditor, useZone } from '@clausto/viewport';
 import { requestCloseTab } from './TabBar';
 import { openCalcGuide } from './calc/CalcGuide';
 import { startTutorial } from './tutorial/tourStore';
 import { copyAtoms, pasteAtoms } from './copyPaste';
-import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, components, extractAtoms, formula, search, type Molecule } from '@clausto/core';
+import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, atomLabel, components, extractAtoms, findResidues, formula, isBiomolecule, residueFullName, residueGroups, residueLabel, search, waterAtoms, type Molecule } from '@clausto/core';
 import { parseXyz, writeByFormat } from '@clausto/io';
 import { copy } from './clipboard';
 import { RESULT_SAMPLES, SAMPLES, openResultSample } from './samples';
@@ -128,10 +128,29 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
       const alias = s.aliases[`mol:${f}@${c[0]}`];
       items.push({ label: `Molecule: ${alias ?? f}`, hint: `${c.length} atoms`, run: () => s.setSelection(c), keywords: alias ? f : '' });
     }
-  mol.atoms.forEach((a, i) => {
-    const name = ELEMENTS.find((e) => e.symbol === a.element)?.z;
-    items.push({ label: `Atom ${a.element}${i + 1}`, hint: 'Select', run: () => s.setSelection([i]), keywords: name ? ELEMENT_NAMES[name] : '' });
-  });
+  if (isBiomolecule(mol)) {
+    const waters = waterAtoms(mol);
+    if (waters.length) {
+      const hidden = waters.some((i) => mol.atoms[i].hidden);
+      cmd(hidden ? 'Show the waters' : 'Hide the waters', 'Protein', () => s.setHidden(waters, !hidden), 'water hoh solvent crystal show hide');
+    }
+    const polymer = residueGroups(mol).filter((g) => g.kind === 'protein' || g.kind === 'nucleic').flatMap((g) => g.atoms);
+    cmd('Draw the chains as cartoon (helices, sheets, loops)', 'Protein', () => s.setLook(polymer, 'cartoon'), 'cartoon ribbon helix sheet strand secondary structure alpha beta');
+    cmd('Draw the chains as balls and sticks', 'Protein', () => s.setLook(polymer, 'ballstick'), 'atoms all ball stick');
+    const z = useZone.getState();
+    if (z.tab === s.activeTab && z.center.length)
+      cmd(z.on ? 'Show the whole protein' : 'Show only the active site', 'Protein', () => z.set({ on: !z.on }), 'pocket active site radius zone around ligand near');
+    for (const g of residueGroups(mol)) {
+      if (g.kind === 'water') continue;
+      items.push({ label: `Residue ${residueLabel(g.res, true)} · ${residueFullName(g.res.name)}`, hint: 'Select', run: () => (s.setSelection(g.atoms), s.requestFrame(g.atoms)), keywords: `${g.res.name} ${g.res.seq}` });
+    }
+  }
+  if (mol.atoms.length <= 3000)
+    mol.atoms.forEach((a, i) => {
+      const name = ELEMENTS.find((e) => e.symbol === a.element)?.z;
+      const label = a.res ? `Atom ${atomLabel(mol, i)} (${a.element}${i + 1})` : `Atom ${a.element}${i + 1}`;
+      items.push({ label, hint: 'Select', run: () => s.setSelection([i]), keywords: name ? ELEMENT_NAMES[name] : '' });
+    });
   s.log?.modes.forEach((m, i) =>
     items.push({ label: `Vibration ${i + 1}: ${m.frequency.toFixed(1)} cm⁻¹`, hint: m.symmetry || 'Mode', run: () => s.setMode(i), keywords: 'mode frequency animate ir' }),
   );
@@ -149,7 +168,15 @@ export function SearchPalette({ open, onClose, hooks }: { open: boolean; onClose
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const items = useMemo(() => (open ? buildItems(hooks) : []), [open, mol, log, aliases]);
   const { matches, suggestions } = useMemo(() => search(items, query, (i) => `${i.label} ${i.keywords ?? ''}`, 40, (i) => i.label), [items, query]);
-  const list = (query.trim() ? matches : matches.slice(0, 12)).map((r) => r.item);
+  // "His 57", "histidine 57", "A:Ser195": the residues themselves, ahead of the fuzzy matches
+  const residues = useMemo<PaletteItem[]>(() => {
+    if (!open || !query.trim() || !isBiomolecule(mol)) return [];
+    return findResidues(mol, query)
+      .slice(0, 12)
+      .map((g) => ({ label: `Residue ${residueLabel(g.res, true)} · ${residueFullName(g.res.name)}`, hint: 'Select', run: () => (useEditor.getState().setSelection(g.atoms), useEditor.getState().requestFrame(g.atoms)) }));
+  }, [open, query, mol]);
+  const fuzzy = (query.trim() ? matches : matches.slice(0, 12)).map((r) => r.item);
+  const list = residues.length ? [...residues, ...fuzzy.filter((i) => !residues.some((r) => r.label === i.label))] : fuzzy;
 
   useEffect(() => {
     if (open) setQuery('');
@@ -178,7 +205,7 @@ export function SearchPalette({ open, onClose, hooks }: { open: boolean; onClose
           id="palette-input"
           value={query}
           onValueChange={setQuery}
-          placeholder="Search commands, tools, fragments, elements, atoms, groups…"
+          placeholder={isBiomolecule(mol) ? 'Search residues (His 57), commands, atoms…' : 'Search commands, tools, fragments, elements, atoms, groups…'}
           className="h-12 w-full bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
         />
         <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">Esc</kbd>

@@ -26,6 +26,9 @@ import {
   translateAtoms,
   rotateAtoms,
   scaleAtoms,
+  residueFullName,
+  residueGroups,
+  residueLabel,
 } from '@clausto/core';
 import { cameraBridge, useEditor } from './store';
 import { fitHalfAngle } from './fit';
@@ -141,24 +144,36 @@ export function Controller() {
     return [e.clientX - r.left, e.clientY - r.top];
   };
   /** The nearest visible atom or bond under a pixel. */
-  const pickAt = (px: [number, number]): { atom?: number; bond?: number } => {
+  const pickAt = (px: [number, number]): { atom?: number; bond?: number; residue?: number } => {
     const { mol } = useEditor.getState();
     const rc = rayAt(px);
     const atom = pickTargets.atoms ? rc.intersectObject(pickTargets.atoms, false).find((h) => pickable(mol, h.instanceId)) : undefined;
     const bondHit = pickTargets.bonds ? rc.intersectObject(pickTargets.bonds, false).find((h) => h.instanceId !== undefined && h.instanceId < pickTargets.bondOf.length) : undefined;
+    // the cartoon: a click on a helix, sheet or loop picks its residue
+    const ribbon = pickTargets.cartoon && pickTargets.residueOfVertex ? rc.intersectObject(pickTargets.cartoon, false)[0] : undefined;
+    const nearest = Math.min(atom?.distance ?? Infinity, bondHit?.distance ?? Infinity);
+    if (ribbon?.face && ribbon.distance < nearest - 1e-6) {
+      const r = pickTargets.residueOfVertex![ribbon.face.a];
+      if (r >= 0) return { residue: r };
+    }
     if (bondHit && (!atom || bondHit.distance < atom.distance - 1e-6)) return { bond: pickTargets.bondOf[bondHit.instanceId!] };
     return atom ? { atom: atom.instanceId } : {};
   };
 
   // ---------- framing ----------
   useEffect(() => {
-    const { mol } = useEditor.getState();
+    const { mol, frameOn } = useEditor.getState();
     const target = new THREE.Vector3();
     let radius = 3;
     if (mol.atoms.length) {
-      const c = centroid(mol.atoms, mol.atoms.keys());
+      // the asked atoms, else the shown ones (hidden waters far away should not shrink a protein)
+      let keys = frameOn?.filter((i) => i < mol.atoms.length) ?? [];
+      if (!keys.length) keys = mol.atoms.flatMap((a, i) => (a.hidden ? [] : [i]));
+      if (!keys.length) keys = [...mol.atoms.keys()];
+      const c = centroid(mol.atoms, keys);
       target.set(...c);
-      radius = Math.max(2, ...mol.atoms.map((a) => new THREE.Vector3(...a.position).distanceTo(target) + 1.5));
+      radius = 2;
+      for (const i of keys) radius = Math.max(radius, new THREE.Vector3(...mol.atoms[i].position).distanceTo(target) + 1.5);
     }
     const cam = camera as THREE.PerspectiveCamera;
     // a tall, narrow view (half of a split screen, a phone) fits the molecule across its width
@@ -711,7 +726,13 @@ export function Controller() {
         return;
       }
       if (idx !== undefined) st.select(idx, e.shiftKey || e.ctrlKey || e.metaKey);
-      else if (picked.bond !== undefined) st.selectBond(picked.bond, e.shiftKey || e.ctrlKey || e.metaKey);
+      else if (picked.residue !== undefined) {
+        const g = residueGroups(st.mol)[picked.residue];
+        if (g) {
+          st.setSelection(g.atoms, e.shiftKey || e.ctrlKey || e.metaKey);
+          st.say(`Selected ${residueLabel(g.res, true)} (${residueFullName(g.res.name)}, ${g.atoms.length} atoms)`);
+        }
+      } else if (picked.bond !== undefined) st.selectBond(picked.bond, e.shiftKey || e.ctrlKey || e.metaKey);
       else if (!e.shiftKey) st.clearSelection();
     };
     const onContext = (e: Event) => {

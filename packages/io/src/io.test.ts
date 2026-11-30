@@ -94,6 +94,6 @@ describe('gaussian input', () => {
 describe('parseByName', () => {
   it('dispatches by extension', () => {
     expect(parseByName('a.XYZ', WATER_XYZ).atoms).toHaveLength(3);
-    expect(() => parseByName('a.pdb', '')).toThrow(/Unsupported/);
+    expect(() => parseByName('a.abc', '')).toThrow(/Unsupported/);
   });
 });

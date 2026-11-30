@@ -12,6 +12,15 @@ status line says where it comes from.
 | proline-enamine.log, nitrosobenzene.log | With the transition state above, the "Reaction profile" sample: enamine + nitrosobenzene → TS, the barrier ΔG‡ in the energy diagram | Real Gaussian 16 outputs (same level as the TS), GoodVibes examples `gconf_ee_boltz/aminox_cat_conf280_R.log` and `aminox_subs_conf713.log` |
 | p-nitroaniline-charges.log | Natural population analysis (natural atomic orbitals) and Mulliken charges, dipole | PySCF, B3LYP/6-31G(d), `make_samples.py` |
 | p-nitroaniline-uv-vis.log, p-nitroaniline-uv-vis.fchk | 10 excited states, the UV-Vis spectrum, the orbitals behind each band | PySCF, TD-DFT CAM-B3LYP/6-31+G(d,p), `make_samples.py` |
+| trypsin-1gbt.cif | A protein: one chain of 223 residues with helices and sheets, the catalytic triad His57/Asp102/Ser195, a substrate bonded to Ser195, a Ca²⁺ ion and 117 waters. Used for the cartoon view, residue search, the active site and the pocket calculations | Protein Data Bank entry 1GBT (wwPDB, CC0), by way of the Biopython 1.84 test files |
+| bromodomain-4cup.cif | The BAZ2B bromodomain (115 residues, all α-helix) with a small fragment (ZYB) in its pocket. Used for the pocket broom and the cluster model | Protein Data Bank entry 4CUP (wwPDB, CC0), by way of the Biopython 1.84 test files |
+
+## The structures from the Protein Data Bank
+
+`trypsin-1gbt.cif` and `bromodomain-4cup.cif` are unchanged mmCIF files from the wwPDB, whose data are released into
+the public domain (CC0), so they can sit in this MIT-licensed repository. They came from the Biopython 1.84 source
+distribution (`Tests/PDB`), which bundles them for its own tests, because the RCSB and EBI download endpoints are
+not reachable from the build environment. The status line credits the PDB entry when a sample opens.
 
 ## The PySCF samples
 

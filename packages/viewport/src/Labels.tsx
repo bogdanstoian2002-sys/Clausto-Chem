@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
-import { angleDeg, dihedralDeg, distance, type Vec3 } from '@clausto/core';
+import { angleDeg, dihedralDeg, distance, residueGroups, residueLabel, type Vec3 } from '@clausto/core';
 import { stereoOf, useEditor } from './store';
 import { useDisplay } from './display';
 import { atomColor, atomRadius } from './appearance';
 import { useShownAnnotations } from './annotations';
+import { atomLooks, useZone, zoneAtoms } from './bio';
 
 // Text drawn into a canvas texture: it shows up in pictures and videos (which record the canvas) and needs no font download.
 const cache = new Map<string, { tex: THREE.CanvasTexture; aspect: number }>();
@@ -148,6 +149,52 @@ export function AtomLabels() {
     <group ref={group}>
       {items.map((it) => (
         <Label key={it.key} text={it.text} position={it.p} height={it.height} color={it.ink} stroke={it.halo} mono depthTest />
+      ))}
+    </group>
+  );
+}
+
+/**
+ * Residue labels (His57, Ser195, GBS 704) on the residues drawn as atoms: the site, the ligands, the parts shown as
+ * balls and sticks. When the whole chain is a cartoon, every tenth residue is labelled along it instead.
+ */
+export function ResidueLabels() {
+  const on = useDisplay((s) => s.residueLabels);
+  const mol = useEditor((s) => s.mol);
+  const style = useEditor((s) => s.style);
+  const tab = useEditor((s) => s.activeTab);
+  const zone = useZone();
+  const items = useMemo(() => {
+    if (!on) return [];
+    const groups = residueGroups(mol).filter((g) => g.kind !== 'water');
+    if (!groups.length) return [];
+    const looks = atomLooks(mol, style, zoneAtoms(mol, zone, tab));
+    const drawn = groups.filter((g) => g.atoms.some((i) => looks[i] && !mol.atoms[i].hidden));
+    const polymerDrawn = drawn.some((g) => g.kind === 'protein' || g.kind === 'nucleic');
+    const out: { key: string; text: string; p: Vec3 }[] = [];
+    const place = (atoms: number[]): Vec3 => {
+      const p: Vec3 = [0, 0, 0];
+      for (const i of atoms) for (let k = 0; k < 3; k++) p[k] += mol.atoms[i].position[k] / atoms.length;
+      return p;
+    };
+    for (const g of drawn) {
+      const side = g.atoms.filter((i) => looks[i] && !mol.atoms[i].hidden && !['N', 'C', 'O', 'CA'].includes(mol.atoms[i].name ?? '') && mol.atoms[i].element !== 'H');
+      const at = side.length ? side : g.atoms.filter((i) => looks[i]);
+      out.push({ key: g.key, text: residueLabel(g.res), p: place(at) });
+    }
+    if (!polymerDrawn)
+      groups.forEach((g) => {
+        if ((g.kind !== 'protein' && g.kind !== 'nucleic') || g.res.seq % 10 !== 0) return;
+        const ca = g.atoms.find((i) => mol.atoms[i].name === 'CA' || mol.atoms[i].name === 'P');
+        if (ca !== undefined && !mol.atoms[ca].hidden) out.push({ key: g.key, text: residueLabel(g.res), p: mol.atoms[ca].position });
+      });
+    return out.slice(0, 400);
+  }, [on, mol, style, zone, tab]);
+  if (!items.length) return null;
+  return (
+    <group>
+      {items.map((it) => (
+        <Label key={it.key} text={it.text} position={it.p} height={0.42} color="#ffffff" bg="rgba(24,24,34,0.72)" offset={0.25} />
       ))}
     </group>
   );

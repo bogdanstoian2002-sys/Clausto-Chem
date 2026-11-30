@@ -9,20 +9,29 @@ import { atomColor, atomRadius, bondSegments, showsBonds } from './appearance';
 
 export { atomColor, atomRadius, bondSegments };
 import { pickTargets } from './pick';
-import { AtomLabels, CartesianAxes, MeasureOverlay, StereoOverlay } from './Labels';
+import { AtomLabels, CartesianAxes, MeasureOverlay, ResidueLabels, StereoOverlay } from './Labels';
 import { MATERIAL_PBR, QUALITY_DETAIL, useDisplay } from './display';
 import { useShownAnnotations } from './annotations';
 import { VolumeView } from './VolumeView';
+import { atomLooks, useZone, zoneAtoms } from './bio';
+import { buildCartoon } from './cartoon';
+import { isBiomolecule, residueGroups } from '@clausto/core';
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
-function sphereFor(q: keyof typeof QUALITY_DETAIL) {
-  const k = `s${q}`;
-  if (!geoCache.has(k)) geoCache.set(k, new THREE.SphereGeometry(1, ...QUALITY_DETAIL[q].sphere));
+/** Above this many atoms (a protein) spheres and cylinders get half the segments: at that size nobody sees the facets. */
+const BIG = 800;
+function sphereFor(q: keyof typeof QUALITY_DETAIL, n = 0) {
+  const big = n > BIG && q !== 'draft';
+  const k = `s${q}${big ? 'big' : ''}`;
+  const [w, h] = QUALITY_DETAIL[q].sphere;
+  if (!geoCache.has(k)) geoCache.set(k, new THREE.SphereGeometry(1, big ? Math.max(12, w / 2) : w, big ? Math.max(8, h / 2) : h));
   return geoCache.get(k)!;
 }
-function cylinderFor(q: keyof typeof QUALITY_DETAIL) {
-  const k = `c${q}`;
-  if (!geoCache.has(k)) geoCache.set(k, new THREE.CylinderGeometry(1, 1, 1, QUALITY_DETAIL[q].cylinder, 1, true));
+function cylinderFor(q: keyof typeof QUALITY_DETAIL, n = 0) {
+  const big = n > BIG && q !== 'draft';
+  const k = `c${q}${big ? 'big' : ''}`;
+  const sides = QUALITY_DETAIL[q].cylinder;
+  if (!geoCache.has(k)) geoCache.set(k, new THREE.CylinderGeometry(1, 1, 1, big ? Math.max(8, Math.round(sides / 2)) : sides, 1, true));
   return geoCache.get(k)!;
 }
 
@@ -37,15 +46,16 @@ function ramp() {
 }
 
 /** The atom/bond material for the chosen look. */
-function LookMaterial({ bond = false }: { bond?: boolean }) {
+function LookMaterial({ bond = false, vertexColors = false }: { bond?: boolean; vertexColors?: boolean }) {
   const material = useDisplay((s) => s.material);
   const opacity = useDisplay((s) => s.opacity);
   const transparent = opacity < 0.995;
-  const common = { transparent, opacity, depthWrite: !transparent || opacity > 0.6 };
+  const common = { transparent, opacity, depthWrite: !transparent || opacity > 0.6, ...(vertexColors ? { vertexColors: true, side: THREE.DoubleSide } : {}) };
   const pbr = MATERIAL_PBR[material];
-  if (material === 'toon') return <meshToonMaterial key="toon" gradientMap={ramp()} {...common} />;
-  if (material === 'glossy') return <meshPhysicalMaterial key="glossy" roughness={pbr.roughness} metalness={pbr.metalness} clearcoat={1} clearcoatRoughness={0.06} {...common} />;
-  return <meshStandardMaterial key={material} roughness={bond ? Math.min(1, pbr.roughness + 0.05) : pbr.roughness} metalness={pbr.metalness} {...common} />;
+  const k = vertexColors ? '-v' : '';
+  if (material === 'toon') return <meshToonMaterial key={`toon${k}`} gradientMap={ramp()} {...common} />;
+  if (material === 'glossy') return <meshPhysicalMaterial key={`glossy${k}`} roughness={pbr.roughness} metalness={pbr.metalness} clearcoat={1} clearcoatRoughness={0.06} {...common} />;
+  return <meshStandardMaterial key={`${material}${k}`} roughness={bond ? Math.min(1, pbr.roughness + 0.05) : pbr.roughness} metalness={pbr.metalness} {...common} />;
 }
 
 
@@ -67,10 +77,53 @@ export function FixedMolecule({ mol, style }: { mol: Molecule; style: RenderStyl
   return (
     <Fixed.Provider value={value}>
       <Atoms />
-      {showsBonds(style) && bonds && <Bonds />}
+      {bonds && <Bonds />}
+      <Cartoon />
     </Fixed.Provider>
   );
 }
+
+/** How each atom of the shown molecule is drawn (its own look, the cartoon, the shown site), or null when it is not. */
+function useLooks(): (RenderStyle | null)[] {
+  const { mol, style, fixed } = useShown();
+  const zone = useZone();
+  const tab = useEditor((s) => s.activeTab);
+  return useMemo(() => atomLooks(mol, style, fixed ? null : zoneAtoms(mol, zone, tab)), [mol, style, zone, tab, fixed]);
+}
+
+/** Helices, sheets and loops of the residues drawn as cartoon. */
+function Cartoon() {
+  const { mol, fixed } = useShown();
+  const color = useDisplay((s) => s.cartoonColor);
+  const quality = useDisplay((s) => s.quality);
+  const zone = useZone();
+  const tab = useEditor((s) => s.activeTab);
+  const hideRest = !fixed && zone.on && zone.tab === tab && !zone.keepCartoon && zone.center.length > 0;
+  const shown = !fixed ? zoneAtoms(mol, zone, tab) : null;
+  const built = useMemo(() => {
+    if (!mol.atoms.some((a) => a.look === 'cartoon')) return null;
+    return buildCartoon(mol, color, quality, hideRest && shown ? (g) => g.atoms.some((i) => shown.has(i)) : undefined);
+  }, [mol, color, quality, hideRest, shown]);
+  const ref = useRef<THREE.Mesh>(null!);
+  useLayoutEffect(() => {
+    if (fixed) return;
+    pickTargets.cartoon = built ? ref.current : null;
+    pickTargets.residueOfVertex = built?.residueOfVertex ?? null;
+    return () => {
+      pickTargets.cartoon = null;
+      pickTargets.residueOfVertex = null;
+    };
+  }, [built, fixed]);
+  useLayoutEffect(() => () => built?.geometry.dispose(), [built]);
+  if (!built) return null;
+  return (
+    <mesh ref={ref} geometry={built.geometry} frustumCulled={false}>
+      <LookMaterial vertexColors />
+    </mesh>
+  );
+}
+void isBiomolecule;
+void residueGroups;
 
 const sphereGeo = new THREE.SphereGeometry(1, 32, 24);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -80,6 +133,7 @@ function Atoms() {
   const { hidden, colors, atomScale, bondScale, quality } = useDisplay();
   const shownTint = useShownAnnotations()?.colors;
   const tint = fixed ? undefined : shownTint;
+  const looks = useLooks();
   const ref = useRef<THREE.InstancedMesh>(null!);
   const n = mol.atoms.length;
   useLayoutEffect(() => {
@@ -87,7 +141,8 @@ function Atoms() {
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     mol.atoms.forEach((a, i) => {
-      const r = a.hidden || hidden.includes(a.element) ? 0 : atomRadius(a.element, style);
+      const look = looks[i];
+      const r = a.hidden || hidden.includes(a.element) || !look ? 0 : atomRadius(a.element, look);
       m.makeScale(r, r, r).setPosition(a.position[0], a.position[1], a.position[2]);
       mesh.setMatrixAt(i, m);
       mesh.setColorAt(i, c.set(tint?.[i] ?? atomColor(a.element)));
@@ -97,9 +152,9 @@ function Atoms() {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
     if (!fixed) pickTargets.atoms = mesh;
-  }, [mol, style, n, hidden, colors, atomScale, bondScale, quality, tint, fixed]);
+  }, [mol, style, n, hidden, colors, atomScale, bondScale, quality, tint, fixed, looks]);
   return (
-    <instancedMesh key={`${quality}-${Math.max(16, 2 ** Math.ceil(Math.log2(n + 1)))}`} ref={ref} args={[sphereFor(quality), undefined, Math.max(16, 2 ** Math.ceil(Math.log2(n + 1)))]} frustumCulled={false}>
+    <instancedMesh key={`${quality}-${Math.max(16, 2 ** Math.ceil(Math.log2(n + 1)))}${n > BIG ? 'b' : ''}`} ref={ref} args={[sphereFor(quality, n), undefined, Math.max(16, 2 ** Math.ceil(Math.log2(n + 1)))]} frustumCulled={false}>
       <LookMaterial />
     </instancedMesh>
   );
@@ -110,10 +165,11 @@ function Bonds() {
   const { hidden, colors, bondScale, quality } = useDisplay();
   const shownTint = useShownAnnotations()?.colors;
   const tint = fixed ? undefined : shownTint;
+  const looks = useLooks();
   const segs = useMemo(
-    () => bondSegments(mol, style, tint).filter((s) => !s.ends.flat().some((j) => mol.atoms[j]?.hidden || hidden.includes(mol.atoms[j]?.element))),
+    () => bondSegments(mol, style, tint, looks).filter((s) => !s.ends.flat().some((j) => mol.atoms[j]?.hidden || hidden.includes(mol.atoms[j]?.element))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mol, style, hidden, colors, bondScale, tint],
+    [mol, style, hidden, colors, bondScale, tint, looks],
   );
   const ref = useRef<THREE.InstancedMesh>(null!);
   const cap = Math.max(16, 2 ** Math.ceil(Math.log2(segs.length + 1)));
@@ -153,7 +209,7 @@ function Bonds() {
     [fixed],
   );
   return (
-    <instancedMesh key={`${quality}-${cap}`} ref={ref} args={[cylinderFor(quality), undefined, cap]} frustumCulled={false}>
+    <instancedMesh key={`${quality}-${cap}${mol.atoms.length > BIG ? 'b' : ''}`} ref={ref} args={[cylinderFor(quality, mol.atoms.length), undefined, cap]} frustumCulled={false}>
       <LookMaterial bond />
     </instancedMesh>
   );
@@ -246,6 +302,7 @@ function FrozenMarkers() {
 
 export function MoleculeView() {
   const style = useEditor((s) => s.style);
+  const hasLooks = useEditor((s) => s.mol.atoms.some((a) => a.look));
   const recording = useEditor((s) => s.recording);
   const bonds = useDisplay((s) => s.bonds);
   const axes = useDisplay((s) => s.axes);
@@ -270,12 +327,14 @@ export function MoleculeView() {
   return (
     <group ref={stage}>
       <Atoms />
-      {showsBonds(style) && bonds && <Bonds />}
+      {(showsBonds(style) || hasLooks) && bonds && <Bonds />}
+      <Cartoon />
       {axes && <CartesianAxes />}
       {!recording && <FrozenMarkers />}
       {!recording && <SelectionHalo />}
       {!recording && <MovingHint />}
       <AtomLabels />
+      <ResidueLabels />
       <MeasureOverlay />
       {stereo && <StereoOverlay />}
       <VolumeView />

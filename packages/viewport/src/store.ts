@@ -45,8 +45,10 @@ import {
   cross,
   normalize,
   sub,
+  type AtomLook,
 } from '@clausto/core';
 import { useMoveOptions } from './moveOptions';
+import { broomPlan, useZone, withBioDefaults } from './bio';
 
 export type RenderStyle = 'ballstick' | 'spacefill' | 'tube' | 'wireframe';
 export type Tool = 'select' | 'add' | 'bond';
@@ -130,7 +132,10 @@ export interface EditorState {
   addAtomNear: (bondTo: number) => void;
   addAtomAt: (position: Vec3) => void;
   setJob: (job: Partial<GaussianJob>) => void;
+  /** The view's style; it applies to the whole molecule, so parts with their own look go back to it. */
   setStyle: (s: RenderStyle) => void;
+  /** Draw these atoms their own way (null: like the rest), e.g. the pocket as balls and sticks in a cartoon protein. */
+  setLook: (indices: number[], look: AtomLook | null) => void;
   setTool: (t: Tool) => void;
   toggleEditMode: () => void;
   addDummy: (kind: 'centroid' | 'mass') => void;
@@ -211,7 +216,10 @@ export interface EditorState {
   setAddElement: (e: string) => void;
   setBoxSelecting: (b: boolean) => void;
   setTransform: (t: TransformStatus | null) => void;
-  requestFrame: () => void;
+  /** Fit the view to the molecule (its shown atoms), or to these atoms. */
+  requestFrame: (atoms?: number[]) => void;
+  /** Atoms the next framing fits (null: the whole shown molecule). */
+  frameOn: number[] | null;
   /** Frame the molecule looking from `dir` (e.g. [0, 0, 1] = front). */
   requestView: (dir: Vec3) => void;
   say: (message: string) => void;
@@ -316,7 +324,8 @@ function readAliases(): Record<string, string> {
   }
 }
 
-type ChemEngine = { broom: typeof import('@clausto/chem').broom; stereo: typeof import('@clausto/chem').stereoLabels; OCL: typeof import('openchemlib') };
+type Chem = typeof import('@clausto/chem');
+type ChemEngine = { broom: Chem['broom']; pocketFit: Chem['pocketFit']; pocketFitMessage: Chem['pocketFitMessage']; stereo: Chem['stereoLabels']; OCL: typeof import('openchemlib') };
 let chemistry: Promise<ChemEngine> | null = null;
 let resourcesUrl = 'openchemlib-resources.json';
 /** Where the app serves OpenChemLib's resources.json (the web app sets this from its bundler). */
@@ -328,7 +337,7 @@ function loadChemistry(): Promise<ChemEngine> {
   chemistry ??= (async () => {
     const [OCL, chem] = await Promise.all([import('openchemlib'), import('@clausto/chem')]);
     await OCL.Resources.registerFromUrl(resourcesUrl);
-    return { OCL, broom: chem.broom, stereo: chem.stereoLabels };
+    return { OCL, broom: chem.broom, pocketFit: chem.pocketFit, pocketFitMessage: chem.pocketFitMessage, stereo: chem.stereoLabels };
   })();
   chemistry.catch(() => (chemistry = null));
   return chemistry;
@@ -456,6 +465,7 @@ export const useEditor = create<EditorState>((set, get) => {
     canUndo: false,
     canRedo: false,
     frameRequest: 0,
+    frameOn: null,
     viewDir: null,
     fileName: 'untitled.gjf',
     unsaved: false,
@@ -530,7 +540,7 @@ export const useEditor = create<EditorState>((set, get) => {
     commit: (mol, message) => sync(history.push(mol), message ? { message } : {}),
     preview: (mol) => set({ mol }),
     revert: () => set({ mol: history.present }),
-    load: (mol, fileName, opts) => open(blank(mol, fileName), opts, { message: `Opened ${fileName}: ${mol.atoms.length} atoms` }),
+    load: (mol, fileName, opts) => open(blank(withBioDefaults(mol), fileName), opts, { message: `Opened ${fileName}: ${mol.atoms.length} atoms` }),
     loadLog: (log, fileName, opts) => {
       const frame = log.frames.length - 1;
       const d = blank(moleculeFromLog(log, frame), fileName);
@@ -638,7 +648,26 @@ export const useEditor = create<EditorState>((set, get) => {
       if (JSON.stringify(next) === JSON.stringify(mol.job)) return;
       sync(history.push({ ...mol, job: next }));
     },
-    setStyle: (style) => set({ style }),
+    setStyle: (style) => {
+      const { mol } = get();
+      if (!mol.atoms.some((a) => a.look)) return set({ style });
+      const atoms = mol.atoms.map((a) => (a.look ? (({ look: _l, ...rest }) => rest)(a) : a));
+      sync(history.push({ ...mol, atoms }), { style });
+    },
+    setLook: (indices, look) => {
+      const { mol } = get();
+      const want = new Set(indices);
+      if (!indices.some((i) => mol.atoms[i] && (mol.atoms[i].look ?? null) !== look)) return;
+      const atoms = mol.atoms.map((a, i) => {
+        if (!want.has(i) || (a.look ?? null) === look) return a;
+        if (look) return { ...a, look };
+        const { look: _l, ...rest } = a;
+        return rest;
+      });
+      const n = indices.length;
+      const name = look === 'cartoon' ? 'cartoon' : look === 'ballstick' ? 'balls and sticks' : look === 'spacefill' ? 'space filling' : look === 'tube' ? 'tubes' : look === 'wireframe' ? 'wires' : 'the view\'s style';
+      sync(history.push({ ...mol, atoms }), { message: `${n} atom${n === 1 ? '' : 's'} now drawn as ${name}` });
+    },
     setTool: (tool) => set({ tool }),
     toggleEditMode: () => {
       const editMode = get().editMode === 'object' ? 'edit' : 'object';
@@ -763,9 +792,24 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     runBroom: async () => {
       if (get().busy) return;
-      set({ busy: true, message: 'Cleaning…' });
+      const start = get();
+      const plan = broomPlan(start.mol, start.selection, useZone.getState(), start.activeTab);
+      if (plan.kind === 'error') return set({ message: plan.message });
+      set({ busy: true, message: plan.kind === 'pocket' ? 'Fitting into the pocket (the rest of the protein holds still)…' : 'Cleaning…' });
       try {
         const engine = await loadChemistry();
+        if (plan.kind === 'pocket') {
+          await new Promise((r) => setTimeout(r, 30)); // let the message show before the work starts
+          const mol = get().mol;
+          if (mol !== start.mol) return;
+          const r = engine.pocketFit(mol, plan);
+          if (!r) return set({ message: 'Nothing to fit' });
+          const moved = new Set([...r.ligand, ...r.sideChainAtoms]);
+          const atoms = mol.atoms.map((a, i) => (moved.has(i) ? { ...a, position: r.positions[i] } : a));
+          sync(history.push({ ...mol, atoms }));
+          set({ message: engine.pocketFitMessage(mol, r) });
+          return;
+        }
         const r = engine.broom(engine.OCL, get().mol);
         if (r.mol !== get().mol) sync(history.push(r.mol));
         set({ message: r.message });
@@ -841,7 +885,7 @@ export const useEditor = create<EditorState>((set, get) => {
     setAddElement: (addElement) => set({ addElement, addType: atomTypesFor(addElement)[0].id, tool: 'add' }),
     setBoxSelecting: (boxSelecting) => set({ boxSelecting }),
     setTransform: (transform) => set({ transform }),
-    requestFrame: () => set({ frameRequest: get().frameRequest + 1 }),
+    requestFrame: (atoms) => set({ frameRequest: get().frameRequest + 1, frameOn: atoms?.length ? atoms : null }),
     requestView: (dir) => set({ viewDir: dir, frameRequest: get().frameRequest + 1 }),
     say: (message) => set({ message }),
   };

@@ -39,18 +39,32 @@ export interface Segment {
 }
 
 /** Split each bond into two half-cylinders coloured by atom, with parallel tubes for double/triple bonds. */
-export function bondSegments(mol: Molecule, style: RenderStyle = 'ballstick', tint?: (string | null)[]): Segment[] {
-  const scale = BOND_SCALE[style] * useDisplay.getState().bondScale;
+export function bondSegments(mol: Molecule, style: RenderStyle = 'ballstick', tint?: (string | null)[], looks?: (RenderStyle | null)[]): Segment[] {
+  const bondScale = useDisplay.getState().bondScale;
   const out: Segment[] = [];
+  // neighbours of each atom, once (a scan of all bonds per bond is slow for proteins)
+  const adj: number[][] = mol.atoms.map(() => []);
+  for (const b of mol.bonds) {
+    adj[b.a]?.push(b.b);
+    adj[b.b]?.push(b.a);
+  }
+  void neighbors;
   mol.bonds.forEach((b, bond) => {
     const A = mol.atoms[b.a];
     const B = mol.atoms[b.b];
     if (!A || !B) return;
+    // each half takes its atom's look: none inside the cartoon, none for space filling
+    const la = looks ? looks[b.a] : style;
+    const lb = looks ? looks[b.b] : style;
+    if (!la || !lb) return;
+    const halfA = showsBonds(la);
+    const halfB = showsBonds(lb);
+    if (!halfA && !halfB) return;
     const dir = sub(B.position, A.position);
     const count = b.order === 3 ? 3 : b.order === 1 || b.order === 'dative' ? 1 : 2;
     // offset direction: in the plane of a neighbouring atom when there is one, so double bonds lie in the ring plane
     let off = perpendicular(dir);
-    const nb = neighbors(mol, b.a).find((j) => j !== b.b) ?? neighbors(mol, b.b).find((j) => j !== b.a);
+    const nb = adj[b.a].find((j) => j !== b.b) ?? adj[b.b].find((j) => j !== b.a);
     if (nb !== undefined) {
       const n = cross(dir, sub(mol.atoms[nb].position, A.position));
       if (Math.hypot(...n) > 1e-6) off = normalize(cross(n, dir));
@@ -64,9 +78,9 @@ export function bondSegments(mol: Molecule, style: RenderStyle = 'ballstick', ti
       const q: Vec3 = [B.position[0] + shift[0], B.position[1] + shift[1], B.position[2] + shift[2]];
       const mid: Vec3 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
       // aromatic: second tube thinner
-      const r = (b.order === 1.5 && k === 1 ? radius * 0.6 : radius) * scale * (b.fade ?? 1);
-      out.push({ from: p, to: mid, radius: r, color: tint?.[b.a] ?? atomColor(A.element), ends: [[b.a], [b.a, b.b]], bond });
-      out.push({ from: mid, to: q, radius: r, color: tint?.[b.b] ?? atomColor(B.element), ends: [[b.a, b.b], [b.b]], bond });
+      const r = (b.order === 1.5 && k === 1 ? radius * 0.6 : radius) * bondScale * (b.fade ?? 1);
+      if (halfA) out.push({ from: p, to: mid, radius: r * BOND_SCALE[la], color: tint?.[b.a] ?? atomColor(A.element), ends: [[b.a], [b.a, b.b]], bond });
+      if (halfB) out.push({ from: mid, to: q, radius: r * BOND_SCALE[lb], color: tint?.[b.b] ?? atomColor(B.element), ends: [[b.a, b.b], [b.b]], bond });
     });
   });
   return out;

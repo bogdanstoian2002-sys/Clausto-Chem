@@ -13,6 +13,33 @@ export interface Atom {
   frozen?: boolean;
   /** Hidden in the view (the outliner's eye, H / Alt+H). Still written to structure files. */
   hidden?: boolean;
+  /** How this atom is drawn when it differs from the view's style (one look per part of the molecule). Display only. */
+  look?: AtomLook;
+  /** Atom name from a PDB/mmCIF file or a .gjf with PDBName (CA, OD1, NZ…). */
+  name?: string;
+  /** The residue (amino acid, nucleotide, ligand, water, ion) this atom belongs to; the same object for all its atoms. */
+  res?: Residue;
+  /** ONIOM layer (H high, M medium, L low), written to the Gaussian input when any atom has one. */
+  layer?: 'H' | 'M' | 'L';
+}
+
+/** A way to draw part of a molecule: the usual styles, or the cartoon (helices, sheets and loops) of a protein chain. */
+export type AtomLook = 'ballstick' | 'spacefill' | 'tube' | 'wireframe' | 'cartoon';
+
+/** Residue information read from a PDB/mmCIF file (author numbering, as biochemists use it). */
+export interface Residue {
+  /** Three-letter name: HIS, HOH, ATP… */
+  name: string;
+  /** Residue number (the author's, e.g. His57 in chymotrypsin numbering). */
+  seq: number;
+  /** Chain identifier (A, B…). */
+  chain: string;
+  /** Insertion code (184A). */
+  icode?: string;
+  /** From a HETATM record (ligands, waters, ions, modified residues). */
+  het?: boolean;
+  /** Secondary structure: H helix, E strand (sheet); none for loops. */
+  ss?: 'H' | 'E';
 }
 
 export interface Bond {
@@ -32,6 +59,8 @@ export interface GaussianJob {
   multiplicity: number;
   /** Everything after the molecule specification, kept verbatim (connectivity, basis sets, ModRedundant...). */
   trailing: string;
+  /** ONIOM: charge of the high layer (the model system); the real system's charge is `charge`. */
+  modelCharge?: number;
 }
 
 /** A named set of atoms that moves as one rigid object in Object mode. */
@@ -58,13 +87,55 @@ export const defaultJob = (): GaussianJob => ({
 
 export const emptyMolecule = (): Molecule => ({ atoms: [], bonds: [], groups: [], job: defaultJob() });
 
+/** Residue names used for water in PDB files and simulation packages. */
+export const WATER_NAMES = new Set(['HOH', 'WAT', 'H2O', 'DOD', 'D2O', 'SOL', 'TIP', 'TIP3', 'TIP4', 'TIP5', 'T3P', 'T4P', 'SPC', 'SPCE']);
+
 /** Bond tolerance factor applied to the sum of covalent radii. */
 export const BOND_TOLERANCE = 1.15;
 
-/** Guess single bonds from interatomic distances. Dummy atoms never bond. O(n²), fine for a few thousand atoms. */
+/**
+ * Guess single bonds from interatomic distances. Dummy atoms never bond. Small molecules check every pair; big
+ * ones (proteins) only nearby atoms, through a grid of 3 Å cells. Atoms of different alternate locations or
+ * different PDB models never bond, nor do waters with anything else.
+ */
 export function perceiveBonds(atoms: Atom[], tolerance = BOND_TOLERANCE): Bond[] {
   const bonds: Bond[] = [];
   const radii = atoms.map((a) => (isDummySymbol(a.element) ? -1 : (element(a.element)?.covalentRadius ?? 0.77)));
+  if (atoms.length > 300) {
+    const cell = 3;
+    const grid = new Map<string, number[]>();
+    const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
+    const cellOf = (p: Vec3) => [Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell)];
+    atoms.forEach((a, i) => {
+      if (radii[i] < 0) return;
+      const k = key(...(cellOf(a.position) as [number, number, number]));
+      const list = grid.get(k);
+      if (list) list.push(i);
+      else grid.set(k, [i]);
+    });
+    const water = (a: Atom) => !!a.res && WATER_NAMES.has(a.res.name);
+    for (let i = 0; i < atoms.length; i++) {
+      if (radii[i] < 0) continue;
+      const [cx, cy, cz] = cellOf(atoms[i].position);
+      for (let dx = -1; dx <= 1; dx++)
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dz = -1; dz <= 1; dz++) {
+            const list = grid.get(key(cx + dx, cy + dy, cz + dz));
+            if (!list) continue;
+            for (const j of list) {
+              if (j <= i) continue;
+              const d = distance(atoms[i].position, atoms[j].position);
+              if (!(d > 0.1 && d <= (radii[i] + radii[j]) * tolerance)) continue;
+              const ri = atoms[i].res;
+              const rj = atoms[j].res;
+              // a water's O–H only within the same water
+              if ((water(atoms[i]) || water(atoms[j])) && (ri?.seq !== rj?.seq || ri?.chain !== rj?.chain || ri?.name !== rj?.name)) continue;
+              bonds.push({ a: i, b: j, order: 1 });
+            }
+          }
+    }
+    return bonds.sort((p, q) => p.a - q.a || p.b - q.b);
+  }
   for (let i = 0; i < atoms.length; i++) {
     if (radii[i] < 0) continue;
     for (let j = i + 1; j < atoms.length; j++) {
@@ -164,22 +235,31 @@ export function moleculeFromAtoms(atoms: Atom[], job: Partial<GaussianJob> = {})
 
 /** Connected pieces of the molecule (separate molecules, ions, solvent), each as a list of atom indices. */
 export function components(mol: Molecule): number[][] {
-  const seen = new Set<number>();
+  const hit = componentCache.get(mol.bonds);
+  if (hit && hit.n === mol.atoms.length) return hit.out.map((c) => [...c]);
+  const adj: number[][] = mol.atoms.map(() => []);
+  for (const b of mol.bonds) {
+    adj[b.a]?.push(b.b);
+    adj[b.b]?.push(b.a);
+  }
+  const seen = new Uint8Array(mol.atoms.length);
   const out: number[][] = [];
   for (let s = 0; s < mol.atoms.length; s++) {
-    if (seen.has(s)) continue;
+    if (seen[s]) continue;
     const comp: number[] = [];
     const stack = [s];
-    seen.add(s);
+    seen[s] = 1;
     while (stack.length) {
       const i = stack.pop()!;
       comp.push(i);
-      for (const j of neighbors(mol, i)) if (!seen.has(j)) (seen.add(j), stack.push(j));
+      for (const j of adj[i]) if (!seen[j]) (seen[j] = 1, stack.push(j));
     }
     out.push(comp.sort((a, b) => a - b));
   }
-  return out;
+  componentCache.set(mol.bonds, { n: mol.atoms.length, out });
+  return out.map((c) => [...c]);
 }
+const componentCache = new WeakMap<Bond[], { n: number; out: number[][] }>();
 
 /** Hill formula (C first, then H, then alphabetical) of a set of atoms; dummies are skipped. */
 export function formula(mol: Molecule, indices: number[]): string {
@@ -234,7 +314,7 @@ export function sameApartFromHidden(a: Molecule, b: Molecule): boolean {
   if (a.bonds !== b.bonds || a.job !== b.job || a.groups !== b.groups || a.atoms.length !== b.atoms.length) return false;
   return a.atoms.every((x, i) => {
     const y = b.atoms[i];
-    return x === y || (x.element === y.element && x.position === y.position && !!x.frozen === !!y.frozen);
+    return x === y || (x.element === y.element && x.position === y.position && !!x.frozen === !!y.frozen && x.layer === y.layer);
   });
 }
 

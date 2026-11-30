@@ -19,3 +19,7 @@ export * from './orbitals';
 export * from './potential';
 export * from './show';
 export * from './rmsd';
+export * from './residues';
+export * from './secondary';
+export * from './biobonds';
+export * from './pocket';

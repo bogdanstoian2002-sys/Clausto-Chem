@@ -49,6 +49,7 @@ export const CHAPTERS: TourChapter[] = [
   { id: 'uv', title: 'UV-Vis spectrum', about: 'Excited states, what H→L means, the orbitals behind a band' },
   { id: 'orbitals', title: 'Orbitals and surfaces', about: 'The orbital list, densities, the isovalue' },
   { id: 'animate', title: 'Animate', about: 'An optimization from first to last step, vibrations, videos' },
+  { id: 'protein', title: 'Proteins from the PDB', about: 'Cartoon, waters, the active site, residue search, docking the ligand with the broom, pocket calculations' },
   { id: 'more', title: 'Handy extras', about: 'Side by side, the panel, shortcuts, where to find this again' },
 ];
 
@@ -543,6 +544,109 @@ export const STEPS: TourStep[] = [
     target: '#anim-source',
     side: 'left',
     enter: () => ed().setMode(null),
+  },
+  // ---------- proteins ----------
+  {
+    id: 'protein-open',
+    chapter: 'protein',
+    title: 'Open a structure from the PDB',
+    text: 'Clausto reads **.pdb**, **.ent** and **.cif** files straight from the Protein Data Bank: drop one in, or use **Open**. No separate mode and nothing to set up, it just sees that the file holds a protein.\n\nWe will use **trypsin (1GBT)**, a digestive enzyme caught with a substrate bound to it.\n\nWhat Clausto works out while reading: the chains, every residue with the author\u2019s own numbering (His57, Ser195\u2026), helices and sheets, which groups are ligands, ions or waters, and the bond orders of the amino acids and the ligand.',
+    enter: () => showSideTab('build'),
+    task: 'Open the trypsin sample',
+    done: () => ed().fileName === 'trypsin-1gbt.cif',
+    doIt: { label: 'Open it for me', run: () => showSample('trypsin-1gbt.cif') },
+  },
+  {
+    id: 'protein-cartoon',
+    chapter: 'protein',
+    title: 'The cartoon: helices, sheets and loops',
+    text: 'A protein opens the way a biochemist expects it: the chains as a **cartoon** (spiral ribbons for \u03b1-helices, flat arrows for \u03b2-sheets, thin tubes for loops), ligands and ions as balls and sticks, waters hidden.\n\n**Cartoon** sits in the style bar with Ball & stick, Space fill, Tube and Wire, so it is simply another way of looking. In the Protein panel you can colour it by **helix/sheet/loop**, by **chain** (for a structure with several) or as a **rainbow** from one end of the chain to the other.\n\nClicking a ribbon selects that residue.',
+    target: '#style-cartoon',
+    side: 'top',
+    enter: async () => {
+      await showSample('trypsin-1gbt.cif');
+      showSideTab('build');
+    },
+  },
+  {
+    id: 'protein-panel',
+    chapter: 'protein',
+    title: 'The Protein panel',
+    text: 'This panel appears by itself for a protein or nucleic acid, and is gone again for an ordinary molecule.\n\nAt the top: the chains and their first and last residue, how many residues are in helices and sheets, and the **charge at pH 7** (Asp and Glu negative, Lys and Arg positive, His neutral, plus the chain ends).\n\n**Show** switches whole classes on and off: the crystal **waters** (hidden to start with, because they are usually in the way), the **ligands**, the **ions**.',
+    target: '#bio-panel',
+    side: 'left',
+    enter: () => showSideTab('build'),
+    task: 'Show the waters',
+    done: () => !ed().mol.atoms.some((a, i) => a.hidden && a.res?.name === 'HOH' && i < ed().mol.atoms.length),
+    doIt: { label: 'Show them for me', run: () => press('#toggle-waters') },
+  },
+  {
+    id: 'protein-search',
+    chapter: 'protein',
+    title: 'Finding a residue by name and number',
+    text: 'Biochemists name the parts of a protein by residue, not by atom number. **Ctrl+F** takes any of these and selects the residue, with the view zoomed onto it:\n\n\u2022 `His 57`, `HIS57`, `histidine 57` or `H57`\n\u2022 `Ser195`, `A:Asp102`, `Tyr184A` (an insertion code)\n\u2022 `chain A`, or just `Trp` for every tryptophan\n\nThe numbering is the one in the file, so **His57** here really is the His57 of the chymotrypsin numbering everyone quotes.\n\nMeasurements name their atoms the same way: pick two atoms and you read *His57 NE2 \u2013 Ser195 OG*, not *N23 \u2013 O41*.',
+    target: '#palette-input, [cmdk-input]',
+    side: 'bottom',
+    enter: () => {
+      before = ed().mol;
+      press('.searchbox, button[aria-label="Search"]');
+    },
+    task: 'Search for histidine 57',
+    done: () => ed().selection.length > 0 && ed().selection.every((i) => ed().mol.atoms[i]?.res?.seq === 57),
+    doIt: {
+      label: 'Find it for me',
+      run: () => {
+        const g = ed().mol.atoms.flatMap((a, i) => (a.res?.seq === 57 && a.res?.name === 'HIS' ? [i] : []));
+        ed().setSelection(g);
+        ed().requestFrame(g);
+      },
+    },
+  },
+  {
+    id: 'protein-site',
+    chapter: 'protein',
+    title: 'The active site: everything within a radius',
+    text: 'Most of a protein is scaffolding. **Active site** keeps only what is near the part you care about.\n\n**Around** picks the centre: a ligand, something you built by hand, or the selection. **Radius** takes a slider or a typed number, and the site grows to **whole residues**, the way a computational biochemist cuts a pocket.\n\nThe list under it is every residue within that radius, nearest first; click one to select and frame it. **Show only the site** hides the rest, and **Keep the cartoon of the rest** leaves the ribbon around it so you still see where you are.',
+    target: '[data-tour="active-site"]',
+    side: 'left',
+    task: 'Switch on “Show only the site”',
+    done: () => !!visible('#site-only:checked'),
+    doIt: { label: 'Show it for me', run: () => press('#site-only') },
+  },
+  {
+    id: 'protein-mixed',
+    chapter: 'protein',
+    title: 'A different look for each part',
+    text: 'The ten residues you care about can be balls and sticks while the other two hundred stay a cartoon, in the same window.\n\n\u2022 **Balls & sticks for the site** does exactly that for the pocket.\n\u2022 Select anything (an atom, a residue, a chain) and right-click the view: **Draw the selection as** \u2192 balls and sticks, space fill, tube, wire, cartoon, or back to the view\u2019s own style.\n\u2022 **Residue labels** writes His57, Ser195, GBS 704 on the parts drawn as atoms.\n\nThe style bar still sets the style for everything that has no look of its own.',
+    target: '#site-ballstick',
+    side: 'left',
+    doIt: { label: 'Do it for me', run: () => press('#site-ballstick') },
+  },
+  {
+    id: 'protein-broom',
+    chapter: 'protein',
+    title: 'The broom fits the ligand into the pocket',
+    text: 'On a protein the broom does not try to clean up all four thousand atoms, which would take far too long and wreck the crystal structure. It **fits the ligand into the pocket and holds the protein still**.\n\nWhat moves: the selection if you made one, otherwise a molecule you placed by hand, otherwise the ligand. The pocket atoms stay where they are but take full part, so the answer has to make sense with the residues around it.\n\nThe score is an **empirical docking score** in the style of AutoDock Vina (shape, repulsion, hydrophobic contact, hydrogen bonds) together with **UFF** for the ligand\u2019s own shape. A badly placed molecule is searched into the pocket first; one already sitting in it is only tidied.\n\nThe message afterwards gives the score before and after, the hydrogen bonds it made (with the residues named) and how far the molecule moved.\n\n**Let the side chains around it move too** frees the side chains within 4.5 \u00c5, for induced fit.',
+    target: 'button[aria-label="Clean (broom)"]',
+    side: 'right',
+    enter: async () => {
+      await showSample('bromodomain-4cup.cif');
+      showSideTab('build');
+      ed().clearSelection();
+      before = ed().mol;
+    },
+    task: 'Press the broom',
+    done: () => !ed().busy && !!before && ed().mol !== before && /pocket|score/i.test(ed().message),
+    doIt: { label: 'Fit it for me', run: () => ed().runBroom() },
+  },
+  {
+    id: 'protein-calc',
+    chapter: 'protein',
+    title: 'Setting up a calculation on the pocket',
+    text: 'You rarely run a whole protein through Gaussian. Two usual ways out, both set up from here:\n\n\u2022 **Cut out a cluster model**: the site is cut out of the protein and every bond that was cut is capped with a hydrogen along the same direction. The atoms at the cuts are frozen, so the model keeps the shape the protein gave it. It opens in a new tab as a .gjf with a sensible route (B3LYP-D3/6-31G(d,p), CPCM with \u03b5 \u2248 4 for the protein interior) and the charge worked out from the charged groups that were kept.\n\n\u2022 **Set up ONIOM**: the pocket stays at the high level (DFT) and the rest of the protein at a low one (PM6, PM7 or UFF), with link atoms written for you and everything beyond a radius frozen. Gaussian gets the layers, both charges and the residue names.\n\nAlso here: **Add hydrogens (pH 7)**, which crystal structures need, and **Freeze all but the site**, so an optimization moves only the pocket.\n\nHidden atoms are left out, so what you see is what gets calculated.',
+    target: '[data-tour="site-calc"]',
+    side: 'left',
+    enter: () => showSideTab('build'),
   },
   // ---------- extras ----------
   {

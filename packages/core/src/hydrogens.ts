@@ -1,4 +1,4 @@
-import { type BondOrder, type Molecule, addAtom, deleteAtoms, idealBondLength, neighbors } from './molecule';
+import { type BondOrder, type Molecule, deleteAtoms, idealBondLength, neighbors } from './molecule';
 import { type Geometry, siteVectors } from './atomtypes';
 import { type Vec3, add, cross, dot, normalize, perpendicular, scale, sub } from './vec';
 
@@ -55,42 +55,68 @@ function newBondDirections(u: Vec3[], k: number, geom: Geometry, hint?: Vec3): V
  * triple bond or two doubles. Only the atoms in `only` are filled when it is given. Metals are left alone, and so
  * is a halogen with no bonds (likely a halide ion). New H atoms are added at the end, so existing indices stay.
  */
-export function addHydrogens(mol: Molecule, only?: number[]): { mol: Molecule; added: number } {
+export function addHydrogens(mol: Molecule, only?: number[], opts: { valence?: Map<number, number> } = {}): { mol: Molecule; added: number } {
   const scope = only?.length ? new Set(only) : null;
+  // bonds of each atom, kept up to date as hydrogens are added (a scan of every bond per atom is slow for proteins)
+  const bondsOf = new Map<number, Molecule['bonds']>();
+  for (const b of mol.bonds) {
+    (bondsOf.get(b.a) ?? bondsOf.set(b.a, []).get(b.a)!).push(b);
+    (bondsOf.get(b.b) ?? bondsOf.set(b.b, []).get(b.b)!).push(b);
+  }
+  const atoms = [...mol.atoms];
+  const bonds = [...mol.bonds];
+  const named = new Map<number, number>();
   // one atom at a time, so later atoms line up with the hydrogens already placed on their neighbours
-  let next = mol;
   let added = 0;
-  for (let i = 0; i < mol.atoms.length; i++) {
-    const a = mol.atoms[i];
+  const n0 = mol.atoms.length;
+  for (let i = 0; i < n0; i++) {
+    const a = atoms[i];
     if (scope && !scope.has(i)) continue;
-    const valence = VALENCE[a.element];
+    const valence = opts.valence?.get(i) ?? VALENCE[a.element];
     if (!valence) continue;
-    const bonds = next.bonds.filter((b) => b.a === i || b.b === i);
-    if (!bonds.length && valence === 1) continue;
-    const used = Math.round(bonds.reduce((s, b) => s + bondWeight(b.order), 0));
+    const own = bondsOf.get(i) ?? [];
+    if (!own.length && valence === 1) continue;
+    const used = Math.round(own.reduce((s, b) => s + bondWeight(b.order), 0));
     if (used >= valence) continue;
-    const triple = bonds.some((b) => b.order === 3);
-    const doubles = bonds.filter((b) => b.order === 2).length;
-    const aromatic = bonds.some((b) => b.order === 1.5);
-    const geom: Geometry = triple || doubles >= 2 ? 'linear' : doubles || aromatic ? 'trigonal' : 'tetrahedral';
-    const nb = bonds.map((b) => (b.a === i ? b.b : b.a));
+    const triple = own.some((b) => b.order === 3);
+    const doubles = own.filter((b) => b.order === 2).length;
+    const aromatic = own.some((b) => b.order === 1.5);
+    const nb = own.map((b) => (b.a === i ? b.b : b.a));
+    // an amide or aniline N is flat: next to a C=O, C=N or an aromatic ring
+    const conjugatedN =
+      a.element === 'N' && valence === 3 && nb.length >= 1 && nb.some((j) => (bondsOf.get(j) ?? []).some((b) => (b.order === 2 || b.order === 1.5) && b.a !== i && b.b !== i));
+    const geom: Geometry = triple || doubles >= 2 ? 'linear' : doubles || aromatic || conjugatedN ? 'trigonal' : 'tetrahedral';
     const k = Math.min(valence - used, siteVectors(geom).length - nb.length);
     if (k <= 0) continue;
     const p = a.position;
-    const u = nb.map((j) => normalize(sub(next.atoms[j].position, p)));
+    const u = nb.map((j) => normalize(sub(atoms[j].position, p)));
     let hint: Vec3 | undefined;
     if (nb.length === 1) {
       const j = nb[0];
-      const q = neighbors(next, j).find((x) => x !== i);
-      if (q !== undefined) hint = sub(next.atoms[j].position, next.atoms[q].position);
+      const other = (bondsOf.get(j) ?? []).map((b) => (b.a === j ? b.b : b.a)).find((x) => x !== i);
+      if (other !== undefined) hint = sub(atoms[j].position, atoms[other].position);
     }
     const len = idealBondLength(a.element, 'H');
     for (const d of newBondDirections(u, k, geom, hint)) {
-      next = addAtom(next, { element: 'H', position: add(p, scale(d, len)) }, i);
+      const h: Molecule['atoms'][number] = { element: 'H', position: add(p, scale(d, len)) };
+      if (a.res) {
+        // PDB-style name: H on N is H, on CA HA, on OG HG…, numbered when there are several
+        const count = (named.get(i) ?? 0) + 1;
+        named.set(i, count);
+        const base = a.name === 'N' ? 'H' : `H${(a.name ?? a.element).slice(1)}`;
+        h.res = a.res;
+        h.name = k > 1 ? `${base}${count}` : base;
+      }
+      const hi = atoms.length;
+      atoms.push(h);
+      const b = { a: i, b: hi, order: 1 as BondOrder };
+      bonds.push(b);
+      (bondsOf.get(i) ?? bondsOf.set(i, []).get(i)!).push(b);
+      bondsOf.set(hi, [b]);
       added++;
     }
   }
-  return { mol: next, added };
+  return { mol: added ? { ...mol, atoms, bonds } : mol, added };
 }
 
 /** Delete hydrogens: all of them, or (with `only`) the selected ones and those bonded to selected atoms. */

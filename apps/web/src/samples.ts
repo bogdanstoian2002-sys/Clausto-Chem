@@ -14,6 +14,7 @@ export const SAMPLES: { name: string; xyz: string }[] = [
 
 const PYSCF = 'Computed with PySCF for Clausto, in the layout of a Gaussian file (not a Gaussian run).';
 const GOODVIBES = 'A real Gaussian output from the GoodVibes examples (MIT licence, © 2017 Robert Paton).';
+const PDB = (id: string) => `From the Protein Data Bank, entry ${id} (wwPDB data are free to use, CC0).`;
 
 /**
  * Finished calculations to explore, fetched only when opened (docs/samples/README.md says where each comes from).
@@ -23,7 +24,7 @@ const GOODVIBES = 'A real Gaussian output from the GoodVibes examples (MIT licen
 export interface ResultSample {
   name: string;
   file: string;
-  group: 'orbitals' | 'results';
+  group: 'orbitals' | 'results' | 'proteins';
   what: string;
   credit: string;
   load: () => Promise<string>;
@@ -59,6 +60,22 @@ export const RESULT_SAMPLES: ResultSample[] = [
     load: () => import('./sample-files/p-nitroaniline-uv-vis.log?raw').then((m) => m.default),
     orbitals: { file: 'p-nitroaniline-uv-vis.fchk', load: () => import('./sample-files/p-nitroaniline-uv-vis.fchk?raw').then((m) => m.default) },
   },
+  {
+    name: 'Trypsin caught mid-reaction (1GBT)',
+    file: 'trypsin-1gbt.cif',
+    group: 'proteins',
+    what: 'The catalytic triad His57, Asp102, Ser195 with the substrate bound to Ser195; helices, sheets, a Ca²⁺ ion and 117 waters',
+    credit: PDB('1GBT'),
+    load: () => import('./sample-files/trypsin-1gbt.cif?raw').then((m) => m.default),
+  },
+  {
+    name: 'Bromodomain with a fragment in its pocket (4CUP)',
+    file: 'bromodomain-4cup.cif',
+    group: 'proteins',
+    what: 'A small molecule (ZYB) sitting in the pocket of the BAZ2B bromodomain, a bundle of α-helices',
+    credit: PDB('4CUP'),
+    load: () => import('./sample-files/bromodomain-4cup.cif?raw').then((m) => m.default),
+  },
 ];
 
 /** The bundled checkpoint of a sample output, by the output's file name. */
@@ -67,6 +84,7 @@ export const sampleOrbitals = (fileName: string) => RESULT_SAMPLES.find((r) => r
 export const SAMPLE_GROUPS = [
   { group: 'orbitals', label: 'Orbitals to explore (.fchk)' },
   { group: 'results', label: 'Results to explore (.log)' },
+  { group: 'proteins', label: 'Proteins from the PDB (.cif)' },
 ] as const;
 
 /** Open one of the finished calculations in a new tab, as if the file had been opened. */

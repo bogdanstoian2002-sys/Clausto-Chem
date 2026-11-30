@@ -1,12 +1,19 @@
 import React, { Fragment, useEffect, useRef, useState } from 'react';
-import { Viewport, useDisplay, useEditor, useMoveOptions } from '@clausto/viewport';
+import { Viewport, cartoonOn, useDisplay, useEditor, useMoveOptions } from '@clausto/viewport';
 import {
   ELEMENTS,
   FRAGMENTS,
   MOVE_SCOPES,
   MOVE_SCOPE_LABEL,
   angleDeg,
+  atomLabel,
   dihedralDeg,
+  isBiomolecule,
+  residueGroups,
+  residueLabel,
+  residueOf,
+  type AtomLook,
+  type Molecule,
   distance,
   extractAtoms,
   findBond,
@@ -22,6 +29,7 @@ import {
 import { parseXyz, writeByFormat, type WriteFormat } from '@clausto/io';
 import { Results } from './Results';
 import { Outliner } from './Outliner';
+import { BioPanel } from './BioPanel';
 import { SearchPalette } from './SearchPalette';
 import { Animator } from './Animator';
 import { baseName, saveFile, saveMolecule } from './save';
@@ -219,6 +227,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
               ['xyz', '.xyz'],
               ['mol', '.mol (MDL)'],
               ['sdf', '.sdf'],
+              ['pdb', '.pdb (Protein Data Bank)'],
             ] as const
           ).map(([fmt, label]) => (
             <DropdownMenuItem key={fmt} disabled={!hasAtoms} onSelect={() => save(fmt)}>
@@ -482,6 +491,7 @@ function StageMenu() {
         <DropdownMenuItem onSelect={() => void pasteAtoms()}>
           <ClipboardPasteIcon /> Paste atoms <DropdownMenuShortcut>Ctrl V</DropdownMenuShortcut>
         </DropdownMenuItem>
+        {s.selection.length > 0 && <LookMenuItems />}
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Show</DropdownMenuLabel>
         <ViewToggles />
@@ -512,6 +522,66 @@ function StageMenu() {
         <SplitMenuItems />
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+const polymerAtoms = (mol: Molecule) =>
+  residueGroups(mol)
+    .filter((g) => g.kind === 'protein' || g.kind === 'nucleic')
+    .flatMap((g) => g.atoms);
+const chainsAsCartoon = (mol: Molecule) => isBiomolecule(mol) && cartoonOn(mol, polymerAtoms(mol));
+
+/**
+ * Right-click menu: draw the selection its own way (balls and sticks in a cartoon protein, a space-filling ligand in a
+ * wireframe…), and for residues select the whole residue or chain.
+ */
+function LookMenuItems() {
+  const s = useEditor.getState();
+  const sel = s.selection;
+  const bio = isBiomolecule(s.mol);
+  const looks: [AtomLook | null, string][] = [
+    ['ballstick', 'Balls & sticks'],
+    ['spacefill', 'Space fill'],
+    ['tube', 'Tube'],
+    ['wireframe', 'Wire'],
+    ...(bio ? ([['cartoon', 'Cartoon']] as [AtomLook, string][]) : []),
+    [null, 'Like the rest of the view'],
+  ];
+  const groups = [...new Set(sel.map((i) => residueOf(s.mol, i)).filter((g) => !!g))];
+  const chains = [...new Set(groups.map((g) => g!.res.chain))];
+  return (
+    <>
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger id="show-as">
+          <PaletteIcon /> Draw the selection as
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent>
+          {looks.map(([look, label]) => (
+            <DropdownMenuItem key={label} onSelect={() => s.setLook(sel, look)}>
+              {label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
+      {groups.length > 0 && (
+        <DropdownMenuItem onSelect={() => s.setSelection(groups.flatMap((g) => g!.atoms))}>
+          <MousePointer2Icon /> Select the whole residue{groups.length === 1 ? ` (${residueLabel(groups[0]!.res)})` : 's'}
+        </DropdownMenuItem>
+      )}
+      {chains.length === 1 && bio && (
+        <DropdownMenuItem
+          onSelect={() =>
+            s.setSelection(
+              residueGroups(s.mol)
+                .filter((g) => g.res.chain === chains[0] && (g.kind === 'protein' || g.kind === 'nucleic'))
+                .flatMap((g) => g.atoms),
+            )
+          }
+        >
+          <MousePointer2Icon /> Select chain {chains[0].trim() || '(no id)'}
+        </DropdownMenuItem>
+      )}
+    </>
   );
 }
 
@@ -604,7 +674,20 @@ function ViewOverlay() {
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3 @container">
         <div className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-border bg-card/85 p-1 shadow-lg backdrop-blur">
-          <ToggleGroup type="single" value={s.style} onValueChange={(v) => v && s.setStyle(v as typeof s.style)} aria-label="Display style">
+          <ToggleGroup
+            type="single"
+            value={chainsAsCartoon(s.mol) ? 'cartoon' : s.style}
+            onValueChange={(v) => {
+              if (v === 'cartoon') s.setLook(polymerAtoms(s.mol), 'cartoon');
+              else if (v) s.setStyle(v as typeof s.style);
+            }}
+            aria-label="Display style"
+          >
+            {isBiomolecule(s.mol) && (
+              <ToggleGroupItem value="cartoon" id="style-cartoon" title="Cartoon: helices, sheets and loops for the chains; ligands keep their style">
+                Cartoon
+              </ToggleGroupItem>
+            )}
             <ToggleGroupItem value="ballstick" title="Ball and stick (1)"><span className="@xl:hidden">Ball</span><span className="@max-xl:hidden">Ball & stick</span></ToggleGroupItem>
             <ToggleGroupItem value="spacefill" title="Space filling (2)"><span className="@xl:hidden">Fill</span><span className="@max-xl:hidden">Space fill</span></ToggleGroupItem>
             <ToggleGroupItem value="tube" title="Tubes / licorice (3)">Tube</ToggleGroupItem>
@@ -636,7 +719,7 @@ function ViewOverlay() {
             </PopoverContent>
           </Popover>
           <Tip label="Frame the molecule" shortcut="Home" side="top">
-            <Button variant="ghost" size="icon-sm" onClick={s.requestFrame} aria-label="Frame">
+            <Button variant="ghost" size="icon-sm" onClick={() => s.requestFrame()} aria-label="Frame">
               <FocusIcon />
             </Button>
           </Tip>
@@ -724,7 +807,7 @@ function Measurements() {
   const sel = useEditor((s) => s.selection);
   const setInternal = useEditor((s) => s.setInternal);
   const p = sel.map((i) => mol.atoms[i]?.position).filter(Boolean);
-  const label = (i: number) => `${mol.atoms[i]?.element}${i + 1}`;
+  const label = (i: number) => (mol.atoms[i]?.res ? atomLabel(mol, i).replace(' ', '\u00a0') : `${mol.atoms[i]?.element}${i + 1}`);
   let kind = '';
   let value = NaN;
   if (sel.length === 2 && p.length === 2) [kind, value] = ['Distance', distance(p[0], p[1])];
@@ -1032,6 +1115,7 @@ function SidePanel({ tab, setTab, canHide = false }: { tab: string; setTab: (t: 
       <div className="panel min-h-0 flex-1 overflow-y-auto">
         <TabsContent value="build" forceMount className="data-[state=inactive]:hidden">
           <Outliner />
+          <BioPanel />
           <Measurements />
           <JobPanel />
         </TabsContent>
@@ -1214,7 +1298,7 @@ function FullApp() {
         <input
           ref={fileInput}
           type="file"
-          accept=".xyz,.gjf,.com,.mol,.sdf,.log,.out,.cube,.cub,.fchk,.fch"
+          accept=".xyz,.gjf,.com,.mol,.sdf,.pdb,.ent,.cif,.log,.out,.cube,.cub,.fchk,.fch"
           hidden
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -1244,7 +1328,7 @@ function FullApp() {
           </div>
           <SplitPane />
           {!narrow && <ShowPanelTab />}
-          {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com, .mol/.sdf, Gaussian .log, .fchk or .cube file (or several .log files to compare them)</div>}
+          {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com, .mol/.sdf, .pdb/.cif, Gaussian .log, .fchk or .cube file (or several .log files to compare them)</div>}
         </main>
         {narrow ? (
           <Drawer.Root open={drawer} onOpenChange={setDrawer}>

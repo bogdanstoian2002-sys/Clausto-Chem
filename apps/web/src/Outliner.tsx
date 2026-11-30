@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { atomColor, useDisplay, useEditor } from '@clausto/viewport';
-import { components, createGroup, formula, fuzzyScore, groupOf, type Molecule } from '@clausto/core';
-import { ChevronRightIcon, EyeIcon, EyeOffIcon, FolderPlusIcon, HexagonIcon, LayersIcon, PackageIcon, PencilIcon, Trash2Icon, UngroupIcon, MousePointer2Icon } from 'lucide-react';
+import { bioSummary, components, createGroup, formula, fuzzyScore, groupOf, residueFullName, residueLabel, type Molecule } from '@clausto/core';
+import { ChevronRightIcon, DropletsIcon, EyeIcon, EyeOffIcon, FolderPlusIcon, HexagonIcon, LayersIcon, LinkIcon, PackageIcon, PencilIcon, Trash2Icon, UngroupIcon, MousePointer2Icon } from 'lucide-react';
 import { cn } from './lib/utils';
 import {
   DropdownMenu,
@@ -31,6 +31,10 @@ interface Node {
   children: Node[];
   groupIndex?: number;
   atom?: number;
+  /** Rows of a structure from the PDB: a chain, a residue, the waters, the ions. */
+  bio?: 'chain' | 'residue' | 'waters' | 'ions';
+  /** Shown after the name, dimmed (the residue's full name, how many residues…). */
+  note?: string;
 }
 
 /** H1, H2, C1…: atoms numbered per element in file order. */
@@ -56,6 +60,57 @@ function buildTree(mol: Molecule, fileName: string): { root: Node; names: string
   }));
   const loose = mol.atoms.flatMap((_, i) => (groupOf(mol, i) < 0 ? [i] : []));
   const looseSet = new Set(loose);
+  if (mol.atoms.some((a) => a.res)) {
+    // a structure from the PDB: chains of residues, ligands, ions, waters (atoms named CA, NE2…)
+    const bioAtom = (i: number): Node => ({ kind: 'atom', key: `atom:${i}`, name: mol.atoms[i].name ?? names[i], atoms: [i], children: [], atom: i });
+    const residueNode = (g: { key: string; res: Parameters<typeof residueLabel>[0]; atoms: number[] }, note?: string): Node => {
+      const own = g.atoms.filter((i) => looseSet.has(i));
+      return { kind: 'molecule', key: `res:${g.key}`, name: residueLabel(g.res), note: note ?? residueFullName(g.res.name), atoms: own, children: own.map(bioAtom), bio: 'residue' };
+    };
+    const sum = bioSummary(mol);
+    const out: Node[] = [];
+    for (const c of sum.chains) {
+      const residues = c.residues.map((g) => residueNode(g)).filter((n) => n.atoms.length);
+      if (!residues.length) continue;
+      out.push({ kind: 'molecule', key: `chain:${c.id}`, name: `Chain ${c.id}`, note: `${c.residues.length} ${c.kind === 'nucleic' ? 'nucleotides' : 'residues'}`, atoms: residues.flatMap((r) => r.atoms), children: residues, bio: 'chain' });
+    }
+    for (const g of sum.ligands) {
+      const n = residueNode(g, 'ligand');
+      if (n.atoms.length) out.push(n);
+    }
+    const ions = sum.ions.map((g) => residueNode(g, 'ion')).filter((n) => n.atoms.length);
+    if (ions.length) out.push({ kind: 'molecule', key: 'ions', name: 'Ions', note: `${ions.length}`, atoms: ions.flatMap((n) => n.atoms), children: ions, bio: 'ions' });
+    const waterAtoms: number[] = [];
+    for (const c of components(mol)) if (c.every((i) => mol.atoms[i].res && /^(HOH|WAT|H2O|DOD|SOL|TIP3?|SPC)$/i.test(mol.atoms[i].res!.name))) waterAtoms.push(...c.filter((i) => looseSet.has(i)));
+    if (waterAtoms.length) {
+      const waterRes = new Map<string, number[]>();
+      for (const i of waterAtoms) {
+        const r = mol.atoms[i].res!;
+        const k = `${r.chain}|${r.seq}`;
+        (waterRes.get(k) ?? waterRes.set(k, []).get(k)!).push(i);
+      }
+      out.push({
+        kind: 'molecule',
+        key: 'waters',
+        name: 'Waters',
+        note: `${waterRes.size}`,
+        atoms: waterAtoms,
+        children: [...waterRes.values()].map((atoms) => {
+          const r = mol.atoms[atoms[0]].res!;
+          return atoms.length === 1 ? { ...bioAtom(atoms[0]), name: `${residueLabel(r)} ${mol.atoms[atoms[0]].name ?? 'O'}` } : { kind: 'molecule' as const, key: `res:${r.chain}|${r.seq}|water`, name: residueLabel(r), atoms, children: atoms.map(bioAtom), bio: 'residue' as const };
+        }),
+        bio: 'waters',
+      });
+    }
+    // atoms without residue (built or added by hand): one entry per molecule, as for other files
+    const handMade = components(mol).map((c) => c.filter((i) => looseSet.has(i) && !mol.atoms[i].res)).filter((c) => c.length);
+    for (const c of handMade) {
+      const f = formula(mol, c) || 'X';
+      out.push({ kind: 'molecule', key: `mol:${f}@${c[0]}`, name: f, note: 'added', atoms: c, children: c.map(atomNode) });
+    }
+    const root: Node = { kind: 'scene', key: 'scene', name: fileName, atoms: mol.atoms.map((_, i) => i), children: [...groups, ...out] };
+    return { root, names: mol.atoms.map((a, i) => (a.res ? `${residueLabel(a.res)} ${a.name ?? names[i]}` : names[i])) };
+  }
   // several separate molecules: their ungrouped atoms get one (automatic) entry each
   const pieces = components(mol)
     .map((c) => ({ c, own: c.filter((i) => looseSet.has(i)) }))
@@ -166,6 +221,8 @@ export function Outliner() {
   const icon = (n: Node) => {
     if (n.kind === 'scene') return <LayersIcon className="size-3.5 text-muted-foreground" />;
     if (n.kind === 'group') return <PackageIcon className="size-3.5 text-foreground/80" />;
+    if (n.bio === 'chain') return <LinkIcon className="size-3.5 text-primary/80" />;
+    if (n.bio === 'waters') return <DropletsIcon className="size-3.5 text-sky-400/80" />;
     if (n.kind === 'molecule') return <HexagonIcon className="size-3.5 text-muted-foreground" />;
     const e = mol.atoms[n.atom!].element;
     return <span className="ol-dot" style={{ background: atomColor(e) }} />;
@@ -291,6 +348,7 @@ export function Outliner() {
                 <span className={cn('ol-name', n.kind === 'scene' && 'font-medium')}>
                   {label(n)}
                   {n.kind === 'molecule' && aliases[n.key] && <span className="text-muted-foreground"> · {n.name}</span>}
+                  {n.note && <span className="text-muted-foreground"> · {n.note}</span>}
                 </span>
               )}
               <span className="ol-meta">{isAtom ? n.atom! + 1 : n.atoms.length}</span>

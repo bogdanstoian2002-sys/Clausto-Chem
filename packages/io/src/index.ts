@@ -2,13 +2,15 @@ import type { Molecule } from '@clausto/core';
 import { parseXyz, writeXyz } from './xyz';
 import { parseGaussianInput, writeGaussianInput } from './gaussian-input';
 import { parseMolfile, writeMolfile, writeSdf } from './molfile';
+import { parseCif, parsePdb, writePdb } from './pdb';
 
 export * from './xyz';
 export * from './gaussian-input';
 export * from './molfile';
 export * from './paste';
+export * from './pdb';
 
-export const SUPPORTED_EXTENSIONS = ['.xyz', '.gjf', '.com', '.mol', '.sdf'] as const;
+export const SUPPORTED_EXTENSIONS = ['.xyz', '.gjf', '.com', '.mol', '.sdf', '.pdb', '.ent', '.cif'] as const;
 
 /** Parse by file name extension. */
 export function parseByName(name: string, text: string): Molecule {
@@ -16,14 +18,17 @@ export function parseByName(name: string, text: string): Molecule {
   if (ext === '.xyz') return parseXyz(text);
   if (ext === '.gjf' || ext === '.com') return parseGaussianInput(text);
   if (ext === '.mol' || ext === '.sdf' || ext === '.mdl') return parseMolfile(text);
+  if (ext === '.pdb' || ext === '.ent' || ext === '.pqr') return parsePdb(text);
+  if (ext === '.cif' || ext === '.mmcif') return parseCif(text);
   throw new Error(`Unsupported file type "${ext}". Supported: ${SUPPORTED_EXTENSIONS.join(', ')}`);
 }
 
-export type WriteFormat = 'xyz' | 'gjf' | 'mol' | 'sdf';
+export type WriteFormat = 'xyz' | 'gjf' | 'mol' | 'sdf' | 'pdb';
 
 export function writeByFormat(mol: Molecule, format: WriteFormat): string {
   if (format === 'mol') return writeMolfile(mol);
   if (format === 'sdf') return writeSdf(mol);
+  if (format === 'pdb') return writePdb(mol);
   return format === 'xyz' ? writeXyz(mol) : writeGaussianInput(mol);
 }
 export * from './gaussian-log';

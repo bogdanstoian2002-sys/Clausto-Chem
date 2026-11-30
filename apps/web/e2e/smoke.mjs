@@ -304,6 +304,87 @@ msg = await page.evaluate(() => window.clausto.getState().message);
 const ptcl = await atomDist(0, 1);
 const trans = await page.evaluate(() => { const p = window.clausto.getState().mol.atoms.map((a) => a.position); const u = p[1].map((v, k) => v - p[0][k]); const w = p[3].map((v, k) => v - p[0][k]); return (Math.acos(u.reduce((s, x, k) => s + x * w[k], 0) / Math.hypot(...u) / Math.hypot(...w)) * 180) / Math.PI; });
 check('broom cleans a Pt complex with UFF and keeps it square planar', /UFF/.test(msg) && Math.abs(ptcl - 2.36) < 0.08 && trans > 170, `Pt-Cl ${ptcl.toFixed(3)}, trans ${trans.toFixed(1)}° · ${msg}`);
+// ---- Phase 3c: a protein from the PDB ----
+const proteinFile = (name) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'sample-files', name));
+await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'bromodomain-4cup.cif', mimeType: 'text/plain', buffer: proteinFile('bromodomain-4cup.cif') });
+await page.waitForFunction(() => window.clausto.getState().fileName === 'bromodomain-4cup.cif');
+await page.waitForTimeout(600);
+const bio = await page.evaluate(() => {
+  const m = window.clausto.getState().mol;
+  return {
+    atoms: m.atoms.length,
+    cartoon: m.atoms.filter((a) => a.look === 'cartoon').length,
+    hiddenWaters: m.atoms.filter((a) => a.hidden && a.res?.name === 'HOH').length,
+    waters: m.atoms.filter((a) => a.res?.name === 'HOH').length,
+    named: m.atoms[0].name,
+    res: m.atoms[0].res && `${m.atoms[0].res.name}${m.atoms[0].res.seq}`,
+  };
+});
+check(
+  'a .cif from the PDB opens by itself: residues, chains as cartoon, waters hidden',
+  bio.atoms === 1094 && bio.cartoon > 800 && bio.hiddenWaters === bio.waters && bio.waters > 100 && bio.named === 'N' && bio.res === 'SER1856',
+  JSON.stringify(bio),
+);
+check('the Protein panel shows up for a protein', await page.locator('#bio-panel').isVisible(), await page.locator('#bio-summary').innerText());
+await page.locator('#toggle-waters').click();
+await page.waitForTimeout(200);
+const watersShown = await page.evaluate(() => window.clausto.getState().mol.atoms.filter((a) => a.hidden && a.res?.name === 'HOH').length);
+await page.locator('#toggle-waters').click();
+await page.waitForTimeout(200);
+const watersHidden = await page.evaluate(() => window.clausto.getState().mol.atoms.filter((a) => a.hidden && a.res?.name === 'HOH').length);
+check('waters go on and off', watersShown === 0 && watersHidden === bio.waters, `shown ${watersShown}, hidden again ${watersHidden}`);
+// the active site: a radius around the ligand, grown to whole residues
+await page.locator('#site-radius').fill('8');
+await page.waitForTimeout(300);
+const siteText = await page.locator('#site-count').innerText();
+const siteResidues = await page.locator('#site-residues button').count();
+await page.locator('#site-only').check();
+await page.waitForTimeout(300);
+const zoneOn = await page.evaluate(() => window.clausto.getState && document.querySelector('#site-only')?.checked);
+check('active site: whole residues within a typed radius, and showing only them', /residues within 8 Å/.test(siteText) && siteResidues > 10 && zoneOn === true, `${siteText}, ${siteResidues} listed`);
+// residue search by name and number
+await page.evaluate(() => { document.activeElement?.blur(); window.clausto.getState().setTool('select'); });
+await page.keyboard.press('Control+f');
+await page.waitForSelector('[cmdk-input]');
+await page.fill('[cmdk-input]', 'asparagine 1944');
+await page.waitForTimeout(200);
+const firstHit = await page.locator('.palette [cmdk-item]').first().innerText();
+await page.keyboard.press('Enter');
+await page.waitForTimeout(300);
+const picked = await page.evaluate(() => { const s = window.clausto.getState(); return s.selection.map((i) => s.mol.atoms[i].res && `${s.mol.atoms[i].res.name}${s.mol.atoms[i].res.seq}`); });
+check('searching "asparagine 1944" selects that residue', /Asn1944/.test(firstHit) && picked.length > 4 && picked.every((r) => r === 'ASN1944'), `${firstHit.replace(/\n/g, ' ')} → ${picked.length} atoms`);
+// the broom fits the ligand into the pocket and holds the protein still
+await page.evaluate(() => { const s = window.clausto.getState(); s.clearSelection(); s.say(''); });
+const beforeFit = await page.evaluate(() => window.clausto.getState().mol.atoms.map((a) => a.position));
+await page.getByRole('button', { name: 'Clean (broom)' }).click();
+await page.waitForFunction(() => /pocket|score|Nothing|failed/i.test(window.clausto.getState().message), null, { timeout: 180000 });
+const fit = await page.evaluate((before) => {
+  const s = window.clausto.getState();
+  const moved = s.mol.atoms.flatMap((a, i) => (a.position.some((v, k) => Math.abs(v - before[i][k]) > 1e-6) ? [i] : []));
+  return { message: s.message, moved: moved.length, ligand: moved.every((i) => s.mol.atoms[i].res?.name === 'ZYB') };
+}, beforeFit);
+check(
+  'the broom on a protein fits the ligand into the pocket and leaves the protein still',
+  /score .* kcal\/mol/.test(fit.message) && fit.moved > 5 && fit.ligand,
+  `${fit.moved} atoms moved, all ligand: ${fit.ligand} · ${fit.message}`,
+);
+// a cluster model of the pocket, in its own tab
+const tabsBefore = await page.evaluate(() => window.clausto.getState().tabs.length);
+await page.locator('#site-cluster').click();
+await page.waitForFunction((n) => window.clausto.getState().tabs.length > n, tabsBefore, { timeout: 30000 });
+await page.waitForTimeout(400);
+const cut = await page.evaluate(() => {
+  const s = window.clausto.getState();
+  return { file: s.fileName, atoms: s.mol.atoms.length, caps: s.mol.atoms.filter((a) => a.name?.startsWith('HL')).length, frozen: s.mol.atoms.filter((a) => a.frozen).length, route: s.mol.job.route, charge: s.mol.job.charge, message: s.message };
+});
+check(
+  'the cluster model opens in its own tab, capped with hydrogens and frozen at the cuts',
+  /-pocket\.gjf$/.test(cut.file) && cut.caps > 5 && cut.frozen > cut.caps && /b3lyp/i.test(cut.route) && /cpcm/i.test(cut.route),
+  `${cut.file}: ${cut.atoms} atoms, ${cut.caps} caps, ${cut.frozen} frozen, charge ${cut.charge}`,
+);
+const clusterH = await page.evaluate(() => window.clausto.getState().mol.atoms.filter((a) => a.element === 'H').length);
+check('the cluster model got its hydrogens at pH 7', clusterH > cut.atoms / 3, `${clusterH} H of ${cut.atoms} atoms`);
+
 // ---- Phase 3b: Gaussian output ----
 const logText = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'water-opt-freq.log'));
 await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water.log', mimeType: 'text/plain', buffer: logText });
@@ -1393,6 +1474,7 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   const afterSkip = await tp.locator('.tour-chapter').innerText();
   await tp.click('#tour-card button[aria-label="Chapters"]');
   const chapterCount = await tp.locator('.tour-chapters li').count();
+  const chapterNames = await tp.locator('.tour-chapters li').allInnerTexts();
   // Welcome was read; Build was skipped before its last two steps, so only Welcome has a tick
   const ticks = [await tp.locator('.tour-chapters li').nth(0).locator('svg').count(), await tp.locator('.tour-chapters li').nth(1).locator('svg').count()].join('');
   await tp.locator('.tour-chapters button', { hasText: 'Animate' }).click();
@@ -1410,8 +1492,8 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   const resumed = await title();
   check(
     'tutorial: Skip moves to the next chapter, the chapter list ticks read ones and jumps to Animate, which opens a sample and plays its steps; closing and reopening resumes',
-    /^2\. Clean it up/i.test(afterSkip) && chapterCount === 12 && ticks === '10' && animTitle !== 'Animate an optimization' && /Animate optimisation$/.test(panelTab) && closed && resumed === animTitle && tErrors.length === 0,
-    `${afterSkip} | ${chapterCount} chapters, ticks ${ticks} | ${animTitle} on ${panelTab} | closed ${closed}, resumed at ${resumed} | ${tErrors.join(' ')}`,
+    /^2\. Clean it up/i.test(afterSkip) && chapterCount >= 12 && /Proteins from the PDB/i.test(chapterNames.join(' ')) && ticks === '10' && animTitle !== 'Animate an optimization' && /Animate optimisation$/.test(panelTab) && closed && resumed === animTitle && tErrors.length === 0,
+    `${afterSkip} | ${chapterCount} chapters (protein chapter ${/Proteins from the PDB/i.test(chapterNames.join(' '))}), ticks ${ticks} | ${animTitle} on ${panelTab} | closed ${closed}, resumed at ${resumed} | ${tErrors.join(' ')}`,
   );
   await tp.close();
 }

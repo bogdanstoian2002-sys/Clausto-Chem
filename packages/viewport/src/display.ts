@@ -28,7 +28,14 @@ export interface DisplaySettings {
   axes: boolean;
   /** Write R / S on stereocentres and E / Z on double bonds (CIP, from the 3D structure). */
   stereo: boolean;
+  /** Colour of the protein cartoon: by helix/sheet/loop, by chain, or a rainbow from the N- to the C-terminus. */
+  cartoonColor: CartoonColor;
+  /** Write the residue name and number (His57) next to the residues drawn as atoms. */
+  residueLabels: boolean;
 }
+
+export type CartoonColor = 'ss' | 'chain' | 'rainbow';
+export const CARTOON_COLOR_LABEL: Record<CartoonColor, string> = { ss: 'Helix, sheet, loop', chain: 'Chain', rainbow: 'Rainbow (N → C)' };
 
 export type LabelMode = 'none' | 'element' | 'number' | 'both';
 export const LABEL_LABEL: Record<LabelMode, string> = { none: 'None', element: 'Symbol', number: 'Number', both: 'Both' };
@@ -48,6 +55,8 @@ export const DEFAULT_DISPLAY: DisplaySettings = {
   bonds: true,
   axes: false,
   stereo: false,
+  cartoonColor: 'ss',
+  residueLabels: false,
 };
 
 /** Whether element symbols / atom numbers are on (GaussView's separate Symbols and Labels switches). */
@@ -103,8 +112,8 @@ interface DisplayState extends DisplaySettings {
 
 const save = (s: DisplaySettings) => {
   try {
-    const { background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure, bonds, axes, stereo } = s;
-    localStorage.setItem(KEY, JSON.stringify({ background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure, bonds, axes, stereo }));
+    const { background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure, bonds, axes, stereo, cartoonColor, residueLabels } = s;
+    localStorage.setItem(KEY, JSON.stringify({ background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure, bonds, axes, stereo, cartoonColor, residueLabels }));
   } catch {
     /* ignore */
   }
