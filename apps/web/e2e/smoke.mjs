@@ -477,7 +477,7 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   await page.waitForFunction(() => +(document.documentElement.dataset.surfaceTriangles ?? 0) > 0, null, { timeout: 5000 }).catch(() => {});
   const tri0 = await page.evaluate(() => +(document.documentElement.dataset.surfaceTriangles ?? 0));
   const tabsAfter = await page.evaluate(() => window.clausto.getState().tabs.length);
-  const iso = await page.locator('#iso-value').textContent().catch(() => '');
+  const iso = `${await page.locator('.iso-sign').textContent().catch(() => '')}${await page.inputValue('#iso-value').catch(() => '')}`;
   check('a .cube orbital opens on the matching molecule (same tab) with ± surfaces at 0.02', tri0 > 100 && tabsAfter === tabsBefore && iso === '±0.020', `${tri0} triangles, tabs ${tabsBefore}→${tabsAfter}, iso ${iso}`);
   await page.locator('#iso-slider').fill('900');
   await page.waitForFunction((t) => +(document.documentElement.dataset.surfaceTriangles ?? 0) !== t, tri0, { timeout: 5000 }).catch(() => {});
@@ -526,8 +526,8 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   const comment = await page.evaluate(() => document.querySelector('.volume-panel b')?.getAttribute('title') ?? '');
   check('clicking the LUMO computes and draws it instead', tri1 > 50 && tri1 !== tri0 && /LUMO \(MO 2\)/.test(comment), `${tri0} → ${tri1}; ${comment.replace(/\n/g, ' / ')}`);
   await page.getByRole('button', { name: 'Density', exact: true }).click();
-  await page.waitForFunction(() => /^±/.test(document.querySelector('#iso-value')?.textContent ?? '±') === false, null, { timeout: 10000 }).catch(() => {});
-  const iso = await page.locator('#iso-value').textContent().catch(() => '');
+  await page.waitForFunction(() => document.querySelector('.iso-sign')?.textContent === '', null, { timeout: 10000 }).catch(() => {});
+  const iso = await page.inputValue('#iso-value').catch(() => '');
   check('Density draws the electron density at 0.0004', iso === '4.0e-4', iso);
   await page.locator('#esp-toggle').check();
   await page.waitForFunction(() => document.documentElement.dataset.surfaceColored === 'true', null, { timeout: 15000 }).catch(() => {});
@@ -598,6 +598,49 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   };
   const ts = await openSample(/^Transition state: proline aminoxylation/, 'proline-aminoxylation-ts.log');
   check('the transition state sample opens with its 69 steps, one imaginary frequency and where it comes from', ts.frames === 69 && ts.imaginary === 1 && /GoodVibes/.test(ts.message), JSON.stringify(ts));
+  // the step counter on the view: opens on the last (optimised) step, ←/→ walk through the steps, a number jumps
+  {
+    const counter = `${await page.locator('#step-counter').innerText().catch(() => '')} ${await page.inputValue('#step-counter-input').catch(() => '')}`;
+    const fr = () => page.evaluate(() => window.clausto.getState().frame);
+    await page.locator('.stage-main canvas').first().click({ position: { x: 40, y: 200 } });
+    await page.keyboard.press('ArrowLeft');
+    const left = await fr();
+    await page.keyboard.press('Shift+ArrowLeft');
+    const shiftLeft = await fr();
+    await page.keyboard.press('ArrowRight');
+    const right = await fr();
+    await page.fill('#step-counter-input', '5');
+    await page.keyboard.press('Enter');
+    const typed = await fr();
+    check('the step counter opens on the optimised step; ← and → (Shift: 10) walk the steps and a typed number jumps', /Step\s*\/\s*69\s*optimised\s*69$/.test(counter.replace(/\s+/g, ' ')) && left === 67 && shiftLeft === 57 && right === 58 && typed === 4, `${counter.replace(/\s+/g, ' ')} | ${left} ${shiftLeft} ${right} ${typed}`);
+    await page.locator('#step-counter-input').blur();
+    await tab(page, 'Results');
+    const box = await page.locator('svg.chart.energy').boundingBox();
+    const ticks = await page.locator('svg.chart.energy text.tick').count();
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
+    const hover = await page.locator('svg.chart.energy').textContent();
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5, { steps: 5 });
+    await page.mouse.up();
+    const hint = await page.locator('.energy-chart-hint').innerText();
+    await page.click('#energy-zoom-reset');
+    const after = await page.locator('.energy-chart-hint').innerText();
+    check('the energy graph has round divisions, reads out the step under the pointer and zooms into a dragged range', ticks >= 8 && /Step \d+: -?\d/.test(hover) && /^Steps \d+–\d+ of 69/.test(hint) && /Drag across/.test(after), `${ticks} ticks | ${hover.slice(0, 60)} | ${hint} | ${after}`);
+    // the side panel: drag its edge wider, hide it, bring it back
+    const aside = await page.locator('aside.side').boundingBox();
+    await page.mouse.move(aside.x + 1, aside.y + 300);
+    await page.mouse.down();
+    await page.mouse.move(aside.x - 150, aside.y + 300, { steps: 6 });
+    await page.mouse.up();
+    const wide = (await page.locator('aside.side').boundingBox()).width;
+    await page.click('#hide-panel');
+    const hidden = await page.locator('aside.side').isHidden();
+    await page.click('#show-panel');
+    const back = (await page.locator('aside.side').boundingBox()).width;
+    await page.locator('aside.side .side-resize').dblclick();
+    const usual = (await page.locator('aside.side').boundingBox()).width;
+    check('the side panel gets wider by dragging its edge, hides and comes back, and double-click gives the usual width', Math.abs(wide - aside.width - 150) < 4 && hidden && Math.abs(back - wide) < 2 && Math.abs(usual - aside.width) < 2, `${aside.width} → ${wide}, hidden ${hidden}, back ${back}, usual ${usual}`);
+  }
   // its imaginary vibration: confirmed as a TS, then pushed both ways into two new optimizations (same method)
   await tab(page, 'Results');
   const g298 = await page.locator('#thermo-g').innerText();
@@ -620,6 +663,52 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   const q = await openSample(/^p-Nitroaniline: charges/, 'p-nitroaniline-charges.log');
   check('the charges sample opens with natural charges on all 16 atoms, its 36 occupied orbitals, and says PySCF made it', q.natural === 16 && q.occupied === 36 && /PySCF/.test(q.message), JSON.stringify(q));
   await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
+  // UV-Vis: pick the bright band, load the sample's orbitals, see where the electron goes and draw the LUMO
+  {
+    await openSample(/^p-Nitroaniline: UV-Vis/, 'p-nitroaniline-uv-vis.log');
+    await tab(page, 'Results');
+    await page.locator('.uvvis .mode-table tbody tr').nth(1).click();
+    const before = await page.locator('#uv-orbitals').innerText();
+    await page.click('#uv-load-orbitals');
+    await page.waitForSelector('#uv-story', { timeout: 20000 }).catch(() => {});
+    const story = await page.locator('#uv-story').innerText().catch(() => '');
+    await page.waitForFunction(() => !document.querySelector('.mo-progress'), null, { timeout: 30000 }).catch(() => {});
+    await page.locator('.uv-mo[data-mo="37"]').click();
+    await page.waitForFunction(() => document.querySelector('.mo-row[aria-selected=true]')?.textContent?.startsWith('LUMO'), null, { timeout: 30000 }).catch(() => {});
+    const drawn = await page.locator('.mo-row[aria-selected=true]').textContent().catch(() => '');
+    await page.check('#uv-charge-labels');
+    const labels = await page.evaluate(() => document.querySelectorAll('.atom-label, [data-annotation]').length);
+    check(
+      'a UV-Vis band shows its orbitals: the sample loads its .fchk, says the electron goes from the amino end to the nitro group, and draws the LUMO',
+      /Load this sample/.test(before) && /leaves mostly from N7.*arrives mostly on .*(N10|O11|O12).*charge-transfer band/.test(story) && /^LUMO\s*37/.test(drawn ?? ''),
+      `${story} | ${drawn} | ${labels} labels`,
+    );
+    // the isovalue: type an exact one, see the range, reset it
+    await page.fill('#iso-value', '1e-3');
+    await page.keyboard.press('Enter');
+    const typedIso = await page.locator('#iso-value').inputValue();
+    const range = await page.locator('#iso-range').innerText();
+    await page.click('#iso-reset');
+    const resetIso = await page.locator('#iso-value').inputValue();
+    check('the isovalue takes an exact typed value (1e-3), shows its range and the grid maximum, and resets to ±0.020', typedIso === '1.0e-3' && /Slider 1e-4 – 0\.5/.test(range) && /grid max/.test(range) && resetIso === '0.020', `${typedIso} | ${range} | ${resetIso}`);
+    // the orbital window moves by its title bar
+    const p0 = await page.locator('.volume-panel').boundingBox();
+    const t0 = await page.locator('.volume-title').boundingBox();
+    await page.mouse.move(t0.x + 70, t0.y + t0.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(t0.x - 230, t0.y + 120, { steps: 6 });
+    await page.mouse.up();
+    const p1 = await page.locator('.volume-panel').boundingBox();
+    await page.locator('.volume-title').dblclick({ position: { x: 70, y: 6 } });
+    const p2 = await page.locator('.volume-panel').boundingBox();
+    check('the orbital window can be dragged by its title bar, and double-click puts it back', Math.abs(p1.x - p0.x + 300) < 4 && p1.y > p0.y + 40 && Math.abs(p2.x - p0.x) < 2 && Math.abs(p2.y - p0.y) < 2, `${p0.x},${p0.y} → ${p1.x},${p1.y} → ${p2.x},${p2.y}`);
+    // a host page that sets body { color: #000 } (the claude.ai preview does) must not turn the values black
+    await page.addStyleTag({ content: 'body{color:#000;background:#fff}' });
+    const ddColor = await page.evaluate(() => getComputedStyle(document.querySelector('.kv dd')).color);
+    check('values stay readable when the page around the app sets black text', ddColor !== 'rgb(0, 0, 0)', ddColor);
+    await page.evaluate(() => document.querySelectorAll('style').forEach((el) => el.textContent === 'body{color:#000;background:#fff}' && el.remove()));
+    await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
+  }
   // the reaction profile sample: three real outputs, the energy diagram reactants → TS, saved as .svg
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Samples' }).click();
@@ -644,6 +733,23 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   await page.selectOption('#profile-kind', 'G');
   check('the profile can use quasi-harmonic G, and 1 M lowers a barrier where two molecules meet by 1.9 kcal/mol', /19\.4/.test(qhChart) && /17\.[56]/.test(molarChart) && /ΔG\(qh\)/.test(qhChart), `${qhChart.replace(/\s+/g, ' ')} | ${molarChart.replace(/\s+/g, ' ')}`);
   await page.keyboard.press('Escape');
+  // split screen: the enamine beside the transition state, swap them, close
+  {
+    const st = await page.locator('.stage').boundingBox();
+    await page.mouse.click(st.x + 150, st.y + 150, { button: 'right' });
+    await page.getByRole('menuitem', { name: /Show side by side with/ }).click();
+    await page.getByRole('menuitem', { name: /^proline-enamine/ }).click();
+    await page.waitForSelector('#split-pane', { timeout: 5000 }).catch(() => {});
+    const head = await page.locator('.split-head').innerText().catch(() => '');
+    const canvases = await page.locator('.stage canvas').count();
+    const main0 = await page.evaluate(() => window.clausto.getState().fileName);
+    await page.click('#split-pane button[aria-label="Swap the two views"]');
+    const main1 = await page.evaluate(() => window.clausto.getState().fileName);
+    const head1 = await page.locator('.split-head').innerText().catch(() => '');
+    await page.click('#split-close');
+    const gone = (await page.locator('#split-pane').count()) === 0;
+    check('two structures side by side: another tab in a second view, the swap button trades them, and it closes', /proline-enamine/.test(head) && canvases >= 2 && main1 === 'proline-enamine.log' && head1.includes(main0.replace(/\.log$/, '')) && gone, `${head.replace(/\s+/g, ' ')} | ${canvases} canvases | ${main0} → ${main1} | ${head1.replace(/\s+/g, ' ')} | closed ${gone}`);
+  }
   for (let k = 0; k < 3; k++) await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
 }
 // relaxed scan: energy against the scanned bond, click a point to show it

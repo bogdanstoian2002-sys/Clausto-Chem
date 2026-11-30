@@ -103,6 +103,10 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+/* Unlayered on purpose: a host page (the claude.ai preview wraps it) may set body { color: #000; font; background }
+   without a layer, and unlayered rules beat everything in @layer base, so the text turned black on the dark panels. */
+html body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 13px; line-height: 1.45; }
+
 /* legacy names the panels still use */
 :root { --bg: var(--background); --panel: var(--card); --panel-2: var(--muted); --line: var(--border); --text: var(--foreground); --good: var(--success); --bad: var(--destructive); }
 
@@ -223,6 +227,13 @@ button.broom { font-weight: 600; }
 .chart .dot { fill: var(--panel); stroke: var(--primary); stroke-width: 1.5; cursor: pointer; }
 .chart .dot.on { fill: var(--primary); }
 .chart .cursor { stroke: var(--muted-foreground); stroke-width: 1; opacity: 0.5; }
+.chart.energy { border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); user-select: none; }
+.chart.energy .axis { stroke: var(--muted-foreground); stroke-width: 1; opacity: .6; }
+.chart.energy .grid { stroke-dasharray: none; opacity: .55; }
+.chart.energy .line { stroke-width: 1.5; }
+.chart.energy .zoom-box { fill: color-mix(in srgb, var(--primary) 16%, transparent); stroke: var(--primary); stroke-width: 1; stroke-dasharray: 3 2; }
+.energy-chart { margin-top: 6px; }
+.energy-chart-hint { margin-top: 2px; min-height: 18px; }
 .ir { margin: 6px 0; }
 .ir-chart { border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); }
 .ir-chart:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
@@ -309,7 +320,7 @@ button.broom { font-weight: 600; }
 .export-settings .look b { color: var(--foreground); font-weight: 600; }
 
 /* .cube surface controls, top left of the 3D view */
-.volume-panel { position: absolute; top: 10px; left: 10px; z-index: 5; width: 230px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 10px; font-size: 12px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.volume-panel { position: absolute; top: 10px; right: 10px; z-index: 5; max-height: calc(100% - 20px); overflow-y: auto; width: 230px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 10px; font-size: 12px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
 .volume-panel input[type=range] { flex: 1; min-width: 0; accent-color: var(--primary); }
 .volume-panel .row-inline > span:first-child { width: 52px; flex: none; color: var(--muted-foreground); }
 .volume-panel select { font-size: 12px; }
@@ -350,3 +361,62 @@ button.broom { font-weight: 600; }
 .profile-add-part { font-size: 12px; padding: 0 4px; max-width: 8em; }
 .profile-chart { overflow-x: auto; }
 .profile-chart svg { display: block; width: 100%; height: auto; max-height: 440px; min-width: 360px; }
+
+/* Top left of the 3D view: the shown step of an output, ◀ number / total ▶ */
+.step-counter { display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 3px; border-radius: 10px; border: 1px solid var(--border); background: color-mix(in srgb, var(--card) 88%, transparent); box-shadow: 0 6px 18px rgba(0,0,0,.25); backdrop-filter: blur(8px); font-size: 12.5px; color: var(--foreground); }
+.step-counter .icon-btn { display: grid; place-items: center; width: 26px; height: 26px; border: none; background: none; border-radius: 7px; color: var(--foreground); cursor: pointer; }
+.step-counter .icon-btn:hover:not(:disabled) { background: var(--accent); }
+.step-counter .icon-btn:disabled { opacity: .35; cursor: default; }
+.step-counter-label { color: var(--muted-foreground); }
+.step-counter input { width: auto; min-width: 2.6em; padding: 2px 4px; text-align: center; font-size: 13px; font-weight: 600; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); }
+.step-counter input:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
+.step-counter .tag { margin-left: 4px; }
+.step-counter-de { margin-left: 4px; font-size: 11.5px; }
+
+/* the orbital / surface window: drag it by its title bar (or anywhere with the right button) */
+.volume-title { cursor: grab; user-select: none; margin: -2px -4px 0; padding: 2px 4px; border-radius: 6px; }
+.volume-title:hover { background: var(--panel-2); }
+.volume-panel[data-dragging] .volume-title { cursor: grabbing; }
+.volume-panel[data-dragging] { box-shadow: 0 12px 30px rgba(0,0,0,.35); }
+.volume-title .grip { flex: none; color: var(--muted-foreground); margin-left: -2px; }
+.iso-controls { display: grid; gap: 3px; }
+.iso-controls .iso-sign { width: auto !important; color: var(--muted-foreground); }
+.iso-input { width: 78px; flex: none; padding: 2px 6px; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); }
+.iso-input.bad { border-color: var(--destructive); }
+.iso-range { font-size: 11px; line-height: 1.35; }
+.iso-warn { color: var(--destructive); font-weight: 500; }
+.volume-panel .icon-btn:disabled { opacity: .35; cursor: default; }
+.popover-title { display: flex; align-items: center; gap: 6px; margin: -6px -6px 6px; padding: 4px 6px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--muted-foreground); cursor: grab; user-select: none; }
+.popover-title:hover { background: var(--muted); color: var(--foreground); }
+
+/* the side panel: drag its left edge to resize, hide it from its header, bring it back from the view's right edge */
+.side-resize { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 20; cursor: col-resize; touch-action: none; }
+.side-resize::after { content: ''; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; background: transparent; transition: background .15s; }
+.side-resize:hover::after, .side-resize:focus-visible::after, body[data-resizing] .side-resize::after { background: var(--primary); }
+.side-resize:focus-visible { outline: none; }
+body[data-resizing] { cursor: col-resize; user-select: none; }
+body[data-resizing] canvas { pointer-events: none; }
+.show-panel-tab { position: absolute; right: 0; top: 50%; z-index: 6; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 5px; border: 1px solid var(--border); border-right: none; border-radius: 10px 0 0 10px; background: color-mix(in srgb, var(--card) 92%, transparent); color: var(--foreground); box-shadow: 0 6px 18px rgba(0,0,0,.25); cursor: pointer; font-size: 11px; }
+.show-panel-tab span { writing-mode: vertical-rl; letter-spacing: .04em; }
+.show-panel-tab:hover { background: var(--accent); }
+/* UV-Vis: the orbitals behind a picked band */
+.uv-orbitals { display: grid; gap: 6px; margin: 4px 0 8px; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--primary) 5%, var(--panel)); }
+.uv-orbitals-title { font-weight: 600; }
+.uv-pair { display: flex; align-items: center; gap: 6px; }
+.uv-pair .uv-share { width: 34px; text-align: right; color: var(--muted-foreground); font-size: 11.5px; }
+.panel .uv-pair button.uv-mo { height: 26px; padding: 0 8px; font-size: 12px; }
+.uv-story { margin: 0; line-height: 1.45; }
+.uv-note { font-size: 11px; margin: 0; }
+
+/* split screen: a second, read-only view of another tab beside the main one */
+.split-pane { position: relative; display: flex; flex-direction: column; width: 50%; min-width: 220px; border-left: 1px solid var(--border); background: var(--background); }
+.split-head { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 6px 0 10px; border-bottom: 1px solid var(--border); background: var(--card); font-size: 12.5px; color: var(--foreground); min-width: 0; }
+.split-head select { max-width: 45%; font-size: 12.5px; font-weight: 600; background: var(--background); color: var(--foreground); border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; }
+.split-btn { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border: none; border-radius: 6px; background: none; color: var(--muted-foreground); cursor: pointer; }
+.split-btn:hover { background: var(--accent); color: var(--foreground); }
+.split-canvas { position: relative; flex: 1; min-height: 0; }
+.split-hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--card) 85%, transparent); border: 1px solid var(--border); font-size: 11px; color: var(--muted-foreground); white-space: nowrap; pointer-events: none; }
+@media (max-width: 767px) {
+  .stage { flex-direction: column; }
+  .split-pane { width: auto; height: 45%; min-width: 0; border-left: none; border-top: 1px solid var(--border); }
+}

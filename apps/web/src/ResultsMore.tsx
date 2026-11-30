@@ -2,6 +2,7 @@ import { type MouseEvent, useEffect, useMemo, useState } from 'react';
 import { divergingColor, useAnnotations, useEditor } from '@clausto/viewport';
 import type { ChargeScheme, GaussianLog } from '@clausto/io';
 import { copy } from './clipboard';
+import { UvVisOrbitals } from './UvVisOrbitals';
 import { TMS_DEFAULT, excitations, homoNumber, nmrPeaks, scanPoints, uvVisCurve, uvVisRange } from './spectra';
 
 const atomName = (log: GaussianLog, mol: { atoms: { element: string }[] }, i: number) => `${mol.atoms[i]?.element ?? log.nmr.find((s) => s.atom === i)?.element ?? '?'}${i + 1}`;
@@ -96,8 +97,11 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
           <b>State {cur.state}</b> ({cur.label}) {cur.wavelengthNm.toFixed(1)} nm · {cur.energyEv.toFixed(3)} eV · f = {cur.f}
           <br />
           {excitations(cur, homo).map((e) => `${e.text} ${e.percent.toFixed(0)}%`).join(', ') || 'no excitations printed'}
+          <br />
+          <span className="muted">H→L 95% means 95% of this band is one electron jumping from the HOMO (highest occupied orbital) to the LUMO (lowest empty one); H−1 is the orbital below the HOMO, L+1 the one above the LUMO.</span>
         </p>
       )}
+      {cur && <UvVisOrbitals log={log} state={cur} />}
       <div className="mode-table">
         <table>
           <thead>
@@ -131,7 +135,7 @@ export function UvVisSection({ log }: { log: GaussianLog }) {
 }
 
 /** Show per-atom values on the 3D view while this toggle is on; the same output's other toggle replaces them. */
-function useShowOnAtoms(log: GaussianLog, title: string, build: () => { text: (string | null)[]; colors?: (string | null)[] }) {
+export function useShowOnAtoms(log: GaussianLog, title: string, build: () => { text: (string | null)[]; colors?: (string | null)[] }) {
   const current = useAnnotations((s) => s.current);
   const on = !!current && current.log === log && current.title === title;
   const show = useAnnotations((s) => s.show);

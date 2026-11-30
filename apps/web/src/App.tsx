@@ -85,6 +85,7 @@ import {
   TriangleAlertIcon,
   EyeIcon,
   AtomIcon,
+  GripHorizontalIcon,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
 import { Tip, TooltipProvider } from './components/ui/tooltip';
@@ -108,6 +109,9 @@ import { BuilderPanel, currentFragmentLabel } from './Builder';
 import { DisplayPanel, Swatches } from './DisplayPanel';
 import { ViewToggles } from './ViewToggles';
 import { VolumePanel } from './VolumePanel';
+import { StepCounter, arrowStep } from './StepCounter';
+import { SplitMenuItems, SplitPane } from './SplitView';
+import { HidePanelButton, ShowPanelTab, SideResizeHandle, sideColumn, useSidePanel } from './sidePanel';
 import { watchVolumes } from './cube';
 import { cn, keys } from './lib/utils';
 
@@ -239,6 +243,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
           <DropdownMenuItem onSelect={() => window.dispatchEvent(new Event('clausto:display'))}>
             <PaletteIcon /> Display settings…
           </DropdownMenuItem>
+          <SplitMenuItems />
         </DropdownMenuContent>
       </DropdownMenu>
       <Tip label="Open a structure or Gaussian output" shortcut="Ctrl O" side="bottom">
@@ -422,7 +427,8 @@ function StageMenu() {
     if (!stage) return;
     const onDown = (e: Event) => {
       const p = e as PointerEvent;
-      if (p.button === 2) down.current = { x: p.clientX, y: p.clientY, busy: !!useEditor.getState().transform };
+      // the right button on a floating window moves the window: no view menu
+      if (p.button === 2 && !(p.target as HTMLElement | null)?.closest?.('[data-floating]')) down.current = { x: p.clientX, y: p.clientY, busy: !!useEditor.getState().transform };
     };
     const onUp = (e: Event) => {
       const p = e as PointerEvent;
@@ -492,6 +498,7 @@ function StageMenu() {
         <DropdownMenuItem disabled={!s.mol.atoms.length} onSelect={() => void savePicture(false)}>
           <ImageIcon /> Save picture <DropdownMenuShortcut>Ctrl P</DropdownMenuShortcut>
         </DropdownMenuItem>
+        <SplitMenuItems />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -564,10 +571,12 @@ function ViewOverlay() {
     <>
       <EmptyState />
       <ClaudeActivityPill />
+      <div className="pointer-events-none absolute left-3 top-3 z-[4] flex flex-col items-start gap-2">
+      <StepCounter />
       {s.tool === 'add' && (
         <button
           onClick={() => window.dispatchEvent(new Event('clausto:builder'))}
-          className="absolute left-3 top-3 flex cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-card/85 py-1.5 pl-1.5 pr-3 text-left shadow-lg backdrop-blur transition-colors hover:border-primary/60"
+          className="pointer-events-auto flex cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-card/85 py-1.5 pl-1.5 pr-3 text-left shadow-lg backdrop-blur transition-colors hover:border-primary/60"
         >
           <span className="grid size-8 place-items-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">{cur.symbol === '⬡' ? <HexagonIcon className="size-4" /> : cur.symbol}</span>
           <span className="leading-tight">
@@ -578,6 +587,7 @@ function ViewOverlay() {
           </span>
         </button>
       )}
+      </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3 @container">
         <div className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-border bg-card/85 p-1 shadow-lg backdrop-blur">
           <ToggleGroup type="single" value={s.style} onValueChange={(v) => v && s.setStyle(v as typeof s.style)} aria-label="Display style">
@@ -601,7 +611,13 @@ function ViewOverlay() {
                 </Button>
               </PopoverTrigger>
             </Tip>
-            <PopoverContent side="top" align="center" className="max-h-[80vh] overflow-y-auto" aria-label="Display settings">
+            <PopoverContent side="top" align="center" className="max-h-[80vh] overflow-y-auto" aria-label="Display settings" movable onInteractOutside={(e) => (e.target as HTMLElement | null)?.closest?.('canvas') && e.preventDefault()}>
+              <div className="popover-title" data-drag-handle="" title="Drag to move this window (or drag anywhere on it with the right mouse button)">
+                <GripHorizontalIcon className="size-3.5" aria-hidden /> Display settings
+                <button type="button" className="ml-auto grid size-6 cursor-pointer place-items-center rounded-md hover:bg-accent" onClick={() => setDisplayOpen(false)} aria-label="Close display settings" title="Close (Esc)">
+                  <XIcon className="size-3.5" />
+                </button>
+              </div>
               <DisplayPanel />
             </PopoverContent>
           </Popover>
@@ -884,10 +900,11 @@ const HOW_TO: [string, string][] = [
 
 const SHORTCUTS: [string, string][] = [
   ['Left drag / right drag / wheel', 'Orbit / pan / zoom'],
-  ['Right-click (no drag)', 'View menu: background, display, frame, save a picture'],
+  ['Right-click (no drag)', 'View menu: background, display, frame, save a picture, show another tab side by side'],
   ['Click, Shift+click', 'Select, add to selection (click a bond to select its two atoms)'],
   ['Ctrl+F', 'Search everything: commands, fragments, elements, atoms, groups'],
   ['Ctrl+O / Ctrl+S', 'Open a file / save the Gaussian input (.gjf)'],
+  ['← / → (Shift: 10 at a time)', 'Previous / next optimisation step or IRC point of an open output'],
   ['I', 'Insert an animation keyframe of the current pose'],
   ['A, Alt+A', 'Select all (toggle), deselect all'],
   ['B then drag', 'Box select'],
@@ -978,13 +995,13 @@ function useIsNarrow() {
 }
 
 /** The side panel: Build / Results / Animate tabs instead of one long scroll. */
-function SidePanel({ tab, setTab }: { tab: string; setTab: (t: string) => void }) {
+function SidePanel({ tab, setTab, canHide = false }: { tab: string; setTab: (t: string) => void; canHide?: boolean }) {
   const log = useEditor((s) => s.log);
   const folder = useFolder((f) => f.name);
   return (
     <Tabs value={tab} onValueChange={setTab} className="h-full min-h-0 gap-0">
-      <div className="border-b border-border p-2">
-        <TabsList className="w-full">
+      <div className="flex items-center gap-1 border-b border-border p-2">
+        <TabsList className="min-w-0 flex-1">
           <TabsTrigger value="build">
             <RulerIcon /> Build
           </TabsTrigger>
@@ -996,6 +1013,7 @@ function SidePanel({ tab, setTab }: { tab: string; setTab: (t: string) => void }
             <ClapperboardIcon /> Animate
           </TabsTrigger>
         </TabsList>
+        {canHide && <HidePanelButton />}
       </div>
       <div className="panel min-h-0 flex-1 overflow-y-auto">
         <TabsContent value="build" forceMount className="data-[state=inactive]:hidden">
@@ -1062,6 +1080,13 @@ function FullApp() {
   const [tab, setTab] = useState('build');
   const [drawer, setDrawer] = useState(false);
   const narrow = useIsNarrow();
+  const side = useSidePanel();
+  const sideCol = narrow ? undefined : sideColumn(side);
+  useEffect(() => {
+    // the toasts keep clear of the panel
+    if (sideCol) document.documentElement.style.setProperty('--side-w', sideCol);
+    else document.documentElement.style.removeProperty('--side-w');
+  }, [sideCol]);
   const folderPicker = useFolderPicker();
   const [dragOver, setDragOver] = useState(false);
 
@@ -1120,6 +1145,7 @@ function FullApp() {
         e.preventDefault();
         saveAs('gjf');
       }
+      arrowStep(e);
       if (!typing && e.key === '?') setHelp((h) => !h);
       if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'i' && !useEditor.getState().transform) useEditor.getState().addKeyframe();
     };
@@ -1131,6 +1157,7 @@ function FullApp() {
     <TooltipProvider>
       <div
         className={`app grid h-full [grid-template-areas:'tb_tb_tb'_'rail_tabs_side'_'rail_stage_side'_'status_status_status'] grid-cols-[auto_minmax(0,1fr)_340px] grid-rows-[auto_auto_1fr_auto] max-lg:grid-cols-[auto_minmax(0,1fr)_300px] max-md:grid-cols-1 max-md:grid-rows-[auto_auto_auto_1fr_auto] max-md:[grid-template-areas:'tb'_'rail'_'tabs'_'stage'_'status'] ${dragOver ? 'drag' : ''}`}
+        style={sideCol ? { gridTemplateColumns: `auto minmax(0,1fr) ${sideCol}` } : undefined}
         onDragOver={(e) => {
           // files only: dragging a tab or outliner rows inside the app is not an open
           if (!e.dataTransfer.types.includes('Files')) return;
@@ -1177,18 +1204,22 @@ function FullApp() {
         <CalcGuide />
         <ProfileDialog />
         <EnsembleDialog />
-        <main className="stage relative min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
-          <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} />
-          <ViewOverlay />
-          <VolumePanel />
-          <StageMenu />
-          {box && <div className="box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
-          {transform && (
-            <div className="hud">
-              {transform.text}
-              <span className="muted"> · {transform.hint ?? 'type a number · Enter/click confirm · Esc cancel'}</span>
-            </div>
-          )}
+        <main className="stage relative flex min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
+          <div className="stage-main relative h-full min-w-0 flex-1">
+            <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} />
+            <ViewOverlay />
+            <VolumePanel />
+            <StageMenu />
+            {box && <div className="box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
+            {transform && (
+              <div className="hud">
+                {transform.text}
+                <span className="muted"> · {transform.hint ?? 'type a number · Enter/click confirm · Esc cancel'}</span>
+              </div>
+            )}
+          </div>
+          <SplitPane />
+          {!narrow && <ShowPanelTab />}
           {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com, .mol/.sdf, Gaussian .log, .fchk or .cube file (or several .log files to compare them)</div>}
         </main>
         {narrow ? (
@@ -1203,8 +1234,9 @@ function FullApp() {
             </Drawer.Portal>
           </Drawer.Root>
         ) : (
-          <aside className="side flex min-h-0 flex-col border-l border-border bg-card [grid-area:side]">
-            <SidePanel tab={tab} setTab={setTab} />
+          <aside className={`side relative min-h-0 flex-col border-l border-border bg-card [grid-area:side] ${side.hidden ? 'hidden' : 'flex'}`}>
+            <SideResizeHandle />
+            <SidePanel tab={tab} setTab={setTab} canHide />
           </aside>
         )}
         <footer className="status flex h-7 items-center justify-between gap-3 border-t border-border bg-card px-3 text-xs text-muted-foreground [grid-area:status]">

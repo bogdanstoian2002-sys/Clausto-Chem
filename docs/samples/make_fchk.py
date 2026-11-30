@@ -9,7 +9,6 @@ import json, sys
 import numpy as np
 from pyscf import gto, dft
 
-OUT = sys.argv[1]
 ANG = 1 / 0.529177210903
 
 MOLS = {
@@ -62,13 +61,8 @@ def fmt_real_array(name, vals):
         out.append("".join(f"{float(v):16.8E}" for v in vals[i:i + 5]))
     return out
 
-def run(key, title, geom):
-    mol = gto.M(atom=geom, basis='6-31g*', cart=False, verbose=0)
-    mf = dft.RKS(mol)
-    mf.xc = 'b3lyp'
-    mf.conv_tol = 1e-10
-    e = mf.kernel()
-    assert mf.converged
+def write_fchk(path, mol, mf, title, method='RB3LYP', basis='6-31G(d)'):
+    """Write a closed-shell PySCF calculation as a formatted checkpoint (shells, AOs and orbitals in Gaussian's order)."""
     # shells in Gaussian terms, and the AO permutation PySCF -> Gaussian
     types, nprim, shell_atom, exps, coefs, shell_xyz, perm = [], [], [], [], [], [], []
     for ib in range(mol.nbas):
@@ -93,7 +87,8 @@ def run(key, title, geom):
     nocc = mol.nelectron // 2
     Z = [int(mol.atom_charge(i)) for i in range(mol.natm)]
     xyz = mol.atom_coords().ravel()
-    lines = [f"{key.capitalize()}, B3LYP/6-31G(d), computed with PySCF (Clausto sample)", f"{'SP':<10}{'RB3LYP':<30}{'6-31G(d)':<30}"]
+    e = mf.e_tot
+    lines = [title, f"{'SP':<10}{method:<30}{basis:<30}"]
     lines.append(f"{'Number of atoms':<40}   I     {mol.natm:12d}")
     lines.append(f"{'Charge':<40}   I     {0:12d}")
     lines.append(f"{'Multiplicity':<40}   I     {1:12d}")
@@ -118,8 +113,19 @@ def run(key, title, geom):
     lines.append(f"{'Total Energy':<40}   R     {e:22.15E}")
     lines += fmt_real_array('Alpha Orbital Energies', mf.mo_energy)
     lines += fmt_real_array('Alpha MO coefficients', C.T.ravel())
-    with open(f"{OUT}/{key}.fchk", 'w') as f:
+    with open(path, 'w') as f:
         f.write("\n".join(lines) + "\n")
+
+
+def run(key, title, geom, OUT):
+    mol = gto.M(atom=geom, basis='6-31g*', cart=False, verbose=0)
+    mf = dft.RKS(mol)
+    mf.xc = 'b3lyp'
+    mf.conv_tol = 1e-10
+    e = mf.kernel()
+    assert mf.converged
+    nocc = mol.nelectron // 2
+    write_fchk(f"{OUT}/{key}.fchk", mol, mf, f"{key.capitalize()}, B3LYP/6-31G(d), computed with PySCF (Clausto sample)")
     # reference values for checking the reader: HOMO, LUMO and density at a few points (bohr)
     rng = np.random.default_rng(1)
     pts = mol.atom_coords().mean(0) + rng.normal(scale=1.5, size=(12, 3))
@@ -132,5 +138,6 @@ def run(key, title, geom):
         json.dump(ref, f)
     print(key, 'E', round(e, 6), 'nbasis', nao, 'HOMO', round(mf.mo_energy[nocc-1]*27.2114, 2), 'LUMO', round(mf.mo_energy[nocc]*27.2114, 2))
 
-for k, (t, g) in MOLS.items():
-    run(k, t, g)
+if __name__ == '__main__':
+    for k, (t, g) in MOLS.items():
+        run(k, t, g, sys.argv[1])

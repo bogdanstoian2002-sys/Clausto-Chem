@@ -28,6 +28,7 @@ import {
   scaleAtoms,
 } from '@clausto/core';
 import { cameraBridge, useEditor } from './store';
+import { fitHalfAngle } from './fit';
 import { pickTargets } from './pick';
 import { atomRadius } from './MoleculeView';
 import { useDisplay } from './display';
@@ -160,7 +161,8 @@ export function Controller() {
       radius = Math.max(2, ...mol.atoms.map((a) => new THREE.Vector3(...a.position).distanceTo(target) + 1.5));
     }
     const cam = camera as THREE.PerspectiveCamera;
-    const dist = radius / Math.sin(((cam.fov ?? 40) * Math.PI) / 360);
+    // a tall, narrow view (half of a split screen, a phone) fits the molecule across its width
+    const dist = radius / Math.sin(fitHalfAngle(cam.fov ?? 40, size.width / (size.height || 1)));
     const want = useEditor.getState().viewDir;
     const dir = want ? new THREE.Vector3(...want).normalize() : new THREE.Vector3().subVectors(camera.position, (controls as any)?.target ?? new THREE.Vector3()).normalize();
     if (want) useEditor.setState({ viewDir: null });

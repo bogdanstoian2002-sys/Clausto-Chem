@@ -6,7 +6,8 @@ top, and at the end, that PySCF computed them: they are not Gaussian outputs.
     pip install pyscf pyberny
     python make_samples.py OUT_DIR
 
-The orbital samples (.fchk) come from make_fchk.py next to this file.
+The UV-Vis sample also gets its .fchk (the orbitals behind each excited state). The other orbital samples (.fchk)
+come from make_fchk.py next to this file.
 """
 
 import sys
@@ -17,6 +18,8 @@ from pyscf import dft, gto, lib
 from pyscf import __version__ as PYSCF_VERSION
 from pyscf.geomopt.berny_solver import optimize
 from pyscf.lo import orth
+
+from make_fchk import write_fchk
 
 BOHR = 0.52917721092  # Å
 DEBYE = 2.541746473  # D per e·bohr
@@ -237,6 +240,8 @@ def uv_vis(out, geom):
     td, f, tl = excited_states(uv, mf2, 10)
     lines += tl + footer()
     write(f'{out}/p-nitroaniline-uv-vis.log', lines)
+    # its orbitals, so clicking an excited state can draw the orbitals the electron leaves and goes to
+    write_fchk(f'{out}/p-nitroaniline-uv-vis.fchk', uv, mf2, 'p-Nitroaniline, CAM-B3LYP/6-31+G(d,p) (density fitting), computed with PySCF (Clausto sample)', 'RCAM-B3LYP', '6-31+G(d,p)')
     print('UV', np.round(HARTREE_NM / td.e, 1), np.round(f, 3))
 
 

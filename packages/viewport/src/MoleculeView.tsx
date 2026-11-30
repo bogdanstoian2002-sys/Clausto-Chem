@@ -1,8 +1,9 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
+import type { Molecule } from '@clausto/core';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { useStage } from './stage';
-import { useEditor } from './store';
+import { type RenderStyle, useEditor } from './store';
 import { useMoveOptions } from './moveOptions';
 import { atomColor, atomRadius, bondSegments, showsBonds } from './appearance';
 
@@ -48,14 +49,37 @@ function LookMaterial({ bond = false }: { bond?: boolean }) {
 }
 
 
+/** A molecule drawn read-only (the second view of a split screen) instead of the shown tab's: no picking, no labels. */
+const Fixed = createContext<{ mol: Molecule; style: RenderStyle } | null>(null);
+
+/** The shown tab's molecule and style, or the fixed one of a second view. */
+function useShown(): { mol: Molecule; style: RenderStyle; fixed: boolean } {
+  const fixed = useContext(Fixed);
+  const mol = useEditor((s) => s.mol);
+  const style = useEditor((s) => s.style);
+  return fixed ? { ...fixed, fixed: true } : { mol, style, fixed: false };
+}
+
+/** Atoms and bonds of a molecule that is not the shown tab's, for a second view. */
+export function FixedMolecule({ mol, style }: { mol: Molecule; style: RenderStyle }) {
+  const bonds = useDisplay((s) => s.bonds);
+  const value = useMemo(() => ({ mol, style }), [mol, style]);
+  return (
+    <Fixed.Provider value={value}>
+      <Atoms />
+      {showsBonds(style) && bonds && <Bonds />}
+    </Fixed.Provider>
+  );
+}
+
 const sphereGeo = new THREE.SphereGeometry(1, 32, 24);
 const UP = new THREE.Vector3(0, 1, 0);
 
 function Atoms() {
-  const mol = useEditor((s) => s.mol);
-  const style = useEditor((s) => s.style);
+  const { mol, style, fixed } = useShown();
   const { hidden, colors, atomScale, bondScale, quality } = useDisplay();
-  const tint = useShownAnnotations()?.colors;
+  const shownTint = useShownAnnotations()?.colors;
+  const tint = fixed ? undefined : shownTint;
   const ref = useRef<THREE.InstancedMesh>(null!);
   const n = mol.atoms.length;
   useLayoutEffect(() => {
@@ -72,8 +96,8 @@ function Atoms() {
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
-    pickTargets.atoms = mesh;
-  }, [mol, style, n, hidden, colors, atomScale, bondScale, quality, tint]);
+    if (!fixed) pickTargets.atoms = mesh;
+  }, [mol, style, n, hidden, colors, atomScale, bondScale, quality, tint, fixed]);
   return (
     <instancedMesh key={`${quality}-${Math.max(16, 2 ** Math.ceil(Math.log2(n + 1)))}`} ref={ref} args={[sphereFor(quality), undefined, Math.max(16, 2 ** Math.ceil(Math.log2(n + 1)))]} frustumCulled={false}>
       <LookMaterial />
@@ -82,10 +106,10 @@ function Atoms() {
 }
 
 function Bonds() {
-  const mol = useEditor((s) => s.mol);
-  const style = useEditor((s) => s.style);
+  const { mol, style, fixed } = useShown();
   const { hidden, colors, bondScale, quality } = useDisplay();
-  const tint = useShownAnnotations()?.colors;
+  const shownTint = useShownAnnotations()?.colors;
+  const tint = fixed ? undefined : shownTint;
   const segs = useMemo(
     () => bondSegments(mol, style, tint).filter((s) => !s.ends.flat().some((j) => mol.atoms[j]?.hidden || hidden.includes(mol.atoms[j]?.element))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -116,15 +140,17 @@ function Bonds() {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
     // clicking a bond selects its two atoms
+    if (fixed) return;
     pickTargets.bonds = mesh;
     pickTargets.bondOf = segs.map((s) => s.bond);
-  }, [segs, quality, cap]);
+  }, [segs, quality, cap, fixed]);
   useLayoutEffect(
     () => () => {
+      if (fixed) return;
       pickTargets.bonds = null;
       pickTargets.bondOf = [];
     },
-    [],
+    [fixed],
   );
   return (
     <instancedMesh key={`${quality}-${cap}`} ref={ref} args={[cylinderFor(quality), undefined, cap]} frustumCulled={false}>

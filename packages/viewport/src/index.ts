@@ -1,5 +1,6 @@
 export * from './store';
 export { Viewport } from './Viewport';
+export { MoleculePreview } from './Preview';
 export { atomRadius, atomColor, bondSegments } from './MoleculeView';
 export { buildSkinnedScene, exportGlb, exportStill, type GlbOptions, type SurfaceMesh } from './glb';
 export { surfaceMeshes } from './VolumeView';

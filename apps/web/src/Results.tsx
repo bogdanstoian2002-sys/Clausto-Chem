@@ -6,6 +6,7 @@ import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, type Gaus
 import { broadenIr, irPeaks, irRange, irTable, suggestedScale } from './irSpectrum';
 import { ChargesSection, NboSection, NmrSection, ScanSection, UvVisSection } from './ResultsMore';
 import { ThermoSection } from './ThermoSection';
+import { EnergyChart } from './EnergyChart';
 import { formatDuration } from './calc/calcData';
 import { ircInput, isTsSearch, pushedInput } from './modeTools';
 import { openInputs } from './newInputs';
@@ -23,42 +24,6 @@ function Value({ v, digits = 6, unit, label }: { v?: number; digits?: number; un
         {v.toFixed(digits)} {unit}
       </button>
     </dd>
-  );
-}
-
-function EnergyChart({ log, frame, onPick }: { log: GaussianLog; frame: number; onPick: (i: number) => void }) {
-  const pts = log.frames.map((f, i) => ({ i, e: f.energy })).filter((p): p is { i: number; e: number } => p.e !== undefined);
-  if (pts.length < 2) return null;
-  const ref = pts[pts.length - 1].e;
-  const rel = pts.map((p) => ({ i: p.i, d: (p.e - ref) * HARTREE_TO_KCAL }));
-  const W = 250;
-  const H = 110;
-  const L = 38;
-  const B = 18;
-  const T = 8;
-  const maxD = Math.max(...rel.map((r) => r.d), 0.001);
-  const minD = Math.min(...rel.map((r) => r.d), 0);
-  const n = log.frames.length - 1 || 1;
-  const x = (i: number) => L + 5 + ((W - L - 11) * i) / n;
-  const y = (d: number) => T + ((H - T - B) * (maxD - d)) / (maxD - minD || 1);
-  const path = rel.map((r, k) => `${k ? 'L' : 'M'}${x(r.i).toFixed(1)},${y(r.d).toFixed(1)}`).join(' ');
-  const cur = rel.find((r) => r.i === frame);
-  return (
-    <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Energy relative to the last ${log.irc ? 'point' : 'step'}, kcal/mol, for each ${log.irc ? 'IRC point' : 'step'}`}>
-      <line x1={L} x2={W - 6} y1={y(0)} y2={y(0)} className="grid" />
-      <text x={L - 3} y={y(maxD) + 4} className="tick" textAnchor="end">{maxD.toFixed(maxD < 10 ? 1 : 0)}</text>
-      <text x={L - 3} y={y(0) + 4} className="tick" textAnchor="end">0</text>
-      <text x={L} y={H - 4} className="tick">{log.irc ? 'point 1' : 'step 1'}</text>
-      <text x={W - 6} y={H - 4} className="tick" textAnchor="end">{log.frames.length}</text>
-      <path d={path} className="line" />
-      {rel.map((r) => (
-        <circle key={r.i} cx={x(r.i)} cy={y(r.d)} r={r.i === frame ? 4.5 : 2.5} className={r.i === frame ? 'dot on' : 'dot'} onClick={() => onPick(r.i)}>
-          <title>{`${log.irc ? 'Point' : 'Step'} ${r.i + 1}: ${r.d.toFixed(2)} kcal/mol`}</title>
-        </circle>
-      ))}
-      {cur && <line x1={x(cur.i)} x2={x(cur.i)} y1={T} y2={H - B} className="cursor" />}
-      <text x={W - 6} y={T + 8} className="tick halo" textAnchor="end">ΔE, kcal/mol</text>
-    </svg>
   );
 }
 

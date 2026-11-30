@@ -1,15 +1,160 @@
 import { type VolumeEntry, type WaveEntry, useEditor, useShownVolume, useShownWave, useVolumes } from '@clausto/viewport';
-import { DownloadIcon, EyeIcon, EyeOffIcon, XIcon } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { DownloadIcon, EyeIcon, EyeOffIcon, GripVerticalIcon, RotateCcwIcon, XIcon } from 'lucide-react';
+import { type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { type FchkFile, HARTREE_TO_EV, isSigned, writeCube } from '@clausto/io';
 import { defaultIso } from './cube';
+import { SLIDER_MAX, SLIDER_MIN, TYPED_MAX, TYPED_MIN, fmtIso as fmt, parseIso } from './isoValue';
+import { INTERACTIVE, clampInto, followDrag, readJson, writeJson } from './drag';
 import { baseName, saveFile } from './save';
 import { type Spin, forgetCheckpoint, isOpenShell, mapPotential, moKey, occupation, orbitalLabel, selectionLabel, showFromCheckpoint } from './checkpoint';
 
-// the isovalue slider is logarithmic: 1e-4 … 0.5
-const LO = Math.log10(1e-4);
-const HI = Math.log10(0.5);
-const fmt = (v: number) => (v >= 0.01 ? v.toFixed(3) : v.toExponential(1));
+const LO = Math.log10(SLIDER_MIN);
+const HI = Math.log10(SLIDER_MAX);
+/** The isovalue a surface starts with: ±0.02 for an orbital, 0.0004 for a density, 0.002 for a spin density. */
+const startIso = (v: VolumeEntry) => (v.source === 'spin' ? 0.002 : defaultIso(v.signed));
+
+const POS_KEY = 'clausto.volumePanel.at';
+
+/** The panel can be moved: drag its title bar, or drag anywhere on it with the right mouse button. Double-click the title bar to put it back. */
+function useMovable() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(() => readJson(POS_KEY));
+  useEffect(() => {
+    // keep it inside the view when the window or the side panel changes size
+    const el = ref.current;
+    const box = el?.parentElement;
+    if (!el || !box || !at || typeof ResizeObserver === 'undefined') return;
+    const fit = () => {
+      const c = clampInto(at.x, at.y, el.offsetWidth, el.offsetHeight, box.clientWidth, box.clientHeight);
+      if (c.x !== at.x || c.y !== at.y) setAt(c);
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [at]);
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    const right = e.button === 2;
+    if (e.button !== 0 && !right) return;
+    const t = e.target as HTMLElement;
+    if (t.closest('input,select,textarea')) return;
+    if (!right && (!t.closest('[data-drag-handle]') || t.closest(INTERACTIVE))) return;
+    const el = ref.current;
+    const box = el?.parentElement;
+    if (!el || !box) return;
+    e.preventDefault();
+    const x0 = el.offsetLeft;
+    const y0 = el.offsetTop;
+    let last = { x: x0, y: y0 };
+    el.dataset.dragging = '';
+    followDrag(
+      e,
+      (dx, dy) => {
+        last = clampInto(x0 + dx, y0 + dy, el.offsetWidth, el.offsetHeight, box.clientWidth, box.clientHeight);
+        setAt(last);
+      },
+      (moved) => {
+        delete el.dataset.dragging;
+        if (moved) writeJson(POS_KEY, last);
+      },
+    );
+  };
+  const reset = () => {
+    setAt(null);
+    writeJson(POS_KEY, null);
+  };
+  return { ref, at, onPointerDown, reset };
+}
+
+/** Isovalue: the slider, the exact value to type (1e-4, 0.02…), reset to the starting value, and the range. */
+function IsoControls({ tab, v }: { tab: number; v: VolumeEntry }) {
+  const { update } = useVolumes.getState();
+  const [text, setText] = useState(fmt(v.iso));
+  const [bad, setBad] = useState(false);
+  useEffect(() => {
+    setText(fmt(v.iso));
+    setBad(false);
+  }, [v.iso]);
+  // the biggest |value| on the grid: no surface past it
+  const peak = useMemo(() => {
+    const f = v.cube.fields[v.field];
+    let m = 0;
+    for (let k = 0; k < f.length; k++) {
+      const a = Math.abs(f[k]);
+      if (a > m) m = a;
+    }
+    return m;
+  }, [v.cube, v.field]);
+  const start = startIso(v);
+  const commit = () => {
+    const iso = parseIso(text);
+    if (iso === null) {
+      setBad(true);
+      return;
+    }
+    setBad(false);
+    update(tab, { iso });
+  };
+  const slider = Math.round(((Math.log10(Math.min(SLIDER_MAX, Math.max(SLIDER_MIN, v.iso))) - LO) / (HI - LO)) * 1000);
+  return (
+    <div className="iso-controls">
+      <div className="row-inline" title={v.signed ? 'Surfaces at +value (blue) and −value (red)' : 'Surface at this density'}>
+        <span>Isovalue</span>
+        <input
+          id="iso-slider"
+          type="range"
+          min={0}
+          max={1000}
+          aria-label="Isovalue"
+          value={slider}
+          onChange={(e) => update(tab, { iso: Number((10 ** (LO + ((HI - LO) * +e.target.value) / 1000)).toPrecision(3)) })}
+        />
+      </div>
+      <div className="row-inline">
+        <span />
+        <span className="iso-sign" aria-hidden>{v.signed ? '±' : ''}</span>
+        <input
+          id="iso-value"
+          className={`mono iso-input${bad ? ' bad' : ''}`}
+          inputMode="decimal"
+          aria-label="Exact isovalue (e.g. 0.02 or 1e-4)"
+          aria-invalid={bad}
+          title="Type an exact isovalue, e.g. 0.02, 4e-4 or 1e-4, then Enter"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setBad(false);
+          }}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit();
+            else if (e.key === 'Escape') {
+              setText(fmt(v.iso));
+              setBad(false);
+              e.currentTarget.blur();
+            }
+          }}
+        />
+        <button
+          type="button"
+          id="iso-reset"
+          className="icon-btn"
+          disabled={Math.abs(v.iso - start) < start * 1e-6}
+          onClick={() => update(tab, { iso: start })}
+          aria-label={`Reset the isovalue to ${fmt(start)}`}
+          title={`Back to the usual isovalue, ${v.signed ? '±' : ''}${fmt(start)} (${v.source === 'spin' ? 'spin density' : v.signed ? 'orbitals' : 'density'})`}
+        >
+          <RotateCcwIcon className="size-3.5" />
+        </button>
+      </div>
+      <span className="muted iso-range" id="iso-range">
+        {bad ? `Type a number from ${TYPED_MIN.toExponential(0)} to ${TYPED_MAX}` : `Slider ${SLIDER_MIN.toExponential(0)} – ${SLIDER_MAX} · type ${TYPED_MIN.toExponential(0)} – ${TYPED_MAX}`}
+        {!bad && peak > 0 && <> · grid max {fmt(peak)}</>}
+        {!bad && peak > 0 && v.iso > peak && <b className="iso-warn"> · above it: no surface</b>}
+      </span>
+    </div>
+  );
+}
 const ev = (h: number) => (h * HARTREE_TO_EV).toFixed(2);
 
 /** Orbitals of a checkpoint as an energy ladder, highest on top, around the HOMO–LUMO gap; click one to draw it. */
@@ -183,6 +328,7 @@ function EspControls({ tab, wave, v }: { tab: number; wave: WaveEntry; v: Volume
 export function VolumePanel() {
   const shown = useShownVolume();
   const shownWave = useShownWave();
+  const move = useMovable();
   const { update, remove } = useVolumes.getState();
   if (!shown && !shownWave) return null;
   const tab = shownWave?.tab ?? shown!.tab;
@@ -191,8 +337,18 @@ export function VolumePanel() {
   const name = wave?.name ?? v!.name;
   const label = v?.cube.orbitals?.length ? `MO ${v.cube.orbitals[v.field] ?? ''}` : v?.signed ? 'Orbital' : 'Density';
   return (
-    <div className="volume-panel" role="group" aria-label={wave ? 'Orbitals from the checkpoint' : 'Surface from the cube file'}>
-      <div className="row-inline">
+    <div
+      ref={move.ref}
+      className="volume-panel"
+      data-floating=""
+      style={move.at ? { left: move.at.x, top: move.at.y, right: 'auto' } : undefined}
+      role="group"
+      aria-label={wave ? 'Orbitals from the checkpoint' : 'Surface from the cube file'}
+      onPointerDown={move.onPointerDown}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <div className="row-inline volume-title" data-drag-handle="" title="Drag to move (or drag anywhere with the right mouse button); double-click to put it back" onDoubleClick={(e) => !(e.target as HTMLElement).closest('button') && move.reset()}>
+        <GripVerticalIcon className="size-3.5 grip" aria-hidden />
         <b className="truncate" title={v ? `${v.cube.title}\n${v.cube.comment}` : name}>
           {name}
         </b>
@@ -271,21 +427,7 @@ export function VolumePanel() {
       )}
       {v && (
         <>
-          <label className="row-inline" title={v.signed ? 'Surfaces at +value (blue) and −value (red)' : 'Surface at this density'}>
-            <span>Isovalue</span>
-            <input
-              id="iso-slider"
-              type="range"
-              min={0}
-              max={1000}
-              value={Math.round(((Math.log10(v.iso) - LO) / (HI - LO)) * 1000)}
-              onChange={(e) => update(tab, { iso: 10 ** (LO + ((HI - LO) * +e.target.value) / 1000) })}
-            />
-            <span className="mono" id="iso-value">
-              {v.signed ? '±' : ''}
-              {fmt(v.iso)}
-            </span>
-          </label>
+          <IsoControls tab={tab} v={v} />
           <label className="row-inline">
             <span>Opacity</span>
             <input type="range" min={0.2} max={1} step={0.05} value={v.opacity} onChange={(e) => update(tab, { opacity: +e.target.value })} />

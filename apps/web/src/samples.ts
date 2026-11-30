@@ -29,6 +29,8 @@ export interface ResultSample {
   load: () => Promise<string>;
   /** A sample made of several files: opens them all (instead of `load`). */
   open?: () => Promise<void>;
+  /** Its checkpoint (.fchk), loaded on request: the orbitals behind its excited states. */
+  orbitals?: { file: string; load: () => Promise<string> };
 }
 
 export const RESULT_SAMPLES: ResultSample[] = [
@@ -48,8 +50,19 @@ export const RESULT_SAMPLES: ResultSample[] = [
     open: openProfileSample,
   },
   { name: 'p-Nitroaniline: charges', file: 'p-nitroaniline-charges.log', group: 'results', what: 'Natural (NPA) and Mulliken charges, dipole', credit: PYSCF, load: () => import('./sample-files/p-nitroaniline-charges.log?raw').then((m) => m.default) },
-  { name: 'p-Nitroaniline: UV-Vis', file: 'p-nitroaniline-uv-vis.log', group: 'results', what: 'Excited states and the push-pull absorption band', credit: PYSCF, load: () => import('./sample-files/p-nitroaniline-uv-vis.log?raw').then((m) => m.default) },
+  {
+    name: 'p-Nitroaniline: UV-Vis',
+    file: 'p-nitroaniline-uv-vis.log',
+    group: 'results',
+    what: 'Excited states and the push-pull absorption band; click a state to see its orbitals',
+    credit: PYSCF,
+    load: () => import('./sample-files/p-nitroaniline-uv-vis.log?raw').then((m) => m.default),
+    orbitals: { file: 'p-nitroaniline-uv-vis.fchk', load: () => import('./sample-files/p-nitroaniline-uv-vis.fchk?raw').then((m) => m.default) },
+  },
 ];
+
+/** The bundled checkpoint of a sample output, by the output's file name. */
+export const sampleOrbitals = (fileName: string) => RESULT_SAMPLES.find((r) => r.file === fileName)?.orbitals;
 
 export const SAMPLE_GROUPS = [
   { group: 'orbitals', label: 'Orbitals to explore (.fchk)' },
