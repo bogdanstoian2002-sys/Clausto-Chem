@@ -8,6 +8,7 @@ import { requestCloseTab } from './TabBar';
 import { openCalcGuide } from './calc/CalcGuide';
 import { openCompare } from './CompareDialog';
 import { openConformers } from './ConformersDialog';
+import { openTsGuess } from './TsGuessDialog';
 import { startTutorial } from './tutorial/tourStore';
 import { copyAtoms, pasteAtoms } from './copyPaste';
 import { ELEMENTS, ELEMENT_NAMES, FRAGMENTS, atomLabel, centroid, components, extractAtoms, findResidues, formula, isBiomolecule, residueFullName, residueGroups, residueLabel, search, waterAtoms, type Molecule } from '@clausto/core';
@@ -102,6 +103,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   }
   if (s.tabs.length > 1) cmd('Compare two structures (RMSD)', 'Compare', openCompare, 'rmsd compare superimpose superpose overlay align deviation crystal pose difference fit');
   if (s.mol.atoms.length > 3) cmd('Find the conformers', 'Build', openConformers, 'conformer conformers rotamer shapes torsion rotatable bond search boltzmann population flexible ensemble mmff lowest energy');
+  if (s.tabs.length > 1) cmd('Guess a transition state (QST2)', 'Build', openTsGuess, 'transition state ts saddle point qst2 qst3 reactant product barrier reaction path interpolate guess imaginary frequency atom order');
   cmd('Display settings', 'View', () => window.dispatchEvent(new Event('clausto:display')), 'background colour color lighting material opacity hide elements');
   {
     const d = useDisplay.getState();

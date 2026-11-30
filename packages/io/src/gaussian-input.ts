@@ -152,6 +152,31 @@ export function writeGaussianInput(mol: Molecule): string {
   const out: string[] = [];
   out.push(...job.link0);
   out.push(job.route.trim().startsWith('#') ? job.route.trim() : `# ${job.route.trim()}`);
+  out.push(...specification(mol));
+  return finish(out, mol);
+}
+
+/**
+ * Several structures under one route line, as `opt=qst2` (reactant, product) and `opt=qst3` (reactant, product,
+ * transition-state guess) want them: one route, then a title / charge-multiplicity / coordinates block each,
+ * separated by a blank line. Gaussian reads the lists position by position, so the atoms must already be in the
+ * same order; `qstPairing` in @clausto/core is there to check that before this is called.
+ *
+ * The route and the %-lines come from the first structure, each block's title and charge from its own.
+ */
+export function writeGaussianInputs(mols: Molecule[]): string {
+  if (mols.length < 2) return writeGaussianInput(mols[0]);
+  const { job } = mols[0];
+  const out: string[] = [...job.link0];
+  out.push(job.route.trim().startsWith('#') ? job.route.trim() : `# ${job.route.trim()}`);
+  for (const m of mols) out.push(...specification(m));
+  return finish(out, mols[0]);
+}
+
+/** The title, charge and multiplicity, and coordinates of one structure: the part a QST input repeats. */
+function specification(mol: Molecule): string[] {
+  const { job } = mol;
+  const out: string[] = [];
   const oniom = mol.atoms.some((a) => a.layer);
   const cm = `${job.charge} ${job.multiplicity}`;
   out.push('', job.title.trim() || 'Title', '', oniom && job.modelCharge !== undefined ? `${cm} ${job.modelCharge} ${job.multiplicity} ${job.modelCharge} ${job.multiplicity}` : cm);
@@ -173,6 +198,12 @@ export function writeGaussianInput(mol: Molecule): string {
     const layer = oniom ? ` ${a.layer ?? 'L'}${linkTo.has(i) ? ` H ${linkTo.get(i)! + 1}` : ''}` : '';
     out.push(` ${tag.padEnd(16)}${code}${fmt(a.position[0])}${fmt(a.position[1])}${fmt(a.position[2])}${layer}`);
   });
+  return out;
+}
+
+/** The connectivity block (when the route asks for one) and whatever the file carried after the coordinates. */
+function finish(out: string[], mol: Molecule): string {
+  const { job } = mol;
   out.push('');
   // geom=connectivity with no connectivity block kept from the file: write one from the bonds (needed for MM, e.g. ONIOM with UFF)
   const trailing = job.trailing.trim();

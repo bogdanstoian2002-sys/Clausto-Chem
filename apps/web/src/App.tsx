@@ -46,6 +46,7 @@ import { ProfileDialog } from './ProfileDialog';
 import { EnsembleDialog } from './EnsembleDialog';
 import { CompareDialog, openCompare } from './CompareDialog';
 import { ConformersDialog, openConformers } from './ConformersDialog';
+import { TsGuessDialog, openTsGuess } from './TsGuessDialog';
 import { WhatMoves } from './WhatMoves';
 import { SettingsButton } from './SettingsButton';
 import { useTheme } from './theme';
@@ -101,6 +102,7 @@ import {
   AtomIcon,
   GripHorizontalIcon,
   GraduationCapIcon,
+  MountainIcon,
   ShuffleIcon,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
@@ -531,6 +533,9 @@ function StageMenu() {
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={openConformers}>
           <ShuffleIcon /> Find the conformers…
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={s.tabs.length < 2} onSelect={openTsGuess}>
+          <MountainIcon /> Guess a transition state…
         </DropdownMenuItem>
         <SplitMenuItems />
       </DropdownMenuContent>
@@ -1347,6 +1352,7 @@ function FullApp() {
         <EnsembleDialog />
         <CompareDialog />
         <ConformersDialog />
+        <TsGuessDialog />
         <Tour />
         <main className="stage relative flex min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
           <div className="stage-main relative h-full min-w-0 flex-1">

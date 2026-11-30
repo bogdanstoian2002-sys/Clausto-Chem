@@ -3,6 +3,7 @@ import type { Molecule } from '@clausto/core';
 import { openCalcGuide } from '../calc/CalcGuide';
 import { openCompare } from '../CompareDialog';
 import { openConformers } from '../ConformersDialog';
+import { openTsGuess } from '../TsGuessDialog';
 import { RESULT_SAMPLES, openResultSample } from '../samples';
 import { choose, press, showSample, showSideTab, visible, waitFor } from './tourStore';
 
@@ -404,6 +405,18 @@ export const STEPS: TourStep[] = [
     text: 'The green line confirms one imaginary frequency. To be sure this transition state joins the reactant and product you think, follow the vibration both ways:\n• **Both ways** pushes the structure a little each way and opens two optimization inputs, one for each side.\n• **IRC input** sets up the exact reaction path.\nOptimize them, and you meet the minima on either side.',
     target: '#mode-tools',
     side: 'left',
+  },
+  {
+    id: 'ts-guess',
+    chapter: 'ts',
+    title: 'Guess one from the two ends',
+    text: 'That was a transition state somebody already found. Finding your own is the step people give up on, because it has to be guessed before it can be optimized.\n\nGaussian\u2019s **QST2** guesses for you: give it the reactant and the product and it looks for the saddle point between them. The catch is that it reads the two lists of atoms position by position, so both files must hold **the same atoms in the same order** \u2014 and nothing tells you when they do not, except a job that dies an hour later.\n\nOpen the two ends as two tabs, then **Guess a transition state** (right-click the view, or Ctrl+F). It checks the pairing, puts the second structure into the first one\u2019s order when they are shuffled, and lists the bonds that break and form. The slider walks between the two ends in the view without changing anything, and the geometry you stop on is the third structure a **QST3** takes \u2014 usually a better start than anything drawn by hand.\n\nThree buttons write the input: **QST2** (both ends), **QST3** (both ends and your guess) or **opt=ts** from the guess alone.',
+    target: '#tsguess-body',
+    side: 'left',
+    enter: () => {
+      if (!visible('#tsguess-body')) openTsGuess();
+    },
+    leave: () => closeDialog(),
   },
   // ---------- a job that failed ----------
   {

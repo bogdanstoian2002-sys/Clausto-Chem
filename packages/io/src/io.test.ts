@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseXyz, parseXyzFrames, writeXyz, parseGaussianInput, writeGaussianInput, parseByName } from './index';
+import { parseXyz, parseXyzFrames, writeXyz, parseGaussianInput, writeGaussianInput, writeGaussianInputs, parseByName } from './index';
 
 const WATER_XYZ = `3
 water
@@ -95,5 +95,48 @@ describe('parseByName', () => {
   it('dispatches by extension', () => {
     expect(parseByName('a.XYZ', WATER_XYZ).atoms).toHaveLength(3);
     expect(() => parseByName('a.abc', '')).toThrow(/Unsupported/);
+  });
+});
+
+describe('several structures in one input (QST2, QST3)', () => {
+  const methyl = (brZ: number, clZ: number, title: string) =>
+    parseGaussianInput(
+      [
+        '#p opt=qst2 B3LYP/6-31G(d) freq',
+        '',
+        title,
+        '',
+        '-1 1',
+        ' C   0.000000  0.000000  0.000000',
+        ' H   0.000000  1.030000  0.360000',
+        ' H   0.890000 -0.510000  0.360000',
+        ' H  -0.890000 -0.510000  0.360000',
+        ` Br  0.000000  0.000000  ${brZ.toFixed(6)}`,
+        ` Cl  0.000000  0.000000 -${clZ.toFixed(6)}`,
+        '',
+        '',
+      ].join('\n'),
+    );
+
+  it('writes one route line and a block for each structure, in order', () => {
+    const text = writeGaussianInputs([methyl(1.97, 3.2, 'SN2 reactant'), methyl(3.1, 1.81, 'SN2 product')]);
+    expect(text.match(/opt=qst2/g)).toHaveLength(1);
+    expect(text.match(/^-1 1$/gm)).toHaveLength(2);
+    expect(text.match(/^ Br /gm)).toHaveLength(2);
+    expect(text).toMatch(/\n\nSN2 product\n\n-1 1\n/);
+    expect(text.indexOf('SN2 reactant')).toBeLessThan(text.indexOf('SN2 product'));
+    // Gaussian reads the blocks position by position, so the atom lists must stay in the order they were given
+    const elements = [...text.matchAll(/^ ([A-Z][a-z]?) /gm)].map((m) => m[1]);
+    expect(elements).toEqual(['C', 'H', 'H', 'H', 'Br', 'Cl', 'C', 'H', 'H', 'H', 'Br', 'Cl']);
+  });
+
+  it('reads its own QST2 back, and one structure goes through unchanged', () => {
+    const one = methyl(1.97, 3.2, 'SN2 reactant');
+    expect(writeGaussianInputs([one])).toBe(writeGaussianInput(one));
+    // the reader takes the first block, which is the reactant
+    const back = parseGaussianInput(writeGaussianInputs([one, methyl(3.1, 1.81, 'SN2 product')]));
+    expect(back.atoms).toHaveLength(6);
+    expect(back.job.title).toBe('SN2 reactant');
+    expect(back.atoms[4].position[2]).toBeCloseTo(1.97, 6);
   });
 });

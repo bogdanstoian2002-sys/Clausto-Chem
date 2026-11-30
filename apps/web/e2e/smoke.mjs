@@ -1601,6 +1601,89 @@ check('folder table saves as CSV', csvText.length === 4 && csvText[0].startsWith
   check('the conformer ensemble averages NMR shifts by population (H: 0.84 × 31 + 0.16 × 30 ppm → δ 1.04) and draws the weighted IR spectrum', /conf1\s+0\.00\s+84\.4%/.test(members) && /conf2\s+1\.00\s+15\.6%/.test(members) && /H2 H3\s+1\.04\s+1\.00/.test(nmrText) && /O1\s+σ 326\.6/.test(nmrText) && irChart === 1, `${members.replace(/\s+/g, ' ')} | ${nmrText.replace(/\s+/g, ' ')} | ${irChart}`);
   await page.keyboard.press('Escape');
 }
+
+// Guess a transition state: pair the two ends of a reaction up, walk between them, write the QST2/QST3 input
+{
+  const back = await page.evaluate(() => window.clausto.getState().activeTab);
+  const sn2 = (br, cl, order = [0, 1, 2, 3, 4, 5]) => {
+    const atoms = [['C', 0, 0, 0], ['H', 0, 1.03, 0.36], ['H', 0.89, -0.51, 0.36], ['H', -0.89, -0.51, 0.36], ['Br', 0, 0, br], ['Cl', 0, 0, -cl]];
+    return `6\nSN2\n${order.map((i) => `${atoms[i][0]} ${atoms[i][1]} ${atoms[i][2]} ${atoms[i][3]}`).join('\n')}\n`;
+  };
+  const openSn2 = async (name, text) => {
+    await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+    await page.waitForFunction((n) => window.clausto.getState().fileName === n, name);
+  };
+  await openSn2('ts-product.xyz', sn2(3.1, 1.81));
+  await openSn2('ts-reactant.xyz', sn2(1.97, 3.2));
+  const openTs = async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('clausto:tsguess')));
+    await page.waitForSelector('#tsguess-body');
+  };
+  await openTs();
+  // earlier checks left other tabs open, so say which one is the product rather than take the first
+  await page.selectOption('#ts-against', { label: 'ts-product.xyz' });
+  await page.waitForTimeout(150);
+  const pairing = await page.locator('#ts-pairing').innerText();
+  const bondRows = await page.$$eval('#ts-bonds tbody tr', (rs) => rs.map((r) => [...r.querySelectorAll('td')].map((t) => t.textContent)));
+  check('pairs the two ends of a reaction up atom for atom and says they are ready for a QST2', /6 atoms, in the same order in both/.test(pairing) && /\d\.\d\d Å apart/.test(pairing), pairing);
+  check('names the bond that forms and the bond that breaks, biggest change first', bondRows.length === 2 && bondRows[0][0] === 'C1–Cl6' && bondRows[0][3] === 'forms' && bondRows[1][0] === 'C1–Br5' && bondRows[1][3] === 'breaks', JSON.stringify(bondRows));
+
+  // the slider only previews: the view moves, but nothing is edited and nothing lands in the undo stack.
+  // the two ends are superposed first, so compare the C-Br distance, which is the same whatever frame they are in
+  const cBr = () => page.evaluate(() => { const p = window.clausto.getState().mol.atoms; return Math.hypot(...[0, 1, 2].map((k) => p[0].position[k] - p[4].position[k])); });
+  const dBefore = await cBr();
+  const undoBefore = await page.evaluate(() => window.clausto.getState().canUndo);
+  await page.locator('#ts-t').fill('0.5');
+  await page.waitForTimeout(150);
+  const dMid = await cBr();
+  const undoAfter = await page.evaluate(() => window.clausto.getState().canUndo);
+  check('the slider walks between the two ends in the view, without touching the undo history', Math.abs(dBefore - 1.97) < 1e-6 && Math.abs(dMid - (1.97 + 3.1) / 2) < 0.01 && undoBefore === undoAfter, `${dBefore.toFixed(3)} -> ${dMid.toFixed(3)}, undo ${undoBefore}/${undoAfter}`);
+
+  // the QST2 input: one route line, both structures, the same atoms in the same order in each.
+  // it is saved and copied rather than opened in a tab, because a tab holds one structure and this holds two or three
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const tabsBefore = await page.evaluate(() => window.clausto.getState().tabs.length);
+  const dl2 = page.waitForEvent('download');
+  await page.click('#ts-qst2');
+  const qst2Name = (await dl2).suggestedFilename();
+  const qst2 = await page.evaluate(() => navigator.clipboard.readText());
+  const tabsAfter = await page.evaluate(() => window.clausto.getState().tabs.length);
+  const elements = [...qst2.matchAll(/^ ([A-Z][a-z]?) /gm)].map((m) => m[1]).join(' ');
+  check('writes a QST2 with one route line and both structures, atoms in the same order', (qst2.match(/opt=qst2/g) ?? []).length === 1 && elements === 'C H H H Br Cl C H H H Br Cl' && /ts-reactant: reactant/.test(qst2) && /ts-product: product/.test(qst2) && tabsAfter === tabsBefore && qst2Name === 'ts-reactant-qst2.gjf', `${elements} | tabs ${tabsBefore}->${tabsAfter} | ${qst2Name}`);
+
+  const dl3 = page.waitForEvent('download');
+  await page.click('#ts-qst3');
+  await dl3;
+  const qst3 = await page.evaluate(() => navigator.clipboard.readText());
+  check('QST3 adds the geometry on the slider as a third structure', (qst3.match(/opt=qst3/g) ?? []).length === 1 && (qst3.match(/^0 1$/gm) ?? []).length === 3 && /transition-state guess \(50% of the way across\)/.test(qst3), `${(qst3.match(/^0 1$/gm) ?? []).length} blocks | ${(qst3.match(/^.*guess.*$/m) ?? [''])[0]}`);
+
+  // closing without writing anything puts the structure back, so looking at the path was never an edit
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  const dBack = await cBr();
+  const unsaved = await page.evaluate(() => window.clausto.getState().unsaved);
+  check('closing the transition-state dialog puts the structure back, and looking was not an edit', Math.abs(dBack - 1.97) < 1e-6 && !unsaved, `C-Br ${dBack.toFixed(3)}, unsaved ${unsaved}`);
+
+  // a product whose atoms are written in another order: it is spotted, named, and can be put right
+  await openSn2('ts-shuffled.xyz', sn2(3.1, 1.81, [0, 4, 1, 2, 3, 5]));
+  await page.evaluate(() => { const s = window.clausto.getState(); s.switchTab(s.tabs.find((t) => t.fileName === 'ts-reactant.xyz').id); });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'ts-reactant.xyz');
+  await openTs();
+  await page.selectOption('#ts-against', { label: 'ts-shuffled.xyz' });
+  await page.waitForTimeout(150);
+  const badPairing = await page.locator('#ts-pairing').innerText();
+  const hasFix = await page.locator('#ts-fix-order').count();
+  await page.click('#ts-fix-order');
+  await page.waitForTimeout(200);
+  const fixedPairing = await page.locator('#ts-pairing').innerText();
+  const fixedBonds = await page.$$eval('#ts-bonds tbody tr', (rs) => rs.map((r) => [...r.querySelectorAll('td')].map((t) => t.textContent)));
+  check('spots a product whose atoms are in another order, says how many, and puts it right', /2 of 6 do not line up/.test(badPairing) && hasFix === 1 && /in the same order in both/.test(fixedPairing) && fixedBonds.length === 2 && fixedBonds[0][0] === 'C1–Cl6' && fixedBonds[0][1] === '3.20', `${badPairing.slice(0, 50)} -> ${fixedPairing.slice(0, 40)} | ${JSON.stringify(fixedBonds[0])}`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  await page.evaluate((keep) => { const s = window.clausto.getState(); for (const t of s.tabs) if (t.fileName.startsWith('ts-')) s.closeTab(t.id); window.clausto.getState().switchTab(keep); }, back);
+  await page.waitForTimeout(200);
+}
+
 // Inside a claude.ai preview, saves go through the viewer's downloads capability; .glb/.gjf get zipped
 await page.evaluate(() => { window.claude = { use: async () => ({ save: async (r) => { window.__saved = { filename: r.filename, bytes: Array.from(new Uint8Array(await r.data.arrayBuffer())) }; return { status: 'saved' }; } }) }; });
 await saveAs(page, 'xyz');
