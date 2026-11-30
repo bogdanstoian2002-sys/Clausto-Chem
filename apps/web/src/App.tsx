@@ -52,6 +52,7 @@ import { OrcaDialog, openOrca } from './OrcaDialog';
 import { JobScriptDialog, openJobScript } from './JobScriptDialog';
 import { BatchDialog, openBatch } from './BatchDialog';
 import { TrajectoryDialog } from './TrajectoryDialog';
+import { CounterpoiseDialog, openCounterpoise } from './CounterpoiseDialog';
 import { SmilesDialog, openSmiles } from './SmilesDialog';
 import { WhatMoves } from './WhatMoves';
 import { SettingsButton } from './SettingsButton';
@@ -995,6 +996,9 @@ function JobPanel() {
         <button type="button" className="link small" disabled={!hasAtoms} onClick={openBatch} id="job-batch" title="The same job on every open structure, as one array job with its own checkpoint each">
           All tabs…
         </button>
+        <button type="button" className="link small" disabled={!hasAtoms} onClick={openCounterpoise} id="job-counterpoise" title="Measure an interaction energy without the basis set superposition error">
+          Interaction…
+        </button>
       </h2>
       <button type="button" id="open-calc-guide" className="mb-3 w-full justify-start! border border-primary/35! bg-primary/10! text-primary! hover:bg-primary/20!" onClick={openCalcGuide} title="Pick the calculation, read what it does and how long it takes, and put its line in the .gjf">
         <BookOpenIcon className="size-4" /> Calculation guide: what should Gaussian run?
@@ -1419,6 +1423,7 @@ function FullApp() {
         <JobScriptDialog />
         <BatchDialog />
         <TrajectoryDialog />
+        <CounterpoiseDialog />
         <SmilesDialog />
         <Tour />
         <main className="stage relative flex min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { setFragments } from '@clausto/core';
 import { parseXyz, parseXyzFrames, writeXyz, parseGaussianInput, writeGaussianInput, writeGaussianInputs, parseByName } from './index';
 
 const WATER_XYZ = `3
@@ -143,5 +144,53 @@ describe('several structures in one input (QST2, QST3)', () => {
     expect(back.atoms).toHaveLength(6);
     expect(back.job.title).toBe('SN2 reactant');
     expect(back.atoms[4].position[2]).toBeCloseTo(1.97, 6);
+  });
+});
+
+describe('a counterpoise input, where every atom says which fragment it is in', () => {
+  const dimer = () => {
+    const mol = parseXyz('6\nwater dimer\nO 0.000 0.000 0.000\nH 0.960 0.000 0.000\nH -0.240 0.930 0.000\nO 2.800 0.000 0.000\nH 3.760 0.000 0.000\nH 2.560 0.930 0.000\n');
+    return setFragments(mol, [1, 1, 1, 2, 2, 2]);
+  };
+
+  it('writes Fragment=n on the element, and a charge pair for each fragment after the complex’s', () => {
+    const text = writeGaussianInput(dimer());
+    expect(text).toMatch(/^ O\(Fragment=1\)/m);
+    expect(text).toMatch(/^ O\(Fragment=2\)/m);
+    // the complex, then fragment 1, then fragment 2
+    expect(text).toMatch(/^0 1 0 1 0 1$/m);
+    expect(text).toMatch(/counterpoise=2/);
+  });
+
+  it('writes the fragment charges it was given, which must add up to the complex', () => {
+    const mol = setFragments(dimer(), [1, 1, 1, 2, 2, 2], [{ charge: -1, multiplicity: 1 }, { charge: 1, multiplicity: 3 }]);
+    expect(writeGaussianInput({ ...mol, job: { ...mol.job, charge: 0 } })).toMatch(/^0 1 -1 1 1 3$/m);
+  });
+
+  it('reads back everything it wrote', () => {
+    const again = parseGaussianInput(writeGaussianInput(dimer()));
+    expect(again.atoms.map((a) => a.fragment)).toEqual([1, 1, 1, 2, 2, 2]);
+    expect(again.job.fragments).toEqual([
+      { charge: 0, multiplicity: 1 },
+      { charge: 0, multiplicity: 1 },
+    ]);
+    expect(again.job.charge).toBe(0);
+    expect(again.job.multiplicity).toBe(1);
+  });
+
+  it('reads a fragment written by hand, with the PDB names a protein input also carries', () => {
+    const mol = parseGaussianInput(
+      ['#p B3LYP/6-31G(d) counterpoise=2', '', 'by hand', '', '0 1 0 1 0 1', ' O(Fragment=1,PDBName=O,ResName=HOH,ResNum=1)  0.0 0.0 0.0', ' O(Fragment=2)  2.8 0.0 0.0', ''].join('\n'),
+    );
+    expect(mol.atoms.map((a) => a.fragment)).toEqual([1, 2]);
+    expect(mol.atoms[0].res?.name).toBe('HOH');
+  });
+
+  it('leaves an ordinary input exactly as it was', () => {
+    const plain = parseXyz(WATER_XYZ);
+    const text = writeGaussianInput(plain);
+    expect(text).not.toMatch(/Fragment=/);
+    expect(text).toMatch(/^0 1$/m);
+    expect(text).toMatch(/^ O {15}/m);
   });
 });

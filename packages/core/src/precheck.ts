@@ -1,4 +1,5 @@
 import { element, isDummySymbol } from './elements';
+import { counterpoiseCount, fragmentNumbers, fragmentsOf } from './counterpoise';
 import { components, idealBondLength, formula, spinMismatch, type Molecule } from './molecule';
 import { distance } from './vec';
 
@@ -241,6 +242,65 @@ export function precheck(mol: Molecule): Check[] {
   // an ONIOM input whose layers were never assigned
   if (/oniom/i.test(k) && !mol.atoms.some((a) => a.layer)) {
     out.push({ id: 'oniom-nolayers', severity: 'stop', say: 'The route asks for ONIOM, but no atom has been put in a layer.', fix: 'Every atom needs an H, M or L. Set the layers up from the Region panel, which also writes the link atoms.' });
+  }
+
+  // counterpoise: the fragments and the route have to agree, and the fragment charges have to add up
+  const asked = counterpoiseCount(route);
+  const numbers = fragmentNumbers(mol);
+  const unassigned = mol.atoms.map((a, i) => (a.fragment ? -1 : i)).filter((i) => i >= 0 && !isDummySymbol(mol.atoms[i].element));
+  if (asked !== null && !numbers.length) {
+    out.push({
+      id: 'counterpoise-nofragments',
+      severity: 'stop',
+      say: `The route asks for counterpoise=${asked}, but no atom has been put in a fragment.`,
+      fix: 'Every atom needs Fragment=1 or Fragment=2. Set them up from the interaction-energy dialog, which works them out from the structure.',
+    });
+  }
+  if (asked !== null && numbers.length && asked !== numbers.length) {
+    out.push({
+      id: 'counterpoise-count',
+      severity: 'stop',
+      say: `The route asks for counterpoise=${asked}, but the atoms are divided into ${numbers.length} fragments.`,
+      fix: `Gaussian stops on this. Either write counterpoise=${numbers.length} or put the atoms in ${asked} fragments.`,
+    });
+  }
+  if (asked !== null && numbers.length && unassigned.length) {
+    out.push({
+      id: 'counterpoise-left-out',
+      severity: 'stop',
+      say: `${list(unassigned.length, 'atom')} ${unassigned.length === 1 ? 'is' : 'are'} in no fragment at all.`,
+      fix: 'A counterpoise job needs every atom in one of the fragments: the fragments together are the complex.',
+      atoms: unassigned,
+    });
+  }
+  if (numbers.length > 1 && asked === null) {
+    out.push({
+      id: 'counterpoise-notasked',
+      severity: 'warn',
+      say: `The atoms are divided into ${numbers.length} fragments, but the route does not ask for a counterpoise calculation.`,
+      fix: `The fragments do nothing on their own. Add counterpoise=${numbers.length} to get the corrected interaction energy, or clear the fragments.`,
+      route: `${route.trim()} counterpoise=${numbers.length}`,
+    });
+  }
+  if (numbers.length > 1 && mol.job.fragments?.length === numbers.length) {
+    const sum = mol.job.fragments.reduce((t, f) => t + f.charge, 0);
+    if (sum !== mol.job.charge) {
+      out.push({
+        id: 'counterpoise-charges',
+        severity: 'stop',
+        say: `The fragment charges add up to ${sum > 0 ? '+' : ''}${sum}, but the complex is ${mol.job.charge > 0 ? '+' : ''}${mol.job.charge}.`,
+        fix: 'The fragments are the complex taken apart, so their charges have to add up to its charge. Gaussian refuses the input otherwise.',
+      });
+    }
+  }
+  // a counterpoise job on something that is already in one piece is measuring an interaction with nothing
+  if (asked !== null && asked > 1 && fragmentsOf(mol).length === 1) {
+    out.push({
+      id: 'counterpoise-bonded',
+      severity: 'warn',
+      say: 'This is a counterpoise job, but the structure is all one bonded piece.',
+      fix: 'Counterpoise measures what two separate parts do to each other. Cutting a bonded molecule in two makes fragments with unpaired electrons, which is a different calculation and needs the multiplicities to say so.',
+    });
   }
 
   return out.sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);

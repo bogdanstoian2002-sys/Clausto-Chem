@@ -50,6 +50,11 @@ export function parseGaussianInput(text: string): Molecule {
   const job = { ...defaultJob(), link0, route: routeText, title: title.join(' '), charge: cm[0], multiplicity: cm[1], trailing };
   // ONIOM: "charge spin (real, low) charge spin (model, high) charge spin (model, low)"
   if (cm.length >= 4 && atoms.some((a) => a.layer)) job.modelCharge = cm[2];
+  // counterpoise: the complex's pair, then one pair per fragment, in fragment order
+  const nFragments = Math.max(0, ...atoms.map((a) => a.fragment ?? 0));
+  if (nFragments > 1 && cm.length >= 2 + 2 * nFragments) {
+    job.fragments = Array.from({ length: nFragments }, (_, k) => ({ charge: cm[2 + 2 * k], multiplicity: cm[3 + 2 * k] }));
+  }
   const bonds = /geom\s*=\s*\(?[^)\s]*connectivity/i.test(routeText)
     ? parseConnectivity(trailing, atoms.length)
     : undefined;
@@ -102,6 +107,11 @@ function parseAtomLine(line: string, lineNo: number, residues?: PdbResidues): At
   const layer = parts[k]?.toUpperCase();
   if (layer === 'H' || layer === 'M' || layer === 'L') atom.layer = layer;
   const params = /\(([^)]*)\)/.exec(token)?.[1];
+  if (params) {
+    const kv = new Map(params.split(',').map((p) => p.split('=').map((x) => x.trim()) as [string, string]).map(([key, v]) => [key.toLowerCase(), v ?? '']));
+    const frag = parseInt(kv.get('fragment') ?? '');
+    if (Number.isFinite(frag) && frag > 0) atom.fragment = frag;
+  }
   if (params && residues) {
     const kv = new Map(params.split(',').map((p) => p.split('=').map((x) => x.trim()) as [string, string]).map(([key, v]) => [key.toLowerCase(), v ?? '']));
     const resName = kv.get('resname');
@@ -179,7 +189,21 @@ function specification(mol: Molecule): string[] {
   const out: string[] = [];
   const oniom = mol.atoms.some((a) => a.layer);
   const cm = `${job.charge} ${job.multiplicity}`;
-  out.push('', job.title.trim() || 'Title', '', oniom && job.modelCharge !== undefined ? `${cm} ${job.modelCharge} ${job.multiplicity} ${job.modelCharge} ${job.multiplicity}` : cm);
+  // counterpoise: the complex's charge and multiplicity, then one pair for each fragment, in fragment order
+  const fragmented = mol.atoms.some((a) => a.fragment);
+  const nFragments = fragmented ? Math.max(...mol.atoms.map((a) => a.fragment ?? 0)) : 0;
+  const fragmentCm = fragmented
+    ? ` ${Array.from({ length: nFragments }, (_, k) => {
+        const f = job.fragments?.[k];
+        return `${f?.charge ?? 0} ${f?.multiplicity ?? 1}`;
+      }).join(' ')}`
+    : '';
+  out.push(
+    '',
+    job.title.trim() || 'Title',
+    '',
+    oniom && job.modelCharge !== undefined ? `${cm} ${job.modelCharge} ${job.multiplicity} ${job.modelCharge} ${job.multiplicity}` : `${cm}${fragmentCm}`,
+  );
   const anyFrozen = oniom || mol.atoms.some((a) => a.frozen);
   // ONIOM link atoms: a low-layer atom bonded to the high layer is replaced by H in the model system
   const linkTo = new Map<number, number>();
@@ -193,8 +217,11 @@ function specification(mol: Molecule): string[] {
     }
   mol.atoms.forEach((a, i) => {
     const code = anyFrozen ? (a.frozen ? ' -1' : '  0') : '';
-    const pdb = a.res ? `(PDBName=${a.name ?? a.element},ResName=${a.res.name},ResNum=${a.res.seq})` : '';
-    const tag = `${a.element}${pdb}`;
+    const params = [
+      ...(a.fragment ? [`Fragment=${a.fragment}`] : []),
+      ...(a.res ? [`PDBName=${a.name ?? a.element}`, `ResName=${a.res.name}`, `ResNum=${a.res.seq}`] : []),
+    ];
+    const tag = `${a.element}${params.length ? `(${params.join(',')})` : ''}`;
     const layer = oniom ? ` ${a.layer ?? 'L'}${linkTo.has(i) ? ` H ${linkTo.get(i)! + 1}` : ''}` : '';
     out.push(` ${tag.padEnd(16)}${code}${fmt(a.position[0])}${fmt(a.position[1])}${fmt(a.position[2])}${layer}`);
   });

@@ -7,6 +7,7 @@ import { openTsGuess } from '../TsGuessDialog';
 import { openOrca } from '../OrcaDialog';
 import { openJobScript } from '../JobScriptDialog';
 import { openBatch } from '../BatchDialog';
+import { openCounterpoise } from '../CounterpoiseDialog';
 import { openSmiles } from '../SmilesDialog';
 import { RESULT_SAMPLES, openResultSample } from '../samples';
 import { choose, press, showSample, showSideTab, visible, waitFor } from './tourStore';
@@ -345,6 +346,18 @@ export const STEPS: TourStep[] = [
     text: 'Clausto reads Gaussian output. ORCA writes its own, and its `.out` is not a Gaussian `.out` \u2014 open one and Clausto says so, and says where to look instead.\n\nWhat it reads from any program is **XYZ**. ORCA leaves `job.xyz` (the final geometry) and `job_trj.xyz` (every step of the optimization) next to its output; xtb, CP2K and most MD codes write the same kind of file. Open one and the whole path lands on the step slider, with the energies off the comment lines plotted, exactly like a Gaussian optimization.\n\nAn XYZ file can hold one molecule moving or a pile of different molecules, and nothing in the file says which, so Clausto reads it as a path and offers the other reading: **Open N tabs instead** puts each frame in its own tab, which is how a conformer set from another program becomes a batch.\n\nWhat an XYZ cannot carry is frequencies, thermochemistry and orbitals, and the panel says so rather than leaving you to wonder where they went.',
     target: '[data-tour="file-menu"]',
     side: 'bottom',
+  },
+  {
+    id: 'counterpoise',
+    chapter: 'calc',
+    title: 'How strong is that hydrogen bond?',
+    text: 'Subtract the two molecules from the dimer and you have the interaction energy. Everybody does it, and it is wrong in a direction you can predict: the dimer has more basis functions than either molecule on its own, so each one is described *better* inside the complex, and that improvement turns up in your answer as binding. With 6-31G(d) it is worth a few kcal/mol on a hydrogen bond \u2014 which is most of a hydrogen bond.\n\n**Interaction\u2026** sets up the job that does it properly. Clausto finds the separate pieces, writes `Fragment=1` and `Fragment=2` on their atoms and puts `counterpoise=2` in the route; Gaussian then works out the complex, each fragment in its own basis, and each fragment again **in the whole complex\u2019s basis**, and prints the corrected energy next to the raw one.\n\nThe fragment charges have to add up to the complex\u2019s charge, and the dialog will not let you submit a set that does not \u2014 Gaussian refuses that input, and the pre-run checks catch it too, along with a counterpoise route whose fragments were never assigned.\n\nIt costs about three times a single-point for two fragments, because it is five energies instead of one.',
+    target: '#counterpoise-body',
+    side: 'left',
+    enter: () => {
+      if (!visible('#counterpoise-body')) openCounterpoise();
+    },
+    leave: () => closeDialog(),
   },
   // ---------- optimization ----------
   {

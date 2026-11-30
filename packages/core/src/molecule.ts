@@ -21,6 +21,11 @@ export interface Atom {
   res?: Residue;
   /** ONIOM layer (H high, M medium, L low), written to the Gaussian input when any atom has one. */
   layer?: 'H' | 'M' | 'L';
+  /**
+   * Which fragment this atom belongs to for a counterpoise job, numbered from 1 as Gaussian numbers them.
+   * Written as `C(Fragment=1)`; see counterpoise.ts for what the fragments are for.
+   */
+  fragment?: number;
 }
 
 /** A way to draw part of a molecule: the usual styles, or the cartoon (helices, sheets and loops) of a protein chain. */
@@ -61,6 +66,12 @@ export interface GaussianJob {
   trailing: string;
   /** ONIOM: charge of the high layer (the model system); the real system's charge is `charge`. */
   modelCharge?: number;
+  /**
+   * Counterpoise: the charge and multiplicity of each fragment, in fragment order. Gaussian wants them on the
+   * charge-multiplicity line after the whole complex's own pair, and the fragment charges have to add up to the
+   * complex's charge or it is not the same system.
+   */
+  fragments?: { charge: number; multiplicity: number }[];
 }
 
 /** A named set of atoms that moves as one rigid object in Object mode. */

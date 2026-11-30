@@ -27,3 +27,4 @@ export * from './hbonds';
 export * from './compare';
 export * from './tsguess';
 export * from './precheck';
+export * from './counterpoise';

@@ -826,6 +826,61 @@ check('shows normal termination', await page.getByText('Normal termination (2 jo
   await page.evaluate(() => window.clausto.getState().undo());
   await page.waitForTimeout(150);
 }
+// an interaction energy without the basis set superposition error
+{
+  // the checks after this read the Gaussian log that is open now, so come back to this tab at the end
+  const back = await page.evaluate(() => window.clausto.getState().activeTab);
+  // a water dimer: two molecules, not bonded to each other
+  const dimer = '6\nwater dimer\nO 0.000 0.000 0.000\nH 0.960 0.000 0.000\nH -0.240 0.930 0.000\nO 2.900 0.000 0.000\nH 3.860 0.000 0.000\nH 2.660 0.930 0.000\n';
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'dimer.xyz', mimeType: 'text/plain', buffer: Buffer.from(dimer) });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'dimer.xyz');
+  await page.evaluate(() => window.dispatchEvent(new Event('clausto:counterpoise')));
+  await page.waitForSelector('#counterpoise-body');
+  const found = await page.locator('#cp-found').innerText();
+  const rows = await page.$$eval('#cp-table tbody tr', (rs) => rs.map((r) => [...r.querySelectorAll('td')].slice(0, 3).map((t) => t.textContent)));
+  const cost = await page.locator('#cp-cost').innerText();
+  check('finds the two molecules and offers them as the two fragments', /2 separate molecules here, so 2 fragments/.test(found) && JSON.stringify(rows) === JSON.stringify([['1', 'H2O', '3'], ['2', 'H2O', '3']]), `${found.replace(/\s+/g, ' ').slice(0, 70)} | ${JSON.stringify(rows)}`);
+  check('says what the job costs: five energies, not one', /5 energies/.test(cost) && /3× the time/.test(cost), cost.replace(/\s+/g, ' ').slice(0, 110));
+
+  // charges that do not add up are refused before Gaussian would refuse them
+  await page.locator('[data-cp-charge="1"]').fill('-1');
+  await page.waitForTimeout(200);
+  const chargeError = await page.locator('#cp-charge-error').innerText();
+  const disabled = await page.locator('#cp-apply').isDisabled();
+  check('will not write fragment charges that do not add up to the complex', /add up to -1, but the complex is 0/.test(chargeError.replace(/\s+/g, ' ')) && disabled === true, `${chargeError.replace(/\s+/g, ' ').slice(0, 80)} | disabled ${disabled}`);
+  await page.locator('[data-cp-charge="2"]').fill('1');
+  await page.waitForTimeout(200);
+  check('and allows them once they do', (await page.locator('#cp-apply').isDisabled()) === false && (await page.locator('#cp-charge-error').count()) === 0);
+  await page.locator('[data-cp-charge="1"]').fill('0');
+  await page.locator('[data-cp-charge="2"]').fill('0');
+  await page.waitForTimeout(200);
+
+  await page.locator('#cp-apply').click();
+  await page.waitForTimeout(400);
+  const after = await page.evaluate(() => { const s = window.clausto.getState(); return { frag: s.mol.atoms.map((a) => a.fragment), route: s.mol.job.route, fragments: s.mol.job.fragments, msg: s.message, undo: s.canUndo }; });
+  check('writes the fragments, the charges and the route in one undo step', JSON.stringify(after.frag) === JSON.stringify([1, 1, 1, 2, 2, 2]) && /counterpoise=2$/.test(after.route) && after.fragments.length === 2 && after.undo === true && /5 energies/.test(after.msg), `${after.route} | ${after.msg.slice(0, 60)}`);
+
+  const precheckText = (await page.locator('#precheck').count()) ? (await page.locator('#precheck').innerText()).replace(/\s+/g, ' ') : '(no panel)';
+  check('the pre-run checks are happy with a well-formed counterpoise job', !/counterpoise/i.test(precheckText), precheckText.slice(0, 110));
+
+  // break it on purpose: counterpoise in the route with the fragments taken off
+  await page.evaluate(() => window.dispatchEvent(new Event('clausto:counterpoise')));
+  await page.waitForSelector('#cp-clear');
+  await page.locator('#cp-clear').click();
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.clausto.getState().setJob({ route: '#p B3LYP/6-31G(d) counterpoise=2' }));
+  await page.waitForTimeout(400);
+  const broken = (await page.locator('#precheck').innerText()).replace(/\s+/g, ' ');
+  check('and catch a counterpoise route whose fragments were never assigned', /no atom has been put in a fragment/.test(broken), broken.slice(0, 130));
+
+  // put the tabs back as they were
+  await page.evaluate((keep) => {
+    const s = window.clausto.getState();
+    for (const t of s.tabs) if (t.id !== keep && t.fileName === 'dimer.xyz') s.closeTab(t.id);
+    window.clausto.getState().switchTab(keep);
+  }, back);
+  await page.waitForTimeout(250);
+}
 // a multi-frame .xyz: every frame, not just the first one
 {
   // the checks after this one read the Gaussian log that is open now, so come back to this tab at the end
