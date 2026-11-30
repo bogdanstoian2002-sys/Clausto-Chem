@@ -51,6 +51,7 @@ import { TsGuessDialog, openTsGuess } from './TsGuessDialog';
 import { OrcaDialog, openOrca } from './OrcaDialog';
 import { JobScriptDialog, openJobScript } from './JobScriptDialog';
 import { BatchDialog, openBatch } from './BatchDialog';
+import { TrajectoryDialog } from './TrajectoryDialog';
 import { SmilesDialog, openSmiles } from './SmilesDialog';
 import { WhatMoves } from './WhatMoves';
 import { SettingsButton } from './SettingsButton';
@@ -1398,7 +1399,7 @@ function FullApp() {
         <input
           ref={fileInput}
           type="file"
-          accept=".xyz,.gjf,.com,.mol,.sdf,.pdb,.ent,.cif,.log,.out,.cube,.cub,.fchk,.fch"
+          accept=".xyz,.trj,.gjf,.com,.mol,.sdf,.pdb,.ent,.cif,.log,.out,.cube,.cub,.fchk,.fch"
           hidden
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -1417,6 +1418,7 @@ function FullApp() {
         <OrcaDialog />
         <JobScriptDialog />
         <BatchDialog />
+        <TrajectoryDialog />
         <SmilesDialog />
         <Tour />
         <main className="stage relative flex min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">

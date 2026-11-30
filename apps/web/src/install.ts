@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { parseByName, parseGaussianLog } from '@clausto/io';
+import { logFromTrajectory, looksLikeOrcaOutput, parseByName, parseGaussianLog, readTrajectory } from '@clausto/io';
 import { useEditor } from '@clausto/viewport';
 import { isDesktop, receiveOpenedFiles } from './desktop';
 import { openCube } from './cube';
@@ -17,9 +17,17 @@ let deferred: InstallPromptEvent | null = null;
 export function openText(name: string, text: string): boolean {
   const st = useEditor.getState();
   try {
+    // an ORCA .out is not a Gaussian .out, and the Gaussian reader's complaint about one is no help at all
+    if (/\.out$/i.test(name) && looksLikeOrcaOutput(text)) {
+      st.say(
+        `${name} is an ORCA output, and Clausto reads Gaussian output. ORCA writes the geometry next to it: open ${name.replace(/\.out$/i, '')}.xyz for the final structure, or ${name.replace(/\.out$/i, '')}_trj.xyz for the whole optimization.`,
+      );
+      return false;
+    }
     if (/\.(log|out)$/i.test(name)) st.loadLog(parseGaussianLog(text), name);
     else if (/\.cub(e)?$/i.test(name)) openCube(name, text);
     else if (/\.fch(k)?$/i.test(name)) openFchk(name, text);
+    else if (/\.(xyz|trj)$/i.test(name)) openXyz(name, text);
     else st.load(parseByName(name, text), name);
     return true;
   } catch (err) {
@@ -27,6 +35,24 @@ export function openText(name: string, text: string): boolean {
     return false;
   }
 }
+
+/**
+ * An XYZ file, which may hold one structure or many. More than one used to be read and all but the first
+ * thrown away silently, which quietly loses an ORCA optimization path, an xtb run or an MD snapshot file.
+ */
+function openXyz(name: string, text: string): void {
+  const st = useEditor.getState();
+  const traj = readTrajectory(text);
+  if (traj.frames.length === 1) {
+    st.load(parseByName(name, text), name);
+    return;
+  }
+  // opened as a path straight away, so nothing waits on an answer; the dialog offers the other reading
+  st.loadLog(logFromTrajectory(traj, name.replace(/\.[^.]+$/, '')), name);
+  st.say(`${name}: ${traj.frames.length} geometries on the step slider. ${traj.samePath ? 'Same atoms in every frame, so this is one molecule moving.' : 'The frames do not all hold the same atoms, so they may be separate structures.'}`);
+  window.dispatchEvent(new CustomEvent('clausto:trajectory', { detail: { name, text } }));
+}
+
 const listeners = new Set<() => void>();
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e) => {

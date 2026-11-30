@@ -570,10 +570,12 @@ await page.waitForTimeout(300);
   await page.click('#conf-row-1');
   await page.waitForTimeout(200);
   await page.click('#conf-keep');
-  await page.waitForTimeout(300);
+  // wait for the step to be on the history rather than for a fixed time, or a slow machine reads too early
+  await page.waitForFunction(() => window.clausto.getState().canUndo === true);
   const keptState = await page.evaluate(() => { const st = window.clausto.getState(); return { p: st.mol.atoms[0].position.join(','), unsaved: st.unsaved, undo: st.canUndo, msg: st.message, atoms: st.mol.atoms.length }; });
   await page.evaluate(() => window.clausto.getState().undo());
-  await page.waitForTimeout(200);
+  // keeping a conformer is one step, so that one undo empties the history: then the shape is back
+  await page.waitForFunction(() => window.clausto.getState().canUndo === false);
   const undone = await page.evaluate(() => window.clausto.getState().mol.atoms[0].position.join(','));
   check(
     'closing the conformer list puts the shape back; keeping one is a single undo step',
@@ -823,6 +825,60 @@ check('shows normal termination', await page.getByText('Normal termination (2 jo
   await page.waitForTimeout(150);
   await page.evaluate(() => window.clausto.getState().undo());
   await page.waitForTimeout(150);
+}
+// a multi-frame .xyz: every frame, not just the first one
+{
+  // the checks after this one read the Gaussian log that is open now, so come back to this tab at the end
+  const back = await page.evaluate(() => window.clausto.getState().activeTab);
+  // an ORCA optimization path: same atoms every frame, energy on the comment line
+  const frame = (z, e) => `3\nCoordinates from ORCA-job water E ${e.toFixed(8)}\nO 0.000 0.000 0.000\nH 0.960 0.000 ${z.toFixed(3)}\nH -0.240 0.930 0.000\n`;
+  const trj = [frame(0.00, -76.01), frame(0.05, -76.02), frame(0.08, -76.025), frame(0.09, -76.0262)].join('');
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water_trj.xyz', mimeType: 'text/plain', buffer: Buffer.from(trj) });
+  await page.waitForSelector('#trajectory-body');
+  const notes = (await page.locator('#traj-notes').innerText()).replace(/\s+/g, ' ');
+  check('offers the two readings of a multi-frame xyz and says what is in it', /4 frames, all with the same 3 atoms in the same order/.test(notes) && /Every frame's comment carries an energy/.test(notes), notes.slice(0, 120));
+  await page.locator('#traj-path').click();
+  await page.waitForTimeout(400);
+  const st = await page.evaluate(() => { const s = window.clausto.getState(); return { frames: s.log?.frames.length, kind: s.log?.kind, e: s.log?.frames.map((f) => f.energy), frame: s.frame, atoms: s.mol.atoms.length }; });
+  check('keeps every frame, not just the first, with the energies it found', st.frames === 4 && st.kind === 'trajectory' && Math.abs(st.e[3] + 76.0262) < 1e-9 && st.frame === 3, JSON.stringify(st));
+  const pill = await page.locator('#traj-pill').innerText();
+  const what = await page.locator('#traj-what').innerText();
+  const noTermination = await page.locator('.status-pill.bad').count();
+  const noProfile = await page.locator('#open-profile').count();
+  check('says it is geometries from a file, not a Gaussian run that failed to terminate', /4 frames read from the file/.test(pill) && /no frequencies, no thermochemistry/.test(what) && noTermination === 0 && noProfile === 0, `${pill} | bad pills ${noTermination} | profile ${noProfile}`);
+  await page.locator('#step-slider').fill('0');
+  await page.waitForTimeout(250);
+  const z0 = await page.evaluate(() => window.clausto.getState().mol.atoms[1].position[2]);
+  check('the step slider walks the path', Math.abs(z0) < 1e-6, String(z0));
+
+  // the same file read as a set of structures instead
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'confs.xyz', mimeType: 'text/plain', buffer: Buffer.from(trj) });
+  await page.waitForSelector('#trajectory-body');
+  const before = await page.evaluate(() => window.clausto.getState().tabs.length);
+  await page.locator('#traj-tabs').click();
+  await page.waitForTimeout(600);
+  const after = await page.evaluate(() => { const s = window.clausto.getState(); return { tabs: s.tabs.length, names: s.tabs.map((t) => t.fileName).filter((n) => n.startsWith('confs')) }; });
+  check('or opens each frame in its own tab, numbered, ready for the batch', after.names.length === 4 && after.names[0] === 'confs-1.gjf' && after.tabs >= before + 3, JSON.stringify(after.names));
+
+  // an ORCA output is not a Gaussian one
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'job.out', mimeType: 'text/plain', buffer: Buffer.from('        * O   R   C   A *\n\nFINAL SINGLE POINT ENERGY      -76.026538610000\n') });
+  await page.waitForTimeout(500);
+  const said = await page.evaluate(() => window.clausto.getState().message);
+  check('says what an ORCA .out is and where its geometry lives, instead of a Gaussian parse error', /is an ORCA output/.test(said) && /job_trj\.xyz/.test(said), said.slice(0, 150));
+
+  // a single-structure xyz still just opens
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'one.xyz', mimeType: 'text/plain', buffer: Buffer.from('3\nwater\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n') });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'one.xyz');
+  const single = await page.evaluate(() => { const s = window.clausto.getState(); return { log: !!s.log, atoms: s.mol.atoms.length, dialog: !!document.querySelector('#trajectory-body') }; });
+  check('one structure in the file is still just a structure', single.log === false && single.atoms === 3 && single.dialog === false, JSON.stringify(single));
+
+  // put the tabs back as they were: the checks after this one read the Gaussian log that was open
+  await page.evaluate((keep) => {
+    const s = window.clausto.getState();
+    for (const t of s.tabs) if (t.id !== keep && /^(water_trj|confs|one)/.test(t.fileName)) s.closeTab(t.id);
+    window.clausto.getState().switchTab(keep);
+  }, back);
+  await page.waitForTimeout(250);
 }
 // the same job on many structures: one array, one checkpoint each, and a pre-run check on every one of them
 {

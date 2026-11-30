@@ -96,6 +96,11 @@ describe('parseByName', () => {
     expect(parseByName('a.XYZ', WATER_XYZ).atoms).toHaveLength(3);
     expect(() => parseByName('a.abc', '')).toThrow(/Unsupported/);
   });
+
+  it('reads a .trj, which is a concatenation of XYZ frames', () => {
+    expect(parseByName('path.trj', WATER_XYZ).atoms).toHaveLength(3);
+    expect(parseByName('path.TRJ', `${WATER_XYZ}\n${WATER_XYZ}`).atoms).toHaveLength(3);
+  });
 });
 
 describe('several structures in one input (QST2, QST3)', () => {

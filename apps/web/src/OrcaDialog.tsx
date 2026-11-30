@@ -86,8 +86,8 @@ export function OrcaDialog() {
                 </button>
               </div>
               <p className="muted small">
-                Run it with <code>orca {name} &gt; {baseName(fileName)}.out</code>, giving ORCA its full path, which is how it finds its own parallel binaries. Clausto reads Gaussian output, not ORCA output, so the results come back
-                into Clausto only through the geometry.
+                Run it with <code>orca {name} &gt; {baseName(fileName)}.out</code>, giving ORCA its full path, which is how it finds its own parallel binaries. Clausto does not read ORCA&rsquo;s output, but it does read the
+                geometry files ORCA leaves beside it: open <code>{baseName(fileName)}.xyz</code> for the final structure, or <code>{baseName(fileName)}_trj.xyz</code> to walk the whole optimization on the step slider.
               </p>
             </>
           )}

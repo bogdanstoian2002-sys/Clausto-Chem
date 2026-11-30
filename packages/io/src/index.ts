@@ -14,12 +14,13 @@ export * from './molfile';
 export * from './paste';
 export * from './pdb';
 
-export const SUPPORTED_EXTENSIONS = ['.xyz', '.gjf', '.com', '.mol', '.sdf', '.pdb', '.ent', '.cif'] as const;
+export const SUPPORTED_EXTENSIONS = ['.xyz', '.trj', '.gjf', '.com', '.mol', '.sdf', '.pdb', '.ent', '.cif'] as const;
 
 /** Parse by file name extension. */
 export function parseByName(name: string, text: string): Molecule {
   const ext = name.toLowerCase().slice(name.lastIndexOf('.'));
-  if (ext === '.xyz') return parseXyz(text);
+  // .trj is a plain concatenation of XYZ frames, which several programs write for a path
+  if (ext === '.xyz' || ext === '.trj') return parseXyz(text);
   if (ext === '.gjf' || ext === '.com') return parseGaussianInput(text);
   if (ext === '.mol' || ext === '.sdf' || ext === '.mdl') return parseMolfile(text);
   if (ext === '.pdb' || ext === '.ent' || ext === '.pqr') return parsePdb(text);

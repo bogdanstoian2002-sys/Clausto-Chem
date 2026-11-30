@@ -338,6 +338,14 @@ export const STEPS: TourStep[] = [
     },
     leave: () => closeDialog(),
   },
+  {
+    id: 'trajectory',
+    chapter: 'calc',
+    title: 'Results from ORCA, or from anything else',
+    text: 'Clausto reads Gaussian output. ORCA writes its own, and its `.out` is not a Gaussian `.out` \u2014 open one and Clausto says so, and says where to look instead.\n\nWhat it reads from any program is **XYZ**. ORCA leaves `job.xyz` (the final geometry) and `job_trj.xyz` (every step of the optimization) next to its output; xtb, CP2K and most MD codes write the same kind of file. Open one and the whole path lands on the step slider, with the energies off the comment lines plotted, exactly like a Gaussian optimization.\n\nAn XYZ file can hold one molecule moving or a pile of different molecules, and nothing in the file says which, so Clausto reads it as a path and offers the other reading: **Open N tabs instead** puts each frame in its own tab, which is how a conformer set from another program becomes a batch.\n\nWhat an XYZ cannot carry is frequencies, thermochemistry and orbitals, and the panel says so rather than leaving you to wonder where they went.',
+    target: '[data-tour="file-menu"]',
+    side: 'bottom',
+  },
   // ---------- optimization ----------
   {
     id: 'open-results',

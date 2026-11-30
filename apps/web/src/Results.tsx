@@ -330,9 +330,11 @@ export function Results() {
   const hasVcd = log.modes.some((m) => m.rotatoryStrength !== undefined);
   const crit = f?.convergence;
   const t = log.thermo;
-  const scfLabel = `SCF energy${scfMethod ? ` (${scfMethod.replace(/^[RU]O?(?=[A-Z])/, '')})` : ''}`;
+  // an XYZ path is geometries and perhaps energies: there is no route, no termination and nothing to call the method
+  const traj = log.kind === 'trajectory';
+  const scfLabel = traj ? 'Energy on the comment line' : `SCF energy${scfMethod ? ` (${scfMethod.replace(/^[RU]O?(?=[A-Z])/, '')})` : ''}`;
   // the same values as rows for "Copy all" (full precision, tab-separated for spreadsheets)
-  const summaryRows: string[][] = [['File', useEditor.getState().fileName, ''], ['Route', log.routes[0] ?? '', ''], ['Termination', ok ? 'normal' : 'error', '']];
+  const summaryRows: string[][] = [['File', useEditor.getState().fileName, ''], ...(traj ? [['Frames', String(log.frames.length), '']] : [['Route', log.routes[0] ?? '', ''], ['Termination', ok ? 'normal' : 'error', '']])];
   const addRow = (name: string, v: number | undefined, unit: string) => v !== undefined && summaryRows.push([name, String(v), unit]);
   addRow(scfLabel, last, 'Ha');
   if (best && best.energy !== last) addRow(`${best.method} energy`, best.energy, 'Ha');
@@ -354,16 +356,30 @@ export function Results() {
   return (
     <section className="results">
       <h2>
-        Gaussian output
+        {traj ? 'Geometries from the file' : 'Gaussian output'}
         <button type="button" className="link small ml-auto" onClick={() => copy(summaryRows.map((r) => r.join('\t')).join('\n'), 'the results (paste into Excel)')} title="Copy the values as a table (tab-separated, pastes into Excel)">
           Copy all
         </button>
       </h2>
-      <p className={`status-pill ${ok ? 'good' : 'bad'}`}>
-        {ok ? `Normal termination${log.terminations.length > 1 ? ` (${log.terminations.length} jobs)` : ''}` : log.terminations.length ? 'Error termination' : 'No termination line'}
-      </p>
-      <WhatWentWrong log={log} />
-      <p className="mono small">{log.routes[0]}</p>
+      {traj ? (
+        <p className="status-pill" id="traj-pill">
+          {log.frames.length} frames read from the file
+        </p>
+      ) : (
+        <p className={`status-pill ${ok ? 'good' : 'bad'}`}>
+          {ok ? `Normal termination${log.terminations.length > 1 ? ` (${log.terminations.length} jobs)` : ''}` : log.terminations.length ? 'Error termination' : 'No termination line'}
+        </p>
+      )}
+      {traj ? (
+        <p className="muted small" id="traj-what">
+          An XYZ file holds geometries and, if the program wrote them on the comment line, energies. There are no frequencies, no thermochemistry and no orbitals in it, so none are shown.
+        </p>
+      ) : (
+        <>
+          <WhatWentWrong log={log} />
+          <p className="mono small">{log.routes[0]}</p>
+        </>
+      )}
 
       <dl className="kv">
         <dt>{scfLabel}</dt>
@@ -385,9 +401,11 @@ export function Results() {
           </>
         )}
       </dl>
-      <button type="button" className="link small" id="open-profile" onClick={openProfile} title="Compare this output with the other open ones (reactant, transition state, product) in an energy diagram">
-        Reaction energy profile with the other open outputs…
-      </button>
+      {!traj && (
+        <button type="button" className="link small" id="open-profile" onClick={openProfile} title="Compare this output with the other open ones (reactant, transition state, product) in an energy diagram">
+          Reaction energy profile with the other open outputs…
+        </button>
+      )}
 
       {log.frames.length > 1 && (
         <div className="steps">
