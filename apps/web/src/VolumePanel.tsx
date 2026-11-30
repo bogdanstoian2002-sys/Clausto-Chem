@@ -92,6 +92,7 @@ function IsoControls({ tab, v }: { tab: number; v: VolumeEntry }) {
       return;
     }
     setBad(false);
+    setText(fmt(iso));
     update(tab, { iso });
   };
   const slider = Math.round(((Math.log10(Math.min(SLIDER_MAX, Math.max(SLIDER_MIN, v.iso))) - LO) / (HI - LO)) * 1000);

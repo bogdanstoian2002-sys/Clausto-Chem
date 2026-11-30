@@ -686,6 +686,7 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
     // the isovalue: type an exact one, see the range, reset it
     await page.fill('#iso-value', '1e-3');
     await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#iso-value')?.value === '1.0e-3', null, { timeout: 5000 }).catch(() => {});
     const typedIso = await page.locator('#iso-value').inputValue();
     const range = await page.locator('#iso-range').innerText();
     await page.click('#iso-reset');
