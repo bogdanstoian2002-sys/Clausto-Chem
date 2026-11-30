@@ -265,6 +265,18 @@ export const STEPS: TourStep[] = [
     doIt: { label: 'Use it for me', run: () => press('[data-tour="calc-use"]') },
   },
   {
+    id: 'precheck',
+    chapter: 'calc',
+    title: 'Look it over before you run it',
+    text: 'Under the charge and multiplicity, Clausto reads your input the way Gaussian will and says what is wrong with it. This is the other half of reading a job that failed: the same mistakes, caught a day earlier instead of after a night in the queue.\n\nSome it refuses outright, because Gaussian will too: two atoms on top of each other (a paste gone wrong), a multiplicity the electron count cannot make, a structure with no hydrogens at all, a Pople basis set on an element past krypton, scan lines the route never tells Gaussian to read.\n\nOthers are worth a look: an anion with no diffuse functions, a transition-state search with no force constants to start from, atoms frozen in a job where nothing moves, a fragment left 40 Å from everything else.\n\nEach one says what to do. **Show the atoms** selects what it is about, and where a route line is the whole fix, **Put it right** makes it \u2014 undoable, like every other edit.',
+    target: '#precheck',
+    side: 'left',
+    enter: () => {
+      showSideTab('build');
+      setTimeout(() => visible('#precheck')?.scrollIntoView({ block: 'center' }), 150);
+    },
+  },
+  {
     id: 'save-run',
     chapter: 'calc',
     title: 'Save it and run Gaussian',

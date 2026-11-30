@@ -64,10 +64,58 @@ check('undo brings back the original hydrogens', (await state()).n === 21);
 const info = await page.getByLabel('Molecule', { exact: true }).innerText();
 check('shows the formula and molar mass', /C9H8O4/.test(info.replace(/\s/g, '')) && info.includes('180.16 g/mol') && info.includes('neutral, singlet'), info);
 await page.getByLabel('Multiplicity').fill('2');
-const warn = await page.locator('#spin-warning').innerText().catch(() => '');
+const warn = await page.locator('#precheck [data-check=spin]').innerText().catch(() => '');
 await page.getByLabel('Multiplicity').fill('1');
 await page.evaluate(() => document.activeElement?.blur());
-check('warns that 94 electrons cannot be a doublet', /94 electrons cannot be a doublet/.test(warn) && !(await page.locator('#spin-warning').count()), warn);
+await page.waitForTimeout(150);
+check('warns that 94 electrons cannot be a doublet', /94 electrons cannot be a doublet/.test(warn) && !(await page.locator('#precheck [data-check=spin]').count()), warn);
+
+// looking the input over before it is run: the mistakes that cost a day in the queue, caught a day earlier
+{
+  const checkIds = () => page.$$eval('#precheck [data-check]', (els) => els.map((e) => e.dataset.check));
+  const clear = await page.locator('#precheck-clear').count();
+  // scan lines with no opt=modredundant: Gaussian reads straight past them and runs an ordinary optimization
+  await page.evaluate(() => window.clausto.getState().setJob({ route: '#p B3LYP/6-31G(d) opt', trailing: 'B 1 2 S 10 0.1' }));
+  await page.waitForTimeout(150);
+  const ignored = await checkIds();
+  const ignoredText = await page.locator('#precheck [data-check=modredundant-missing]').innerText();
+  await page.locator('[data-check-fix=modredundant-missing]').click();
+  await page.waitForTimeout(150);
+  const fixedRoute = await page.evaluate(() => window.clausto.getState().mol.job.route);
+  const afterFix = await checkIds();
+  check(
+    'before the run: spots scan lines the route never asks Gaussian to read, and one press puts the route right',
+    clear === 1 && ignored.includes('modredundant-missing') && /quietest way to waste a day/.test(ignoredText) && fixedRoute === '#p B3LYP/6-31G(d) opt=modredundant' && !afterFix.includes('modredundant-missing'),
+    `${ignored.join(',')} -> ${fixedRoute} -> ${afterFix.join(',')}`,
+  );
+  // an anion with no diffuse functions, and a transition state with no force constants to start from
+  await page.evaluate(() => window.clausto.getState().setJob({ route: '#p B3LYP/6-31G(d) opt=ts freq', trailing: '', charge: -1, multiplicity: 2 }));
+  await page.waitForTimeout(150);
+  const chem = await checkIds();
+  await page.locator('[data-check-fix=anion-diffuse]').click();
+  await page.waitForTimeout(150);
+  const diffuse = await page.evaluate(() => window.clausto.getState().mol.job.route);
+  check(
+    'before the run: an anion with no diffuse functions, and a transition-state search with no force constants',
+    chem.includes('anion-diffuse') && chem.includes('ts-nofc') && chem.includes('ion-gas') && diffuse === '#p B3LYP/6-31+G(d) opt=ts freq',
+    `${chem.join(',')} -> ${diffuse}`,
+  );
+  // clicking a check selects the atoms it is about
+  await page.evaluate(() => window.clausto.getState().setJob({ route: '#p B3LYP/6-31G(d) SP', charge: 0, multiplicity: 1 }));
+  await page.evaluate(() => {
+    const s = window.clausto.getState();
+    s.setSelection([0]);
+    s.freezeSelected(true);
+    s.setSelection([]);
+  });
+  await page.waitForTimeout(150);
+  await page.locator('[data-check-show=frozen-no-opt]').click();
+  await page.waitForTimeout(150);
+  const picked = await page.evaluate(() => window.clausto.getState().selection);
+  check('before the run: frozen atoms in a job where nothing moves, and clicking shows them', picked.join() === '0', `selection ${picked.join()}`);
+  await page.evaluate(() => { const s = window.clausto.getState(); s.undo(); s.undo(); s.undo(); s.undo(); });
+  await page.waitForTimeout(200);
+}
 
 // click on the centre of the canvas should pick an atom or clear the selection without errors
 const canvas = page.locator('canvas').first();

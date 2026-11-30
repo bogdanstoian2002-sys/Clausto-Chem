@@ -1,4 +1,4 @@
-import React, { Fragment, useEffect, useRef, useState } from 'react';
+import React, { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Viewport, cartoonOn, useDisplay, useEditor, useMoveOptions, useZone } from '@clausto/viewport';
 import {
   ELEMENTS,
@@ -22,7 +22,8 @@ import {
   formula,
   massAndElectrons,
   pointGroup,
-  spinMismatch,
+  precheck,
+  type Check,
   spinName,
   type BondOrder,
   type MoveScope,
@@ -104,6 +105,8 @@ import {
   GripHorizontalIcon,
   GraduationCapIcon,
   MountainIcon,
+  InfoIcon,
+  CheckIcon,
   ShuffleIcon,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
@@ -961,7 +964,6 @@ function MoveScopePicker() {
 function JobPanel() {
   const job = useEditor((s) => s.mol.job);
   const setJob = useEditor((s) => s.setJob);
-  const spin = useEditor((s) => spinMismatch(s.mol));
   const hasAtoms = useEditor((s) => s.mol.atoms.length > 0);
   return (
     <section data-tour="job-panel">
@@ -1005,13 +1007,55 @@ function JobPanel() {
           <input type="number" min={1} value={job.multiplicity} onChange={(e) => setJob({ multiplicity: Math.max(1, Number.parseInt(e.target.value || '1', 10)) })} />
         </label>
       </div>
-      {spin && (
-        <p role="alert" className="mt-2 flex gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning" id="spin-warning">
-          <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
-          {spin}
-        </p>
-      )}
+      <PreCheck />
     </section>
+  );
+}
+
+/**
+ * What is wrong with this input, before it goes to the queue.
+ *
+ * The other half of reading a job that failed: the same mistakes, caught a day earlier. Each one says what it is,
+ * what to do, and where it is — clicking selects the atoms, and where a route line is the whole fix, one press
+ * makes it (undoable, like every other edit).
+ */
+function PreCheck() {
+  const mol = useEditor((s) => s.mol);
+  const checks = useMemo(() => precheck(mol), [mol]);
+  if (!mol.atoms.length) return null;
+  const tone = (s: Check['severity']) => (s === 'stop' ? 'border-destructive/35 bg-destructive/10 text-destructive' : s === 'warn' ? 'border-warning/30 bg-warning/10 text-warning' : 'border-border bg-muted/40 text-muted-foreground');
+  return (
+    <div className="mt-3 space-y-1.5" id="precheck">
+      {!checks.length ? (
+        <p className="muted small flex items-center gap-1.5" id="precheck-clear">
+          <CheckIcon className="size-3.5 text-good" /> Checked before you run it: nothing to flag.
+        </p>
+      ) : (
+        checks.map((c) => (
+          <div key={c.id} role={c.severity === 'stop' ? 'alert' : undefined} className={`rounded-md border px-2.5 py-1.5 text-xs ${tone(c.severity)}`} data-check={c.id}>
+            <p className="flex gap-1.5">
+              {c.severity === 'note' ? <InfoIcon className="mt-px size-3.5 shrink-0" /> : <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />}
+              <span>{c.say}</span>
+            </p>
+            {c.fix && <p className="muted mt-1 pl-5 text-[11px] leading-relaxed">{c.fix}</p>}
+            {(c.atoms?.length || c.route) && (
+              <p className="mt-1 flex gap-3 pl-5">
+                {!!c.atoms?.length && (
+                  <button type="button" className="link text-[11px]" data-check-show={c.id} onClick={() => useEditor.getState().setSelection(c.atoms!)}>
+                    Show {c.atoms.length === 1 ? 'the atom' : `the ${c.atoms.length} atoms`}
+                  </button>
+                )}
+                {c.route && (
+                  <button type="button" className="link text-[11px]" data-check-fix={c.id} onClick={() => useEditor.getState().setJob({ route: c.route })}>
+                    Put it right
+                  </button>
+                )}
+              </p>
+            )}
+          </div>
+        ))
+      )}
+    </div>
   );
 }
 
