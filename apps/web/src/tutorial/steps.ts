@@ -1,4 +1,4 @@
-import { partsOf, useAnnotations, useEditor, useVolumes, useZone } from '@clausto/viewport';
+import { partsOf, useAnnotations, useDisplay, useEditor, useVolumes, useZone } from '@clausto/viewport';
 import type { Molecule } from '@clausto/core';
 import { openCalcGuide } from '../calc/CalcGuide';
 import { RESULT_SAMPLES, openResultSample } from '../samples';
@@ -622,6 +622,18 @@ export const STEPS: TourStep[] = [
     target: '#site-ballstick',
     side: 'left',
     doIt: { label: 'Do it for me', run: () => press('#site-ballstick') },
+  },
+  {
+    id: 'protein-hbonds',
+    chapter: 'protein',
+    title: 'Hydrogen bonds',
+    text: 'The dashed lines that explain why a ligand sits where it does. **Hydrogen bonds** is in the **View** menu, in Display settings and here in the panel, and it works on any molecule, not only a protein.\n\nWhat counts as one: a donor N, O or S carrying a hydrogen, an acceptor with a lone pair, a donor\u2013acceptor distance under 3.5 \u00c5 and a D\u2013H\u00b7\u00b7\u00b7A angle of at least 120\u00b0. A crystal structure has no hydrogens at all, so there you get the heavy-atom contacts (N\u00b7\u00b7\u00b7O 2.8 \u00c5), which is what papers quote anyway, and the panel says so.\n\nOnly the bonds with an end that is drawn as an atom appear, which is what makes this usable on a protein: with the chains as a cartoon you see the ones holding the ligand, and **Draw the chains as balls and sticks** gives you the whole network.\n\nThe list gives each distance (and the angle when there is a hydrogen); click a row to select both atoms and zoom to them.',
+    target: '[data-tour="hbonds"]',
+    side: 'left',
+    enter: () => showSideTab('build'),
+    task: 'Switch the hydrogen bonds on',
+    done: () => useDisplay.getState().hbonds,
+    doIt: { label: 'Show them for me', run: () => press('#show-hbonds') },
   },
   {
     id: 'protein-broom',

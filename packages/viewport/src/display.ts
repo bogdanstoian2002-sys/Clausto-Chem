@@ -32,6 +32,8 @@ export interface DisplaySettings {
   cartoonColor: CartoonColor;
   /** Write the residue name and number (His57) next to the residues drawn as atoms. */
   residueLabels: boolean;
+  /** Draw hydrogen bonds as dashed lines (between the atoms that are drawn as atoms). */
+  hbonds: boolean;
 }
 
 export type CartoonColor = 'ss' | 'chain' | 'rainbow';
@@ -57,6 +59,7 @@ export const DEFAULT_DISPLAY: DisplaySettings = {
   stereo: false,
   cartoonColor: 'ss',
   residueLabels: false,
+  hbonds: false,
 };
 
 /** Whether element symbols / atom numbers are on (GaussView's separate Symbols and Labels switches). */

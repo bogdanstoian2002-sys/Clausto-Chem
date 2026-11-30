@@ -9,7 +9,7 @@ import { atomColor, atomRadius, bondSegments, showsBonds } from './appearance';
 
 export { atomColor, atomRadius, bondSegments };
 import { pickTargets } from './pick';
-import { AtomLabels, CartesianAxes, MeasureOverlay, ResidueLabels, StereoOverlay } from './Labels';
+import { AtomLabels, CartesianAxes, HBondOverlay, MeasureOverlay, ResidueLabels, StereoOverlay } from './Labels';
 import { MATERIAL_PBR, QUALITY_DETAIL, useDisplay } from './display';
 import { useShownAnnotations } from './annotations';
 import { VolumeView } from './VolumeView';
@@ -307,6 +307,7 @@ export function MoleculeView() {
   const bonds = useDisplay((s) => s.bonds);
   const axes = useDisplay((s) => s.axes);
   const stereo = useDisplay((s) => s.stereo);
+  const hbonds = useDisplay((s) => s.hbonds);
   const stage = useRef<THREE.Group>(null!);
   // an orbital show turns everything together about the vertical axis through the molecule's centre
   useFrame(() => {
@@ -336,6 +337,7 @@ export function MoleculeView() {
       <AtomLabels />
       <ResidueLabels />
       <MeasureOverlay />
+      {hbonds && <HBondOverlay />}
       {stereo && <StereoOverlay />}
       <VolumeView />
     </group>

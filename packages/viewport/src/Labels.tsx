@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
-import { angleDeg, dihedralDeg, distance, residueGroups, residueLabel, type Vec3 } from '@clausto/core';
+import { angleDeg, dihedralDeg, distance, hydrogenBonds, residueGroups, residueLabel, type Vec3 } from '@clausto/core';
 import { stereoOf, useEditor } from './store';
 import { useDisplay } from './display';
 import { atomColor, atomRadius } from './appearance';
@@ -274,6 +274,68 @@ export function MeasureOverlay() {
     <group>
       <primitive object={line} />
       <Label text={data.text} position={data.at} height={0.34} color="#1a1203" bg="#ffb454" />
+    </group>
+  );
+}
+
+/**
+ * Hydrogen bonds as dashed lines (View › Hydrogen bonds), from the geometry: a donor N, O or S with its hydrogen,
+ * an acceptor with a lone pair, within 3.5 Å and at a D–H···A angle of at least 120°.
+ *
+ * Only the ones with an end that is drawn as an atom, which is what makes this usable on a protein: with the chains
+ * as a cartoon you get the bonds that hold the ligand in its pocket, and with the chains as atoms the whole network.
+ * It waits while something is animating, since every frame would mean finding them again.
+ */
+export function HBondOverlay() {
+  const mol = useEditor((s) => s.mol);
+  const style = useEditor((s) => s.style);
+  const selection = useEditor((s) => s.selection);
+  const recording = useEditor((s) => s.recording);
+  const moving = useEditor((s) => !!s.playing || s.mode !== null || !!s.transform);
+  const tab = useEditor((s) => s.activeTab);
+  const zone = useZone();
+  const found = useMemo(() => {
+    if (moving) return null;
+    const looks = atomLooks(mol, style, zoneAtoms(mol, zone, tab));
+    const drawn = mol.atoms.map((_, i) => !!looks[i]);
+    if (!drawn.some(Boolean)) return null;
+    const shown = mol.atoms.flatMap((_, i) => (drawn[i] ? [i] : []));
+    const bonds = hydrogenBonds(mol, { among: shown, limit: 400 });
+    if (!bonds.length) return null;
+    const pts: number[] = [];
+    for (const b of bonds) pts.push(...mol.atoms[b.donor].position, ...mol.atoms[b.acceptor].position);
+    return { bonds, pts: new Float32Array(pts) };
+  }, [mol, style, zone, tab, moving]);
+  // Built by hand so the dash distances are computed after the points are set.
+  const line = useMemo(() => {
+    if (!found) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(found.pts, 3));
+    const m = new THREE.LineDashedMaterial({ color: '#67e8f9', dashSize: 0.18, gapSize: 0.12, transparent: true, opacity: 0.9 });
+    const l = new THREE.LineSegments(g, m);
+    l.computeLineDistances();
+    l.renderOrder = 8;
+    return l;
+  }, [found]);
+  useEffect(
+    () => () => {
+      line?.geometry.dispose();
+      (line?.material as THREE.Material | undefined)?.dispose();
+    },
+    [line],
+  );
+  if (!found || !line || recording) return null;
+  // the distance is written on the short lists, where it does not turn into a wall of numbers, and on a selected one
+  const sel = new Set(selection);
+  const labelled = found.bonds.length <= 6 ? found.bonds : found.bonds.filter((b) => sel.has(b.donor) || sel.has(b.acceptor)).slice(0, 6);
+  return (
+    <group>
+      <primitive object={line} />
+      {labelled.map((b) => {
+        const p = mol.atoms[b.donor].position;
+        const q = mol.atoms[b.acceptor].position;
+        return <Label key={`${b.donor}-${b.acceptor}`} text={`${b.distance.toFixed(2)} Å`} position={[(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2]} height={0.28} color="#06323a" bg="#67e8f9" />;
+      })}
     </group>
   );
 }

@@ -171,6 +171,7 @@ export function DisplayPanel() {
               ['Hydrogens', !d.hidden.includes('H'), (on: boolean) => d.toggleElement('H', on)],
               ['Bonds', d.bonds, (on: boolean) => d.set({ bonds: on })],
               ['Cartesian axes', d.axes, (on: boolean) => d.set({ axes: on })],
+              ['Hydrogen bonds', d.hbonds, (on: boolean) => d.set({ hbonds: on })],
             ] as const
           ).map(([name, on, change]) => (
             <label key={name} className="flex cursor-pointer items-center gap-2 text-xs">

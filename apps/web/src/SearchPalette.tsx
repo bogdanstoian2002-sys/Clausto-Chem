@@ -99,6 +99,10 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
     cmd('Save picture with transparent background', 'Ctrl+Shift+P', () => hooks.onPicture!(true), 'screenshot image png transparent alpha slides');
   }
   cmd('Display settings', 'View', () => window.dispatchEvent(new Event('clausto:display')), 'background colour color lighting material opacity hide elements');
+  {
+    const d = useDisplay.getState();
+    cmd(d.hbonds ? 'Hide hydrogen bonds' : 'Show hydrogen bonds', 'View', () => d.set({ hbonds: !d.hbonds }), 'hydrogen bond h-bond hbond dashed contacts donor acceptor network');
+  }
   cmd('Light theme', 'Settings', () => useTheme.getState().setChoice('light'), 'theme appearance white bright day mode');
   cmd('Dark theme', 'Settings', () => useTheme.getState().setChoice('dark'), 'theme appearance black night mode');
   cmd('Theme follows the system', 'Settings', () => useTheme.getState().setChoice('system'), 'theme appearance auto system mode');

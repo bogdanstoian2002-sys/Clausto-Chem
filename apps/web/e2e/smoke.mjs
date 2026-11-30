@@ -342,6 +342,21 @@ await page.locator('#site-only').check();
 await page.waitForTimeout(300);
 const zoneOn = await page.evaluate(() => window.clausto.getState && document.querySelector('#site-only')?.checked);
 check('active site: whole residues within a typed radius, and showing only them', /residues within 8 Å/.test(siteText) && siteResidues > 10 && zoneOn === true, `${siteText}, ${siteResidues} listed`);
+// hydrogen bonds: dashed lines and the list, on a crystal structure that carries no hydrogens
+await page.locator('#show-hbonds').check();
+await page.waitForTimeout(400);
+const hbText = await page.locator('#hbond-count').innerText();
+const hbRows = await page.locator('#hbond-list button').allInnerTexts();
+await page.locator('#hbond-list button').first().click();
+await page.waitForTimeout(200);
+const hbSel = await page.evaluate(() => { const st = window.clausto.getState(); return st.selection.map((i) => st.mol.atoms[i].element); });
+check(
+  'hydrogen bonds of the site are listed, and a row selects the pair',
+  /within 3\.5 Å of the site/.test(hbText) && /no hydrogens, so these are the heavy-atom contacts/.test(hbText) && hbRows.length > 2 && /\d\.\d\d/.test(hbRows[0]) && hbSel.length === 2 && hbSel.every((e) => ['N', 'O', 'S'].includes(e)),
+  `${hbText.replace(/\n/g, ' ')} · ${hbRows.slice(0, 3).map((t) => t.replace(/\n/g, ' ')).join(' | ')} → ${hbSel.join(',')}`,
+);
+await page.evaluate(() => window.clausto.getState().clearSelection());
+
 // residue search by name and number
 await page.evaluate(() => { document.activeElement?.blur(); window.clausto.getState().setTool('select'); });
 await page.keyboard.press('Control+f');
@@ -450,6 +465,29 @@ check(
 );
 await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
 await page.waitForTimeout(300);
+
+// the same hydrogen bonds on an ordinary structure, which has its hydrogens: a chain of ten waters, each donating
+// along the chain, so there are nine straight hydrogen bonds and nothing else
+{
+  const waters = Array.from({ length: 10 }, (_, i) => `O ${(i * 2.85).toFixed(2)} 0 0\nH ${(i * 2.85 + 0.96).toFixed(2)} 0 0\nH ${(i * 2.85 - 0.24).toFixed(2)} 0.93 0`).join('\n');
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water-chain.xyz', mimeType: 'text/plain', buffer: Buffer.from(`30\nwater chain\n${waters}\n`) });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'water-chain.xyz');
+  await tab(page, 'Build');
+  await page.waitForTimeout(400);
+  const hb = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('#hbond-list button')];
+    return { count: document.querySelector('#hbond-count')?.textContent ?? '', rows: rows.length, title: rows[0]?.getAttribute('title') ?? '', text: rows[0]?.textContent ?? '' };
+  });
+  if (hb.rows) await page.locator('#hbond-list button').first().click();
+  await page.waitForTimeout(200);
+  const sel = await page.evaluate(() => { const st = window.clausto.getState(); return st.selection.map((i) => st.mol.atoms[i].element); });
+  check(
+    'an ordinary structure gets the same hydrogen bonds, with the D–H···A angle and the hydrogen itself',
+    hb.rows === 9 && /2\.85/.test(hb.text) && /D–H···A 1(79|80)°/.test(hb.title) && sel.length === 3 && sel.filter((e) => e === 'H').length === 1,
+    `${hb.count.replace(/\n/g, ' ')} · ${hb.rows} rows · ${hb.title} → ${sel.join(',')}`,
+  );
+  await page.evaluate(() => window.clausto.getState().clearSelection());
+}
 
 // ---- Phase 3b: Gaussian output ----
 const logText = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'water-opt-freq.log'));

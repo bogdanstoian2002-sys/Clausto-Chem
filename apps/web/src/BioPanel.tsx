@@ -3,6 +3,7 @@ import { BROOM_WHOLE_LIMIT, CARTOON_COLOR_LABEL, type CartoonColor, type Grain, 
 import {
   type AtomLook,
   type Molecule,
+  atomLabel,
   bioSummary,
   centroid,
   chargedGroups,
@@ -10,6 +11,7 @@ import {
   cutCluster,
   estimateCharge,
   formula,
+  hydrogenBonds,
   isBiomolecule,
   nearestDistance,
   oniomLayers,
@@ -256,8 +258,52 @@ function BioPanelBody() {
         Always search for a new pose (otherwise only when it starts badly placed)
       </label>
 
+      <HBondSection mol={mol} atoms={site.length ? site : null} what={site.length ? `of the site` : 'in the structure'} />
+
       {center.length > 0 && <SiteCalculations mol={mol} center={center} site={site} radius={zone.radius} grain={zone.grain} bio />}
     </section>
+  );
+}
+
+/**
+ * The hydrogen bonds of a site or region (or of the whole structure when nothing is chosen): the donor, the acceptor
+ * and the distance a crystallographer would quote, with the pair selectable and the dashed lines switchable from here.
+ * A crystal structure carries no hydrogens, so there the geometry gives the heavy-atom contacts, and it says so.
+ */
+function HBondSection({ mol, atoms, what }: { mol: Molecule; atoms: number[] | null; what: string }) {
+  const show = useDisplay((st) => st.hbonds);
+  const s = useEditor.getState;
+  const bonds = useMemo(() => hydrogenBonds(mol, { among: atoms, limit: 200 }), [mol, atoms]);
+  const noH = bonds.length > 0 && bonds.every((b) => b.hydrogen === null);
+  return (
+    <div data-tour="hbonds">
+      <h2 className="mt-4">Hydrogen bonds</h2>
+      <label className="flex! items-center gap-2 mb-1!">
+        <input type="checkbox" id="show-hbonds" checked={show} onChange={(e) => useDisplay.getState().set({ hbonds: e.target.checked })} className="size-3.5 cursor-pointer accent-[var(--primary)]" />
+        Draw them in the view (dashed)
+      </label>
+      <div className="muted small" id="hbond-count">
+        {bonds.length ? `${bonds.length} within 3.5 Å ${what}` : `None ${what}`}
+        {noH ? '. The file has no hydrogens, so these are the heavy-atom contacts.' : ''}
+      </div>
+      {bonds.length > 0 && (
+        <div className="chips mb-2 max-h-28 overflow-y-auto" id="hbond-list">
+          {bonds.slice(0, 24).map((b) => (
+            <button
+              key={`${b.donor}-${b.acceptor}`}
+              type="button"
+              title={`${b.distance.toFixed(2)} Å${b.angle === null ? '' : `, D–H···A ${b.angle.toFixed(0)}°`}${b.weak ? ', weak (sulfur or fluorine)' : ''}. Click to select both atoms`}
+              onClick={(e) => {
+                s().setSelection(b.hydrogen === null ? [b.donor, b.acceptor] : [b.donor, b.hydrogen, b.acceptor], e.shiftKey);
+                s().requestFrame([b.donor, b.acceptor]);
+              }}
+            >
+              {atomLabel(mol, b.donor)}···{atomLabel(mol, b.acceptor)} <span className="muted">{b.distance.toFixed(2)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -430,6 +476,8 @@ function RegionPanelBody() {
         Always search for a new pose (otherwise only when it starts badly placed)
       </label>
       {mol.atoms.length > BROOM_WHOLE_LIMIT && <p className="muted small mt-1">The broom does this too on a structure this big: with a selection it fits that part instead of cleaning all {mol.atoms.length} atoms.</p>}
+
+      <HBondSection mol={mol} atoms={region.length ? region : null} what={region.length ? 'of the region' : 'in the structure'} />
 
       {center.length > 0 && <SiteCalculations mol={mol} center={center} site={region} radius={zone.radius} grain={zone.grain} />}
     </section>

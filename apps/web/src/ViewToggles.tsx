@@ -39,6 +39,9 @@ export function ViewToggles() {
       <DropdownMenuCheckboxItem checked={d.measure} onCheckedChange={(on) => d.set({ measure: on })} onSelect={keep}>
         Measurements
       </DropdownMenuCheckboxItem>
+      <DropdownMenuCheckboxItem checked={d.hbonds} onCheckedChange={(on) => d.set({ hbonds: on })} onSelect={keep}>
+        Hydrogen bonds <span className="ml-auto pl-3 font-mono text-[11px] text-muted-foreground">H···O</span>
+      </DropdownMenuCheckboxItem>
       <DropdownMenuCheckboxItem checked={d.stereo} onCheckedChange={(on) => d.set({ stereo: on })} onSelect={keep}>
         Stereo labels <span className="ml-auto pl-3 font-mono text-[11px] text-muted-foreground">R/S</span>
       </DropdownMenuCheckboxItem>
