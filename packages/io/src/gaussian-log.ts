@@ -131,6 +131,12 @@ export interface ScanCoordinate {
 export type ChargeScheme = 'Mulliken' | 'APT' | 'ESP' | 'Hirshfeld' | 'CM5' | 'NBO';
 
 export interface GaussianLog {
+  /**
+   * Where these frames came from. A `trajectory` is an XYZ file's frames dressed as a log so that the step
+   * slider and the geometry list work on them: it has geometries and perhaps energies, and nothing else,
+   * because an XYZ file holds nothing else. Absent means a real Gaussian output.
+   */
+  kind?: 'trajectory';
   routes: string[];
   title: string;
   charge: number;

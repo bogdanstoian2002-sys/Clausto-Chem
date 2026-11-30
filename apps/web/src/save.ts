@@ -42,41 +42,78 @@ export function crc32(bytes: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** A .zip holding one file, stored without compression. */
-export function zipOne(name: string, data: Uint8Array): Uint8Array {
-  const fname = new TextEncoder().encode(name);
-  const crc = crc32(data);
-  const local = new DataView(new ArrayBuffer(30));
-  local.setUint32(0, 0x04034b50, true);
-  local.setUint16(4, 20, true);
-  local.setUint16(6, 0x0800, true); // UTF-8 names
-  local.setUint32(14, crc, true);
-  local.setUint32(18, data.length, true);
-  local.setUint32(22, data.length, true);
-  local.setUint16(26, fname.length, true);
-  const central = new DataView(new ArrayBuffer(46));
-  central.setUint32(0, 0x02014b50, true);
-  central.setUint16(4, 20, true);
-  central.setUint16(6, 20, true);
-  central.setUint16(8, 0x0800, true);
-  central.setUint32(16, crc, true);
-  central.setUint32(20, data.length, true);
-  central.setUint32(24, data.length, true);
-  central.setUint16(28, fname.length, true);
-  const centralOffset = 30 + fname.length + data.length;
+/** One file on its way into a .zip. */
+export interface ZipEntry {
+  name: string;
+  data: Uint8Array;
+}
+
+/**
+ * A .zip holding these files, stored without compression.
+ *
+ * Stored rather than deflated on purpose: there is no compressor here, the files are small, and a stored
+ * entry is a plain copy that every unzip tool reads. Written by hand because a batch of inputs plus its
+ * submission script is one download, and pulling in a zip library for 200 lines of header is not worth it.
+ */
+export function zipFiles(entries: ZipEntry[]): Uint8Array {
+  const enc = new TextEncoder();
+  const parts: Uint8Array[] = [];
+  const central: Uint8Array[] = [];
+  let offset = 0;
+  let centralSize = 0;
+  for (const e of entries) {
+    const fname = enc.encode(e.name);
+    const crc = crc32(e.data);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true); // UTF-8 names
+    local.setUint32(14, crc, true);
+    local.setUint32(18, e.data.length, true);
+    local.setUint32(22, e.data.length, true);
+    local.setUint16(26, fname.length, true);
+    const dir = new DataView(new ArrayBuffer(46));
+    dir.setUint32(0, 0x02014b50, true);
+    dir.setUint16(4, 20, true);
+    dir.setUint16(6, 20, true);
+    dir.setUint16(8, 0x0800, true);
+    dir.setUint32(16, crc, true);
+    dir.setUint32(20, e.data.length, true);
+    dir.setUint32(24, e.data.length, true);
+    dir.setUint16(28, fname.length, true);
+    dir.setUint32(42, offset, true); // where this entry's local header is
+    parts.push(new Uint8Array(local.buffer), fname, e.data);
+    central.push(new Uint8Array(dir.buffer), fname);
+    offset += 30 + fname.length + e.data.length;
+    centralSize += 46 + fname.length;
+  }
   const end = new DataView(new ArrayBuffer(22));
   end.setUint32(0, 0x06054b50, true);
-  end.setUint16(8, 1, true);
-  end.setUint16(10, 1, true);
-  end.setUint32(12, 46 + fname.length, true);
-  end.setUint32(16, centralOffset, true);
-  const out = new Uint8Array(centralOffset + 46 + fname.length + 22);
+  end.setUint16(8, entries.length, true);
+  end.setUint16(10, entries.length, true);
+  end.setUint32(12, centralSize, true);
+  end.setUint32(16, offset, true);
+  const all = [...parts, ...central, new Uint8Array(end.buffer)];
+  const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0));
   let o = 0;
-  for (const part of [new Uint8Array(local.buffer), fname, data, new Uint8Array(central.buffer), fname, new Uint8Array(end.buffer)]) {
+  for (const part of all) {
     out.set(part, o);
     o += part.length;
   }
   return out;
+}
+
+/** A .zip holding one file, stored without compression. */
+export function zipOne(name: string, data: Uint8Array): Uint8Array {
+  return zipFiles([{ name, data }]);
+}
+
+/** Save several files as one .zip; returns a short note for the status bar. */
+export async function saveZip(name: string, entries: { name: string; text: string }[]): Promise<string> {
+  const enc = new TextEncoder();
+  const zip = zipFiles(entries.map((e) => ({ name: e.name, data: enc.encode(e.text) })));
+  const said = await saveFile(name, zip.buffer as ArrayBuffer);
+  return said.startsWith('Saved') ? `${said} \u2014 ${entries.length} files` : said;
 }
 
 /** Save a file; returns a short note for the status bar. */

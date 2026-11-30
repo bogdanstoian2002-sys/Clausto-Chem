@@ -154,3 +154,61 @@ describe('scratch space, which is where the large files go', () => {
     expect(writeJobScript(withLink0('%nprocshared=4'), opts({ program: 'orca', inputFile: 'a.inp' })).text).toMatch(/module load orca openmpi/);
   });
 });
+
+describe('an array job, where one script runs many inputs', () => {
+  const arrayOf = (over: Partial<JobScriptOptions> = {}) =>
+    writeJobScript(withLink0('%nprocshared=8', '%mem=16GB'), opts({ inputFile: 'batch', hours: 6, array: { count: 12, maxRunning: 4 }, ...over }));
+
+  it('asks for one task per input and throttles how many run at once', () => {
+    const { text } = arrayOf();
+    expect(text).toMatch(/#SBATCH --array=1-12%4/);
+    // one output file per task, so twelve jobs do not write over one log
+    expect(text).toMatch(/#SBATCH --output=batch\.%A_%a\.log/);
+  });
+
+  it('asks for what one job needs, not for the whole set, and says so', () => {
+    const { text, notes } = arrayOf();
+    expect(text).toMatch(/--cpus-per-task=8/);
+    expect(text).toMatch(/--mem=20480M/);
+    expect(notes.join(' ')).toMatch(/asks for what one of the 12 jobs needs, not for the whole set/);
+  });
+
+  it('uses the index variable the scheduler actually sets, which is a different name in each', () => {
+    expect(arrayOf().text).toMatch(/IDX="\$\{SLURM_ARRAY_TASK_ID\}"/);
+    // Torque calls it one thing and PBS Pro another, so take whichever is set
+    expect(arrayOf({ scheduler: 'pbs' }).text).toMatch(/IDX="\$\{PBS_ARRAYID:-\$PBS_ARRAY_INDEX\}"/);
+    expect(arrayOf({ scheduler: 'sge' }).text).toMatch(/IDX="\$\{SGE_TASK_ID\}"/);
+    expect(arrayOf({ scheduler: 'pbs' }).text).toMatch(/#PBS -t 1-12%4/);
+    expect(arrayOf({ scheduler: 'sge' }).text).toMatch(/#\$ -t 1-12\n#\$ -tc 4/);
+  });
+
+  it('stops when the index is empty rather than running the wrong input', () => {
+    const { text, notes } = arrayOf();
+    // sed -n "p" with no number prints every line, so carrying on would run something unintended
+    expect(text).toMatch(/IN=\$\(sed -n "\$\{IDX\}p" jobs\.txt\)/);
+    expect(text).toMatch(/test -n "\$IN" \|\| \{ echo "No input on line \$IDX of jobs\.txt" >&2; exit 1; \}/);
+    expect(notes.join(' ')).toMatch(/would run the same input 12 times without saying so, so this one stops/);
+  });
+
+  it('runs the input the list named, and names its output after it', () => {
+    expect(arrayOf().text).toMatch(/g16 < "\$IN" > "\$NAME\.log"/);
+    expect(arrayOf().text).toMatch(/test -f "\$NAME\.chk" && formchk "\$NAME\.chk" "\$NAME\.fchk"/);
+    const orcaText = arrayOf({ program: 'orca' }).text;
+    expect(orcaText).toMatch(/cd "\$SCRATCH" && "\$ORCA" "\$IN" > "\$HERE\/\$NAME\.out"/);
+    // ${NAME} and not $NAME, because "$NAME_trj.xyz" would read a variable nothing sets
+    expect(orcaText).toMatch(/"\$SCRATCH\/\$\{NAME\}_trj\.xyz"/);
+    expect(orcaText).toMatch(/"\$SCRATCH\/\$\{NAME\}\.gbw"/);
+  });
+
+  it('reads the list file it was given', () => {
+    const { text } = arrayOf({ array: { count: 3, listFile: 'conformers.txt' } });
+    expect(text).toMatch(/sed -n "\$\{IDX\}p" conformers\.txt/);
+    expect(text).toMatch(/#SBATCH --array=1-3$/m);
+  });
+
+  it('names $SLURM_SCRATCH only in a SLURM script', () => {
+    expect(writeJobScript(withLink0('%nprocshared=4'), opts()).text).toMatch(/SLURM_SCRATCH/);
+    expect(writeJobScript(withLink0('%nprocshared=4'), opts({ scheduler: 'pbs' })).text).not.toMatch(/SLURM_SCRATCH/);
+    expect(writeJobScript(withLink0('%nprocshared=4'), opts({ scheduler: 'sge' })).text).toMatch(/GAUSS_SCRDIR="\$\{TMPDIR:-\/tmp\}/);
+  });
+});

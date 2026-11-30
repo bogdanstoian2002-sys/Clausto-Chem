@@ -33,6 +33,17 @@ export interface JobScriptOptions {
   memoryMb?: number;
   /** The queue or partition to submit to; left as a placeholder to edit when not given. */
   partition?: string;
+  /**
+   * Submit one task per line of a list file instead of one named input: a scheduler array job.
+   * `inputFile` then names the file the script is built around (the stem of the script's own name).
+   */
+  array?: {
+    count: number;
+    /** How many of the tasks may run at once; left to the scheduler when not given. */
+    maxRunning?: number;
+    /** The file listing the inputs, one per line. Default `jobs.txt`. */
+    listFile?: string;
+  };
 }
 
 export interface JobScript {
@@ -85,6 +96,14 @@ export function writeJobScript(mol: Molecule, opts: JobScriptOptions): JobScript
   if (orca) notes.push(`ORCA's %pal nprocs is MPI, so the scheduler is asked for ${cores} tasks on one node. Asking instead for one task with ${cores} cores leaves ORCA running ${cores} copies of a serial job: the answer comes out right and takes ${cores} times longer than it should.`);
   else notes.push(`Gaussian's %nprocshared is shared memory inside one process, so the scheduler is asked for one task with ${cores} cores. Asking for ${cores} separate tasks would start ${cores} Gaussians, all writing to the same files.`);
 
+  const arr = opts.array;
+  const list = arr?.listFile ?? 'jobs.txt';
+  if (arr) {
+    notes.push(
+      `Every #SBATCH, #PBS or #$ line below asks for what one of the ${arr.count} jobs needs, not for the whole set: an array task is scheduled on its own. Multiplying the cores or the memory by ${arr.count} is the usual reason an array job sits in the queue for days.`,
+    );
+  }
+
   const head: string[] = ['#!/bin/bash'];
   let submit: string;
   let ext: string;
@@ -98,22 +117,72 @@ export function writeJobScript(mol: Molecule, opts: JobScriptOptions): JobScript
       ...(orca ? [`#SBATCH --ntasks=${cores}`, '#SBATCH --cpus-per-task=1'] : ['#SBATCH --ntasks=1', `#SBATCH --cpus-per-task=${cores}`]),
       `#SBATCH --mem=${askMem}M`,
       `#SBATCH --time=${hhmmss(opts.hours)}`,
-      `#SBATCH --output=${name}.slurm.log`,
+      ...(arr ? [`#SBATCH --array=1-${arr.count}${arr.maxRunning ? `%${arr.maxRunning}` : ''}`, `#SBATCH --output=${name}.%A_%a.log`] : [`#SBATCH --output=${name}.slurm.log`]),
     );
   } else if (opts.scheduler === 'pbs') {
     ext = 'pbs';
     submit = `qsub ${name}.pbs`;
-    head.push(`#PBS -N ${name}`, `#PBS -q ${queue}`, `#PBS -l nodes=1:ppn=${cores}`, `#PBS -l mem=${askMem}mb`, `#PBS -l walltime=${hhmmss(opts.hours)}`, '#PBS -j oe');
+    head.push(
+      `#PBS -N ${name}`,
+      `#PBS -q ${queue}`,
+      `#PBS -l nodes=1:ppn=${cores}`,
+      `#PBS -l mem=${askMem}mb`,
+      `#PBS -l walltime=${hhmmss(opts.hours)}`,
+      '#PBS -j oe',
+      ...(arr ? [`#PBS -t 1-${arr.count}${arr.maxRunning ? `%${arr.maxRunning}` : ''}`] : []),
+    );
   } else {
     ext = 'sge';
     submit = `qsub ${name}.sge`;
-    head.push(`#$ -N ${name}`, `#$ -q ${queue}`, '#$ -cwd', '#$ -j y', `#$ -pe smp ${cores}`, `#$ -l h_rt=${hhmmss(opts.hours)}`, `#$ -l h_vmem=${Math.round(askMem / cores)}M`);
+    head.push(
+      `#$ -N ${name}`,
+      `#$ -q ${queue}`,
+      '#$ -cwd',
+      '#$ -j y',
+      `#$ -pe smp ${cores}`,
+      `#$ -l h_rt=${hhmmss(opts.hours)}`,
+      `#$ -l h_vmem=${Math.round(askMem / cores)}M`,
+      ...(arr ? [`#$ -t 1-${arr.count}`, ...(arr.maxRunning ? [`#$ -tc ${arr.maxRunning}`] : [])] : []),
+    );
     notes.push('On SGE, h_vmem is per slot, so the memory above is the total divided by the cores. Some sites use a different parallel environment than "smp"; ask yours which.');
   }
 
   const body: string[] = [''];
   if (opts.scheduler === 'pbs') body.push('cd "$PBS_O_WORKDIR"', '');
   body.push('# Your cluster names its modules its own way: this is the line to change.', `module load ${orca ? 'orca openmpi' : 'gaussian/g16'}`, '');
+
+  if (arr) {
+    // every scheduler calls the array index something else, and an unset one silently runs the wrong input
+    const idx =
+      opts.scheduler === 'slurm'
+        ? '"${SLURM_ARRAY_TASK_ID}"'
+        : opts.scheduler === 'pbs'
+          ? '"${PBS_ARRAYID:-$PBS_ARRAY_INDEX}"' // Torque calls it one thing, PBS Pro the other
+          : '"${SGE_TASK_ID}"';
+    body.push(
+      `# This task runs line N of ${list}, where N is the array index. Each scheduler names that`,
+      '# index differently, and an empty one would run the wrong input, so stop instead.',
+      `IDX=${idx}`,
+      `IN=$(sed -n "\${IDX}p" ${list})`,
+      `test -n "$IN" || { echo "No input on line $IDX of ${list}" >&2; exit 1; }`,
+      'NAME="${IN%.*}"',
+      '',
+    );
+    notes.push(
+      `The array index is \${SLURM_ARRAY_TASK_ID} on SLURM, \${PBS_ARRAYID} on Torque (\${PBS_ARRAY_INDEX} on PBS Pro) and \${SGE_TASK_ID} on SGE. Using the wrong one leaves it empty, and a script that carried on would run the same input ${arr.count} times without saying so, so this one stops.`,
+    );
+    notes.push(`${list} is the list of inputs, one per line, and the order in it is the order of the array. Edit it and you have changed which jobs run; delete a line and the indices shift, so rerun the whole array rather than one task.`);
+  }
+
+  const IN = arr ? '"$IN"' : opts.inputFile;
+  const LOG = arr ? '"$NAME.log"' : `${name}.log`;
+  const OUT = arr ? '"$HERE/$NAME.out"' : `"$HERE"/${name}.out`;
+  const chk = arr ? '"$NAME.chk"' : `${name}.chk`;
+  const fchk = arr ? '"$NAME.fchk"' : `${name}.fchk`;
+  // ${NAME} and not $NAME: in "$NAME_trj.xyz" the shell looks for a variable called NAME_trj, which nothing sets
+  const keep = (ext2: string) => (arr ? `"$SCRATCH/\${NAME}${ext2}"` : `"$SCRATCH"/${name}${ext2}`);
+  // $SLURM_SCRATCH is a SLURM name, so only a SLURM script should mention it
+  const scratchRoot = opts.scheduler === 'slurm' ? '${SLURM_SCRATCH:-${TMPDIR:-/tmp}}' : '${TMPDIR:-/tmp}';
 
   if (orca) {
     body.push(
@@ -123,27 +192,27 @@ export function writeJobScript(mol: Molecule, opts: JobScriptOptions): JobScript
       '',
       '# where the job was submitted from, whichever scheduler this is',
       'HERE=$(pwd)',
-      'SCRATCH="${SLURM_SCRATCH:-${TMPDIR:-/tmp}}/orca.$$"',
+      `SCRATCH="${scratchRoot}/orca.$$"`,
       'mkdir -p "$SCRATCH"',
-      `cp ${opts.inputFile} "$SCRATCH"/`,
+      `cp ${IN} "$SCRATCH"/`,
       '# .gbw, .hess and .xyz are the files you want back; the rest is working space',
-      `cd "$SCRATCH" && "$ORCA" ${opts.inputFile} > "$HERE"/${name}.out 2>&1`,
-      `# the optimization trajectory is ${name}_trj.xyz, with an underscore, not a second dot`,
-      `cp -f "$SCRATCH"/${name}.gbw "$SCRATCH"/${name}.hess "$SCRATCH"/${name}.xyz "$SCRATCH"/${name}_trj.xyz "$SCRATCH"/${name}.property.txt "$HERE"/ 2>/dev/null`,
+      `cd "$SCRATCH" && "$ORCA" ${IN} > ${OUT} 2>&1`,
+      '# the optimization trajectory ends in _trj.xyz, with an underscore, not a second dot',
+      `cp -f ${keep('.gbw')} ${keep('.hess')} ${keep('.xyz')} ${keep('_trj.xyz')} ${keep('.property.txt')} "$HERE"/ 2>/dev/null`,
       'rm -rf "$SCRATCH"',
     );
     notes.push('ORCA writes a great many working files and expects to run in a directory of its own, so the script copies the input to scratch, runs there, and brings back the .gbw, .hess and .xyz. Keep the .gbw: it is the converged orbitals, and the next job starts from it instead of from scratch.');
   } else {
     body.push(
       '# Gaussian needs somewhere fast to put its scratch files, and they can be very large.',
-      'export GAUSS_SCRDIR="${SLURM_SCRATCH:-${TMPDIR:-/tmp}}/gauss.$$"',
+      `export GAUSS_SCRDIR="${scratchRoot}/gauss.$$"`,
       'mkdir -p "$GAUSS_SCRDIR"',
       'trap \'rm -rf "$GAUSS_SCRDIR"\' EXIT',
       '',
-      `g16 < ${opts.inputFile} > ${name}.log`,
+      `g16 < ${IN} > ${LOG}`,
       '',
       '# The checkpoint is worth keeping: formchk turns it into the .fchk Clausto opens for orbitals.',
-      `test -f ${name}.chk && formchk ${name}.chk ${name}.fchk`,
+      `test -f ${chk} && formchk ${chk} ${fchk}`,
     );
     notes.push('The scratch directory is removed when the job ends, however it ends. If a job dies and you want to restart it from where it got to, keep the scratch and the .chk instead.');
   }

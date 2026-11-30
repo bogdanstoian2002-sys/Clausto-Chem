@@ -824,6 +824,62 @@ check('shows normal termination', await page.getByText('Normal termination (2 jo
   await page.evaluate(() => window.clausto.getState().undo());
   await page.waitForTimeout(150);
 }
+// the same job on many structures: one array, one checkpoint each, and a pre-run check on every one of them
+{
+  const water = (z) => `3\nwater\nO 0.000 0.000 0.000\nH 0.960 0.000 ${z.toFixed(3)}\nH -0.240 0.930 ${z.toFixed(3)}\n`;
+  // the third one has two atoms on top of each other, which is a reason a job will not start at all
+  const broken = '3\nbroken\nO 0.000 0.000 0.000\nO 0.050 0.000 0.000\nH 0.960 0.000 0.000\n';
+  const openIt = async (name, text) => {
+    await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+    await page.waitForFunction((n) => window.clausto.getState().fileName === n, name);
+  };
+  await openIt('batch-a.xyz', water(0));
+  await openIt('batch-b.xyz', water(0.2));
+  await openIt('batch-broken.xyz', broken);
+  await page.evaluate(() => window.dispatchEvent(new Event('clausto:batch')));
+  await page.waitForSelector('#batch-body');
+  // earlier checks left other tabs open, so run the batch on these three alone
+  const mine = ['batch-a.xyz', 'batch-b.xyz', 'batch-broken.xyz'];
+  const ids = await page.$$eval('#batch-table tbody tr', (rows) => rows.map((r) => [r.getAttribute('data-batch-row'), r.children[1].textContent]));
+  for (const [id, name] of ids) if (!mine.includes(name)) await page.locator(`[data-batch-pick="${id}"]`).uncheck();
+  await page.locator('#batch-name').fill('conformers');
+  await page.locator('#batch-hours').fill('6');
+  await page.locator('#batch-max').fill('4');
+  await page.waitForTimeout(200);
+  const willBe = await page.$$eval('#batch-table tbody tr', (rows) => rows.filter((r) => r.querySelector('input').checked).map((r) => r.children[3].textContent));
+  const batchScript = await page.locator('#batch-script').innerText();
+  const batchSummary = await page.locator('#batch-summary').innerText();
+  const stops = (await page.locator('#batch-stops').innerText()).replace(/\s+/g, ' ');
+  check(
+    'writes one array job over every ticked structure, each input named and listed in order',
+    JSON.stringify(willBe) === JSON.stringify(['batch-a.gjf', 'batch-b.gjf', 'batch-broken.gjf']) &&
+      /#SBATCH --array=1-3%4/.test(batchScript) &&
+      /sed -n "\$\{IDX\}p" conformers\.jobs\.txt/.test(batchScript) &&
+      /g16 < "\$IN" > "\$NAME\.log"/.test(batchScript) &&
+      /5 files: 3 inputs/.test(batchSummary) &&
+      /sbatch conformers\.sh/.test(batchSummary),
+    `${JSON.stringify(willBe)} | ${batchSummary.replace(/\s+/g, ' ').slice(0, 90)}`,
+  );
+  check('says which of them will not start, before the queue says so two days later', /1 of these will not run as they are/.test(stops) && /batch-broken\.xyz/.test(stops) && /almost on top of each other/.test(stops), stops.slice(0, 140));
+
+  await page.locator('#batch-copy-list').click();
+  await page.waitForTimeout(200);
+  const listed = await page.evaluate(() => navigator.clipboard.readText());
+  check('the list is the inputs in the order the array runs them', listed.trim() === 'batch-a.gjf\nbatch-b.gjf\nbatch-broken.gjf', JSON.stringify(listed));
+
+  await page.locator('#batch-program').selectOption('orca');
+  await page.waitForTimeout(200);
+  const orcaBatch = await page.locator('#batch-script').innerText();
+  const orcaWillBe = await page.$$eval('#batch-table tbody tr', (rows) => rows.filter((r) => r.querySelector('input').checked).map((r) => r.children[3].textContent));
+  check('switching to ORCA renames the inputs and turns the cores into MPI tasks', orcaWillBe.every((n) => n.endsWith('.inp')) && /#SBATCH --ntasks=4\n#SBATCH --cpus-per-task=1/.test(orcaBatch) && /"\$ORCA" "\$IN"/.test(orcaBatch), `${orcaWillBe.join(',')} | ${(/--ntasks=\d+/.exec(orcaBatch) ?? [''])[0]}`);
+
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  for (const name of mine) {
+    await page.evaluate((n) => { const s = window.clausto.getState(); const t = s.tabs.find((x) => x.fileName === n); if (t) s.closeTab(t.id); }, name);
+    await page.waitForTimeout(80);
+  }
+}
 await tab(page, 'Results');
 await page.locator('#step-slider').fill('0');
 const z0 = await page.evaluate(() => window.clausto.getState().mol.atoms[0].position[2]);

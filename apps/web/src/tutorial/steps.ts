@@ -6,6 +6,7 @@ import { openConformers } from '../ConformersDialog';
 import { openTsGuess } from '../TsGuessDialog';
 import { openOrca } from '../OrcaDialog';
 import { openJobScript } from '../JobScriptDialog';
+import { openBatch } from '../BatchDialog';
 import { openSmiles } from '../SmilesDialog';
 import { RESULT_SAMPLES, openResultSample } from '../samples';
 import { choose, press, showSample, showSideTab, visible, waitFor } from './tourStore';
@@ -322,6 +323,18 @@ export const STEPS: TourStep[] = [
     side: 'left',
     enter: () => {
       if (!visible('#jobscript-body')) openJobScript();
+    },
+    leave: () => closeDialog(),
+  },
+  {
+    id: 'batch',
+    chapter: 'calc',
+    title: 'The same job on all of them',
+    text: 'A conformer search gives you twelve shapes, and all twelve want the same job. **All tabs\u2026** writes one input per open structure, the list the scheduler reads, and one array script that runs the lot \u2014 twelve jobs, one `sbatch`.\n\nIt fixes the two mistakes everybody makes by hand. **Each input gets its own `%chk`**: share one name and Gaussian writes every checkpoint over the last, so at the end you have twelve logs and one checkpoint belonging to whichever job finished last. And the `#SBATCH` lines are what **one** job needs, not the whole set \u2014 an array task is scheduled on its own, so multiplying by twelve is why an array sits in the queue for days.\n\nIt runs the pre-run checks on every structure first and says which ones will not start, because finding out from the queue takes two days. Untick those, or fix them in their own tabs.\n\nThe lot comes down as one `.zip`: unzip it on the cluster, keep the files together, submit once.',
+    target: '#batch-body',
+    side: 'left',
+    enter: () => {
+      if (!visible('#batch-body')) openBatch();
     },
     leave: () => closeDialog(),
   },

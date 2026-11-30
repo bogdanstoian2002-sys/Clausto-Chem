@@ -11,6 +11,7 @@ import { openConformers } from './ConformersDialog';
 import { openTsGuess } from './TsGuessDialog';
 import { openOrca } from './OrcaDialog';
 import { openJobScript } from './JobScriptDialog';
+import { openBatch } from './BatchDialog';
 import { openSmiles } from './SmilesDialog';
 import { startTutorial } from './tutorial/tourStore';
 import { copyAtoms, pasteAtoms } from './copyPaste';
@@ -110,6 +111,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   if (s.tabs.length > 1) cmd('Guess a transition state (QST2)', 'Build', openTsGuess, 'transition state ts saddle point qst2 qst3 reactant product barrier reaction path interpolate guess imaginary frequency atom order');
   if (s.mol.atoms.length) cmd('Run this in ORCA instead', 'Command', openOrca, 'orca inp input free academic licence non-gaussian translate convert keywords cpcm smd maxcore pal nprocs port export');
   if (s.mol.atoms.length) cmd('Submit it to a cluster', 'Command', openJobScript, 'submit cluster slurm sbatch pbs qsub torque sge uge batch script queue partition walltime cores memory scheduler module scratch hpc supercomputer');
+  if (s.tabs.length > 1) cmd('Run this job on all open structures', 'Command', openBatch, 'batch array job all tabs every structure conformers many multiple submit sbatch qsub series chk checkpoint jobs.txt zip queue scan analogues');
   cmd('Display settings', 'View', () => window.dispatchEvent(new Event('clausto:display')), 'background colour color lighting material opacity hide elements');
   {
     const d = useDisplay.getState();
