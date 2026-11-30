@@ -11,6 +11,7 @@ import { formatDuration } from './calc/calcData';
 import { ircInput, isTsSearch, pushedInput } from './modeTools';
 import { openInputs } from './newInputs';
 import { openProfile } from './ProfileDialog';
+import { WhatWentWrong } from './WhatWentWrong';
 
 const fmtE = (v?: number) => (v === undefined ? '—' : v.toFixed(6));
 
@@ -255,9 +256,7 @@ export function Results() {
       <p className={`status-pill ${ok ? 'good' : 'bad'}`}>
         {ok ? `Normal termination${log.terminations.length > 1 ? ` (${log.terminations.length} jobs)` : ''}` : log.terminations.length ? 'Error termination' : 'No termination line'}
       </p>
-      {log.errors.map((e, i) => (
-        <p key={i} className="small bad-text">{e}</p>
-      ))}
+      <WhatWentWrong log={log} />
       <p className="mono small">{log.routes[0]}</p>
 
       <dl className="kv">
@@ -337,7 +336,7 @@ export function Results() {
               </thead>
               <tbody>
                 {log.modes.map((m, i) => (
-                  <tr key={i} className={`${mode === i ? 'on' : ''} ${m.frequency < 0 ? 'imag' : ''}`} onClick={() => setMode(mode === i ? null : i)} title="Click to animate this vibration">
+                  <tr key={i} id={`mode-row-${i}`} className={`${mode === i ? 'on' : ''} ${m.frequency < 0 ? 'imag' : ''}`} onClick={() => setMode(mode === i ? null : i)} title="Click to animate this vibration">
                     <td>{i + 1}</td>
                     <td>{m.frequency < 0 ? `${Math.abs(m.frequency).toFixed(1)}i` : m.frequency.toFixed(1)}</td>
                     <td>{m.symmetry}</td>

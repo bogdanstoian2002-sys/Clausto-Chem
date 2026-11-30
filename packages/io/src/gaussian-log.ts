@@ -144,7 +144,39 @@ export interface GaussianLog {
   timing?: RunTiming;
   /** NBO's donor → acceptor interactions (second-order E(2) table) of the last NBO analysis, when pop=nbo ran. */
   nbo?: NboInteraction[];
+  /**
+   * The lines that say why a run stopped or what it complained about, in the order Gaussian printed them, kept so the
+   * diagnosis (see `diagnose`) can read them without the whole file. At most {@link MAX_CLUES}.
+   */
+  clues: string[];
+  /** ⟨S²⟩ of the last SCF of an unrestricted calculation, for the spin-contamination check. */
+  spinSquared?: number;
 }
+
+/** How many diagnostic lines {@link parseGaussianLog} keeps (a crashing job can repeat one thousands of times). */
+export const MAX_CLUES = 60;
+
+/**
+ * The lines worth keeping for the diagnosis: how a run stopped, and the complaints Gaussian makes on the way. Kept
+ * deliberately narrow, because the parser runs over every line of a file that can be hundreds of megabytes.
+ */
+const CLUE_PATTERNS: RegExp[] = [
+  /^ Error termination/,
+  /Convergence failure -- run terminated|Convergence criterion not met/,
+  /^ *Optimization stopped|Number of steps exceeded|Maximum number of steps|Wrong number of Negative eigenvalues/,
+  /FormBX had a problem|New curvilinear step not converged|Problem with the distance matrix|Linear angle in (Bend|Tors)/,
+  /^ Small interatomic distances found|Atoms? too close/,
+  /combination of multiplicity .* electrons is impossible/i,
+  /Atomic number out of range|not available for|basis sets? .*(unavailable|not found)|Unrecognized basis/i,
+  /galloc|could not allocate memory|Out-of-memory|Not enough memory|insufficient memory/i,
+  /Erroneous write|No space left|Disk quota|File lengths? .*exceed/i,
+  /NtrErr|FileIO|End of file in|Operation on file out of range/,
+  /The SCF is confused|Inaccurate quadrature|Density matrix breaking symmetry/,
+  /^ *Charge and multiplicity card|Unrecognized layer|QPErr|^ Unknown (center|element|keyword)/i,
+  /^ *Warning[!: ]/,
+];
+
+const clueKey = (line: string) => line.trim().replace(/\d+(\.\d+)?/g, 'N').slice(0, 120);
 
 /** Run time and resources, from "Job cpu time", "Elapsed time", %nprocshared and the basis set size. */
 export interface RunTiming {
@@ -190,7 +222,9 @@ export function parseGaussianLog(text: string): GaussianLog {
     nmr: [],
     charges: {},
     scans: [],
+    clues: [],
   };
+  const clueSeen = new Set<string>();
   let job = 1;
   let sawStandard = false;
   // IRC bookkeeping
@@ -440,7 +474,8 @@ export function parseGaussianLog(text: string): GaussianLog {
           }
           break;
         }
-        if (/^\s*$/.test(l) || /^ Frequencies --/.test(l)) break;
+        // a truncated file can stop inside the block: end it at the termination line too, so how it ended is still read
+        if (/^\s*$/.test(l) || /^ Frequencies --/.test(l) || /^ (Normal|Error) termination/.test(l)) break;
       }
       log.modes.push(...block);
       i = k - 1;
@@ -570,6 +605,18 @@ export function parseGaussianLog(text: string): GaussianLog {
         th.linear = v.length < 3 || undefined;
       } else if ((t = /^ Full point group\s+(\S+)/.exec(line))) th.linear = /^(D\*H|C\*V)$/i.test(t[1]) || undefined;
     }
+
+    // the lines the diagnosis reads: the first of each kind, so a loop that fails ten thousand times costs nothing
+    if (log.clues.length < MAX_CLUES && CLUE_PATTERNS.some((re) => re.test(line))) {
+      const key = clueKey(line);
+      if (!clueSeen.has(key)) {
+        clueSeen.add(key);
+        log.clues.push(line.trim());
+      }
+    }
+    // ⟨S²⟩ of the last unrestricted SCF: "<Sx>= 0.0000 <Sy>= 0.0000 <Sz>= 0.5000 <S**2>= 0.7598 S= 0.5064"
+    const s2 = /<S\*\*2>=\s*(-?[\d.]+)/.exec(line);
+    if (s2) log.spinSquared = Number(s2[1]);
 
     // Clausto's samples computed with PySCF end with their own line
     if (/^ Normal termination of (Gaussian|PySCF)/.test(line)) log.terminations.push(true);

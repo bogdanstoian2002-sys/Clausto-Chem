@@ -15,6 +15,7 @@ export const SAMPLES: { name: string; xyz: string }[] = [
 const PYSCF = 'Computed with PySCF for Clausto, in the layout of a Gaussian file (not a Gaussian run).';
 const GOODVIBES = 'A real Gaussian output from the GoodVibes examples (MIT licence, © 2017 Robert Paton).';
 const PDB = (id: string) => `From the Protein Data Bank, entry ${id} (wwPDB data are free to use, CC0).`;
+const SYNTHETIC = 'Written for Clausto to show a failure being read (not a real run); the file says so inside.';
 
 /**
  * Finished calculations to explore, fetched only when opened (docs/samples/README.md says where each comes from).
@@ -49,6 +50,14 @@ export const RESULT_SAMPLES: ResultSample[] = [
     credit: GOODVIBES,
     load: () => Promise.reject(new Error('opens several files')),
     open: openProfileSample,
+  },
+  {
+    name: 'A job that failed: optimization out of steps',
+    file: 'butanediol-opt-failed.log',
+    group: 'results',
+    what: 'Error termination at link 9999: what it means, and the fixed input written from the last geometry',
+    credit: SYNTHETIC,
+    load: () => import('./sample-files/butanediol-opt-failed.log?raw').then((m) => m.default),
   },
   { name: 'p-Nitroaniline: charges', file: 'p-nitroaniline-charges.log', group: 'results', what: 'Natural (NPA) and Mulliken charges, dipole', credit: PYSCF, load: () => import('./sample-files/p-nitroaniline-charges.log?raw').then((m) => m.default) },
   {

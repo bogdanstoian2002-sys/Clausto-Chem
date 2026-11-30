@@ -892,6 +892,30 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
     `${tsCheck} | ${JSON.stringify(pushed)}`,
   );
   for (let k = 0; k < 3; k++) await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
+  // a job that died: the error read in plain words, and the fixed input written from the last geometry it reached
+  {
+    const f = await openSample(/^A job that failed/, 'butanediol-opt-failed.log');
+    await tab(page, 'Results');
+    const pill = await page.locator('.status-pill').innerText();
+    const title = await page.locator('#what-went-wrong .diag-title').first().innerText();
+    const severity = await page.locator('#what-went-wrong .diag').first().getAttribute('data-severity');
+    const body = await page.locator('.diag-body').first().innerText();
+    const route = await page.locator('.diag-route').first().innerText();
+    check(
+      'a failed job says in plain words what went wrong, with the route line that fixes it',
+      f.frames === 62 && /Error termination/.test(pill) && /ran out of steps/.test(title) && severity === 'error' && /maxcycles/.test(route) && /What to do/.test(body),
+      `${pill} · ${title} · ${route}`,
+    );
+    const tabsBefore = await page.evaluate(() => window.clausto.getState().tabs.length);
+    await page.click('.diag-fix');
+    const fixed = await page.evaluate(() => { const s = window.clausto.getState(); return { tabs: s.tabs.length, file: s.fileName, route: s.mol.job.route, atoms: s.mol.atoms.length, link0: s.mol.job.link0.join(' '), message: s.message }; });
+    check(
+      'the fixed input keeps the method and the last geometry, and only raises the steps',
+      fixed.tabs === tabsBefore + 1 && fixed.file === 'butanediol-opt-failed-moresteps.gjf' && fixed.route === '#p B3LYP/6-31G(d) opt=(maxcycles=200) freq' && fixed.atoms === 16 && /%nprocshared=8/.test(fixed.link0) && /step 62/.test(fixed.message),
+      `${fixed.file}: ${fixed.route} · ${fixed.atoms} atoms · ${fixed.message}`,
+    );
+    for (let k = 0; k < 2; k++) await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
+  }
   const q = await openSample(/^p-Nitroaniline: charges/, 'p-nitroaniline-charges.log');
   check('the charges sample opens with natural charges on all 16 atoms, its 36 occupied orbitals, and says PySCF made it', q.natural === 16 && q.occupied === 36 && /PySCF/.test(q.message), JSON.stringify(q));
   await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
@@ -1643,8 +1667,8 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   const resumed = await title();
   check(
     'tutorial: Skip moves to the next chapter, the chapter list ticks read ones and jumps to Animate, which opens a sample and plays its steps; closing and reopening resumes',
-    /^2\. Clean it up/i.test(afterSkip) && chapterCount >= 12 && /Proteins from the PDB/i.test(chapterNames.join(' ')) && /A region of any structure/i.test(chapterNames.join(' ')) && ticks === '10' && animTitle !== 'Animate an optimization' && /Animate optimisation$/.test(panelTab) && closed && resumed === animTitle && tErrors.length === 0,
-    `${afterSkip} | ${chapterCount} chapters (protein chapter ${/Proteins from the PDB/i.test(chapterNames.join(' '))}, region chapter ${/A region of any structure/i.test(chapterNames.join(' '))}), ticks ${ticks} | ${animTitle} on ${panelTab} | closed ${closed}, resumed at ${resumed} | ${tErrors.join(' ')}`,
+    /^2\. Clean it up/i.test(afterSkip) && chapterCount >= 12 && /Proteins from the PDB/i.test(chapterNames.join(' ')) && /A region of any structure/i.test(chapterNames.join(' ')) && /A job that failed/i.test(chapterNames.join(' ')) && ticks === '10' && animTitle !== 'Animate an optimization' && /Animate optimisation$/.test(panelTab) && closed && resumed === animTitle && tErrors.length === 0,
+    `${afterSkip} | ${chapterCount} chapters (protein chapter ${/Proteins from the PDB/i.test(chapterNames.join(' '))}, region chapter ${/A region of any structure/i.test(chapterNames.join(' '))}, failed chapter ${/A job that failed/i.test(chapterNames.join(' '))}), ticks ${ticks} | ${animTitle} on ${panelTab} | closed ${closed}, resumed at ${resumed} | ${tErrors.join(' ')}`,
   );
   await tp.close();
 }

@@ -45,6 +45,7 @@ export const CHAPTERS: TourChapter[] = [
   { id: 'calc', title: 'Set up a calculation', about: 'The Gaussian input, the calculation guide, methods and basis sets' },
   { id: 'opt', title: 'Read an optimization', about: 'Energies, steps, the energy graph, convergence, frequencies, free energy' },
   { id: 'ts', title: 'A transition state', about: 'One imaginary frequency, watching it, checking where it leads' },
+  { id: 'failed', title: 'A job that failed', about: 'What Gaussian’s error message means, and the fixed input written from the last geometry' },
   { id: 'profile', title: 'Reaction profile', about: 'The barrier ΔG‡, the energy diagram, rate and half-life' },
   { id: 'charges', title: 'Atomic charges', about: 'Natural and Mulliken charges, colouring the atoms' },
   { id: 'uv', title: 'UV-Vis spectrum', about: 'Excited states, what H→L means, the orbitals behind a band' },
@@ -375,6 +376,51 @@ export const STEPS: TourStep[] = [
     text: 'The green line confirms one imaginary frequency. To be sure this transition state joins the reactant and product you think, follow the vibration both ways:\n• **Both ways** pushes the structure a little each way and opens two optimization inputs, one for each side.\n• **IRC input** sets up the exact reaction path.\nOptimize them, and you meet the minima on either side.',
     target: '#mode-tools',
     side: 'left',
+  },
+  // ---------- a job that failed ----------
+  {
+    id: 'failed-open',
+    chapter: 'failed',
+    title: 'When Gaussian stops with an error',
+    text: 'Sooner or later a job dies, and Gaussian explains itself in one line of Fortran: *FormBX had a problem*, *Error termination request processed by link 9999*. The manual does not say what to do about either.\n\nOpen the sample **A job that failed: optimization out of steps** and Clausto reads the output anyway: every step it did manage is here, and so is the reason it stopped.',
+    target: '[data-tour="file-menu"]',
+    side: 'bottom',
+    task: 'Open the failed job',
+    done: () => ed().fileName === 'butanediol-opt-failed.log',
+    doIt: { label: 'Open it for me', run: () => showSample('butanediol-opt-failed.log') },
+  },
+  {
+    id: 'diagnosis',
+    chapter: 'failed',
+    title: 'What went wrong, and what to do',
+    text: 'Under the red **Error termination** pill, Clausto says what the message means and what to change. Here the optimization simply ran out of steps: the run was healthy, the molecule is floppy, and the default number of steps was not enough.\n\nClick the line to open it. The grey box is what Gaussian printed; the coloured one is the route line with the fix in it.',
+    target: '#what-went-wrong',
+    side: 'left',
+    enter: async () => {
+      await showSample('butanediol-opt-failed.log');
+      showSideTab('results');
+      setTimeout(() => visible('#what-went-wrong')?.scrollIntoView({ block: 'nearest' }), 200);
+    },
+    task: 'Open the explanation',
+    done: () => !!visible('.diag-body'),
+    doIt: { label: 'Open it for me', run: () => press('.diag-head') },
+  },
+  {
+    id: 'write-the-fix',
+    chapter: 'failed',
+    title: 'The fixed input, written for you',
+    text: '**Write the fixed input** opens a new tab holding the last geometry this run reached, the same method, basis set and solvent, and the one keyword that fixes it (here `opt=(maxcycles=200)`). That is the half hour of finding the last *Standard orientation* in a 100 MB file and pasting it, done for you. Check it, save it with **Ctrl+S**, and run it.\n\nThe same block catches the quiet failures too: an optimization that stopped on a saddle point instead of a minimum, a transition state with no imaginary frequency, a spin that is contaminated. Those print no error at all, and they are the ones that cost weeks.',
+    target: '.diag-fix',
+    side: 'left',
+    enter: async () => {
+      await showSample('butanediol-opt-failed.log');
+      showSideTab('results');
+      if (!visible('.diag-body')) press('.diag-head');
+      setTimeout(() => visible('.diag-fix')?.scrollIntoView({ block: 'nearest' }), 200);
+    },
+    task: 'Write the fixed input',
+    done: () => ed().fileName.endsWith('-moresteps.gjf'),
+    doIt: { label: 'Write it for me', run: () => press('.diag-fix') },
   },
   // ---------- reaction profile ----------
   {
