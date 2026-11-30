@@ -482,3 +482,15 @@ body[data-resizing] canvas { pointer-events: none; }
 .diag-route { color: var(--primary); }
 .diag-body .chips { margin-top: 2px; }
 .diag-fix { font-weight: 600; }
+
+/* The conformer list */
+.conf-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.conf-table th { text-align: right; font-weight: 500; color: var(--muted-foreground); padding: 2px 6px; border-bottom: 1px solid var(--line); }
+/* the number column takes the slack so the three values sit together, readable down the column */
+.conf-table th:first-child, .conf-table td:first-child { text-align: left; width: 100%; }
+.conf-table th:not(:first-child), .conf-table td:not(:first-child) { width: 72px; white-space: nowrap; }
+#conf-count { flex: 0 0 64px; width: 64px; }
+.conf-table td { text-align: right; padding: 2px 6px; }
+.conf-table tbody tr { cursor: pointer; }
+.conf-table tbody tr:hover { background: var(--accent); }
+.conf-table tbody tr.on { background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); font-weight: 600; }

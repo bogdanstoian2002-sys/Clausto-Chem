@@ -2,6 +2,7 @@ import { partsOf, useAnnotations, useDisplay, useEditor, useVolumes, useZone } f
 import type { Molecule } from '@clausto/core';
 import { openCalcGuide } from '../calc/CalcGuide';
 import { openCompare } from '../CompareDialog';
+import { openConformers } from '../ConformersDialog';
 import { RESULT_SAMPLES, openResultSample } from '../samples';
 import { choose, press, showSample, showSideTab, visible, waitFor } from './tourStore';
 
@@ -41,7 +42,7 @@ export interface TourChapter {
 export const CHAPTERS: TourChapter[] = [
   { id: 'start', title: 'Welcome', about: 'How this tutorial works' },
   { id: 'build', title: 'Build a molecule', about: 'An empty sheet, the builder, a benzene ring, looking around' },
-  { id: 'clean', title: 'Clean it up', about: 'The broom: a quick force-field tidy-up before the real optimization' },
+  { id: 'clean', title: 'Clean it up', about: 'The broom: a quick force-field tidy-up before the real optimization, and the conformers a flexible molecule folds into' },
   { id: 'calc', title: 'Set up a calculation', about: 'The Gaussian input, the calculation guide, methods and basis sets' },
   { id: 'opt', title: 'Read an optimization', about: 'Energies, steps, the energy graph, convergence, frequencies, free energy' },
   { id: 'ts', title: 'A transition state', about: 'One imaginary frequency, watching it, checking where it leads' },
@@ -183,6 +184,21 @@ export const STEPS: TourStep[] = [
     text: '**+H** adds the hydrogens each atom is missing (after you turn a carbon into a nitrogen, say) and **−H** removes them. A quick way to sketch a bigger molecule: place the heavy atoms, press +H, then the broom.\n\nFrozen atoms (right-click an atom in the Outliner) stay where they are when the broom runs.',
     target: 'nav[aria-label="Tools"] button[aria-label="Add missing hydrogens"], nav[aria-label="Tools"] button[aria-label="Add hydrogens to the selected atoms"]',
     side: 'right',
+  },
+  {
+    id: 'conformers',
+    chapter: 'clean',
+    title: 'The shapes it folds into',
+    text: 'A molecule with single bonds to turn is not one structure but a **mixture of conformers**, and the one you happened to draw is rarely the one that matters. Right-click the view (or search for it) and **Find the conformers**: Clausto turns the rotatable bonds, cleans each shape with MMFF94s, and ranks them by energy and by how much of the real mixture each one is.\n\nClick a row to see that shape (nothing is changed until you keep one), **Keep** the one you want, or **Open all as tabs** to optimize the lot. Run those in Gaussian and File › Open folder on the outputs averages their spectra by population.',
+    target: '#conformers-body',
+    side: 'left',
+    enter: () => {
+      if (!visible('#conformers-body')) openConformers();
+    },
+    leave: () => closeDialog(),
+    task: 'Run the search',
+    done: () => !!visible('#conf-table') || !!visible('#conf-none'),
+    doIt: { label: 'Search for me', run: () => press('#conf-search') },
   },
   // ---------- calculation ----------
   {

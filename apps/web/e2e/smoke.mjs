@@ -489,6 +489,64 @@ await page.waitForTimeout(300);
   await page.evaluate(() => window.clausto.getState().clearSelection());
 }
 
+// the conformer search: the shapes a floppy diol folds into, previewed without counting as an edit
+{
+  const xyz = `16\nbutanediol\nO -3.449 0.512 0.284\nC -2.420 -0.377 -0.098\nC -1.089 0.330 -0.330\nC 0.062 -0.611 -0.657\nC 1.405 0.090 -0.820\nO 2.440 -0.806 -1.115\nH -4.267 0.012 0.401\nH -2.317 -1.164 0.667\nH -2.676 -0.868 -1.050\nH -1.173 1.093 -1.119\nH -0.861 0.861 0.604\nH 0.139 -1.381 0.124\nH -0.178 -1.137 -1.593\nH 1.343 0.858 -1.605\nH 1.664 0.619 0.109\nH 3.258 -0.303 -1.231\n`;
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'butanediol.xyz', mimeType: 'text/plain', buffer: Buffer.from(xyz) });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'butanediol.xyz');
+  const openIt = async () => {
+    await page.locator('.stage-main canvas').first().click({ button: 'right', position: { x: 200, y: 400 } });
+    await page.getByRole('menuitem', { name: /Find the conformers/ }).click();
+    await page.waitForSelector('#conformers-body');
+    await page.click('#conf-search');
+    await page.waitForSelector('#conf-table', { timeout: 90000 });
+  };
+  await openIt();
+  const summary = await page.locator('#conf-summary').innerText();
+  const rows = await page.locator('#conf-table tbody tr').count();
+  const first = await page.locator('#conf-row-0').innerText();
+  const start = await page.evaluate(() => ({ p: window.clausto.getState().mol.atoms[0].position.join(','), unsaved: window.clausto.getState().unsaved, undo: window.clausto.getState().canUndo }));
+  await page.click('#conf-row-2');
+  await page.waitForTimeout(250);
+  const preview = await page.evaluate(() => ({ p: window.clausto.getState().mol.atoms[0].position.join(','), unsaved: window.clausto.getState().unsaved, undo: window.clausto.getState().canUndo, msg: window.clausto.getState().message }));
+  check(
+    'the conformer search finds the shapes of a floppy chain, lowest first, and shows one without changing anything',
+    rows >= 10 && /3 rotatable bonds/.test(summary) && /^1\t0\.00/.test(first.replace(/\s+/g, '\t')) && preview.p !== start.p && preview.undo === false && start.undo === false && /kcal\/mol above the lowest/.test(preview.msg),
+    `${rows} rows · ${summary.split('.')[0]} · first ${first.replace(/\n|\t/g, ' ')} · ${preview.msg}`,
+  );
+  // closing without keeping puts the shape back; keeping makes exactly one undo step
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  const closed = await page.evaluate(() => ({ p: window.clausto.getState().mol.atoms[0].position.join(','), unsaved: window.clausto.getState().unsaved, undo: window.clausto.getState().canUndo }));
+  await openIt();
+  await page.click('#conf-row-1');
+  await page.waitForTimeout(200);
+  await page.click('#conf-keep');
+  await page.waitForTimeout(300);
+  const keptState = await page.evaluate(() => { const st = window.clausto.getState(); return { p: st.mol.atoms[0].position.join(','), unsaved: st.unsaved, undo: st.canUndo, msg: st.message, atoms: st.mol.atoms.length }; });
+  await page.evaluate(() => window.clausto.getState().undo());
+  await page.waitForTimeout(200);
+  const undone = await page.evaluate(() => window.clausto.getState().mol.atoms[0].position.join(','));
+  check(
+    'closing the conformer list puts the shape back; keeping one is a single undo step',
+    closed.p === start.p && closed.unsaved === false && closed.undo === false && keptState.p !== start.p && keptState.undo === true && keptState.atoms === 16 && /Kept conformer 2/.test(keptState.msg) && undone === start.p,
+    `closed ${closed.unsaved ? 'unsaved' : 'unchanged'} · ${keptState.msg} · undo back to the start: ${undone === start.p}`,
+  );
+  // one tab per conformer, each a Gaussian input carrying its energy in the title
+  await openIt();
+  const before = await page.evaluate(() => window.clausto.getState().tabs.length);
+  const wanted = await page.locator('#conf-table tbody tr').count();
+  await page.click('#conf-open-all');
+  await page.waitForTimeout(800);
+  const tabsNow = await page.evaluate(() => { const st = window.clausto.getState(); return { tabs: st.tabs.length, file: st.fileName, title: st.mol.job.title, chk: (st.mol.job.link0 ?? []).join(' '), msg: st.message }; });
+  check(
+    'every conformer opens as its own Gaussian input, named and titled with its energy',
+    tabsNow.tabs === before + wanted && /^butanediol-conf\d\d\.gjf$/.test(tabsNow.file) && /conformer \d+ of \d+: MMFF94s \+\d/.test(tabsNow.title) && /ensemble average/.test(tabsNow.msg),
+    `${tabsNow.tabs - before} tabs · ${tabsNow.file} · ${tabsNow.title}`,
+  );
+  for (let k = 0; k < wanted + 1; k++) await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
+}
+
 // comparing two structures: the same molecule in two files, one of them turned, moved and with its oxygen pushed
 {
   const atoms = [['C', -0.75, -0.22, 0], ['C', 0.68, 0.25, 0.1], ['O', 1.52, -0.85, -0.2], ['H', -1.4, 0.6, 0.3], ['H', -0.9, -0.6, -1.0], ['H', -1.0, -1.0, 0.7], ['H', 0.9, 0.6, 1.1], ['H', 0.85, 1.07, -0.6], ['H', 2.44, -0.58, -0.1]];

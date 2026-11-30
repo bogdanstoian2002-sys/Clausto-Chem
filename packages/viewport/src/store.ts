@@ -184,6 +184,11 @@ export interface EditorState {
    * a pocket, a molecule onto a surface.
    */
   fitSelection: () => Promise<void>;
+  /**
+   * Show other coordinates for the same atoms without counting it as an edit, the way stepping through the frames of
+   * an optimization does. Used to look through conformers: only the one kept becomes an undo step.
+   */
+  showGeometry: (positions: Vec3[], message?: string) => void;
   /** Fill missing valences with H (the selected atoms, or all). */
   addHydrogens: () => void;
   /** Delete hydrogens (on the selected atoms, or all). */
@@ -331,7 +336,7 @@ function readAliases(): Record<string, string> {
 }
 
 type Chem = typeof import('@clausto/chem');
-type ChemEngine = { broom: Chem['broom']; pocketFit: Chem['pocketFit']; pocketFitMessage: Chem['pocketFitMessage']; stereo: Chem['stereoLabels']; OCL: typeof import('openchemlib') };
+type ChemEngine = { broom: Chem['broom']; pocketFit: Chem['pocketFit']; pocketFitMessage: Chem['pocketFitMessage']; stereo: Chem['stereoLabels']; conformers: Chem['generateConformers']; OCL: typeof import('openchemlib') };
 let chemistry: Promise<ChemEngine> | null = null;
 let resourcesUrl = 'openchemlib-resources.json';
 /** Where the app serves OpenChemLib's resources.json (the web app sets this from its bundler). */
@@ -354,10 +359,19 @@ function loadChemistry(): Promise<ChemEngine> {
   chemistry ??= (async () => {
     const [OCL, chem] = await Promise.all([import('openchemlib'), import('@clausto/chem')]);
     await OCL.Resources.registerFromUrl(resourcesUrl);
-    return { OCL, broom: chem.broom, pocketFit: chem.pocketFit, pocketFitMessage: chem.pocketFitMessage, stereo: chem.stereoLabels };
+    return { OCL, broom: chem.broom, pocketFit: chem.pocketFit, pocketFitMessage: chem.pocketFitMessage, stereo: chem.stereoLabels, conformers: chem.generateConformers };
   })();
   chemistry.catch(() => (chemistry = null));
   return chemistry;
+}
+
+/**
+ * The conformers of a molecule: the shapes it folds into by turning its single bonds, ranked by force-field energy
+ * (loads the chemistry engine). See `generateConformers` for what it does and does not handle.
+ */
+export async function conformersOf(mol: Molecule, opts?: import('@clausto/chem').ConformerOptions): Promise<import('@clausto/chem').ConformerResult> {
+  const engine = await loadChemistry();
+  return engine.conformers(engine.OCL, mol, opts);
 }
 
 /** R / S stereocentres and E / Z double bonds of a molecule, from its 3D structure (loads the chemistry engine). */
@@ -836,6 +850,15 @@ export const useEditor = create<EditorState>((set, get) => {
       } finally {
         set({ busy: false });
       }
+    },
+    showGeometry: (positions, message) => {
+      const mol = get().mol;
+      if (positions.length !== mol.atoms.length) return;
+      const next = { ...mol, atoms: mol.atoms.map((a, i) => (a.position === positions[i] ? a : { ...a, position: positions[i] })) };
+      // looking at another shape adds no undo step, but the shape on screen is not the one in the file, so it does
+      // count as unsaved: putting the geometry back (as the conformer list does when it closes) clears that again
+      history.replace(next);
+      sync(next, message ? { message } : {});
     },
     fitSelection: async () => {
       if (get().busy) return;

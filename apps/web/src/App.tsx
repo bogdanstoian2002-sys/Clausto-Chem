@@ -45,6 +45,7 @@ import { CalcGuide, openCalcGuide } from './calc/CalcGuide';
 import { ProfileDialog } from './ProfileDialog';
 import { EnsembleDialog } from './EnsembleDialog';
 import { CompareDialog, openCompare } from './CompareDialog';
+import { ConformersDialog, openConformers } from './ConformersDialog';
 import { WhatMoves } from './WhatMoves';
 import { SettingsButton } from './SettingsButton';
 import { useTheme } from './theme';
@@ -100,6 +101,7 @@ import {
   AtomIcon,
   GripHorizontalIcon,
   GraduationCapIcon,
+  ShuffleIcon,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
 import { Tip, TooltipProvider } from './components/ui/tooltip';
@@ -526,6 +528,9 @@ function StageMenu() {
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={openCompare}>
           <GitCompareArrowsIcon /> Compare with another tab…
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={openConformers}>
+          <ShuffleIcon /> Find the conformers…
         </DropdownMenuItem>
         <SplitMenuItems />
       </DropdownMenuContent>
@@ -1341,6 +1346,7 @@ function FullApp() {
         <ProfileDialog />
         <EnsembleDialog />
         <CompareDialog />
+        <ConformersDialog />
         <Tour />
         <main className="stage relative flex min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
           <div className="stage-main relative h-full min-w-0 flex-1">
