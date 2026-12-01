@@ -27,6 +27,7 @@ export * from './hbonds';
 export * from './compare';
 export * from './tsguess';
 export * from './follow';
+export * from './modes';
 export * from './nci';
 export * from './promolecular';
 export * from './precheck';

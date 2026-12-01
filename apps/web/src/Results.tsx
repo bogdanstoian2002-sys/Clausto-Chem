@@ -1,6 +1,7 @@
 import { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '@clausto/viewport';
 import { SkipBackIcon, SkipForwardIcon } from 'lucide-react';
+import { MODE_ASSIGN_LIMIT, assignMode, atomLabel, moleculeFromAtoms, motionLabel, type ModeAssignment, type Molecule } from '@clausto/core';
 import { copy } from './clipboard';
 import { HARTREE_TO_KCAL, bestEnergy, frontierOrbitals, HARTREE_TO_EV, normalizeSigned, normalizeSpectrum, type GaussianLog, type MeasuredSpectrum } from '@clausto/io';
 import { broadenIr, fitScale, hasSpectrum, irRange, irTable, suggestedScale, vibrationalPeaks, type ScaleFit, type VibrationalSpectrum } from './irSpectrum';
@@ -42,7 +43,7 @@ const SPECTRUM_INFO: Record<VibrationalSpectrum, { name: string; axis: string; u
  * The calculated IR spectrum, drawn like a lab spectrum (wavenumber falling to the right, bands pointing down).
  * Each band is a vibration: clicking it (or using the arrow keys) plays that vibration in the 3D view.
  */
-function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | null; onPick: (i: number | null) => void }) {
+function IrSpectrum({ log, mode, onPick, names }: { log: GaussianLog; mode: number | null; onPick: (i: number | null) => void; names: string[] | null }) {
   const [scale, setScale] = useState(1);
   const [fwhm, setFwhm] = useState(20);
   const [kind, setKind] = useState<VibrationalSpectrum>('ir');
@@ -115,7 +116,8 @@ function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | nu
   const shown = hover ?? mode;
   const lit = peaks.find((p) => p.mode === shown);
   const info = SPECTRUM_INFO[shownKind];
-  const label = (p: typeof peaks[number]) => `${p.wavenumber.toFixed(0)} cm⁻¹, ${p.intensity.toFixed(info.digits)} ${info.unit} (mode ${p.mode + 1}${log.modes[p.mode].symmetry ? `, ${log.modes[p.mode].symmetry}` : ''})`;
+  const label = (p: typeof peaks[number]) =>
+    `${p.wavenumber.toFixed(0)} cm⁻¹, ${p.intensity.toFixed(info.digits)} ${info.unit} (mode ${p.mode + 1}${log.modes[p.mode].symmetry ? `, ${log.modes[p.mode].symmetry}` : ''})${names?.[p.mode] ? `: ${names[p.mode]}` : ''}`;
   return (
     <div className="ir">
       <svg
@@ -217,7 +219,7 @@ function IrSpectrum({ log, mode, onPick }: { log: GaussianLog; mode: number | nu
             <input id="ir-laser" type="number" min={200} max={1200} step={1} value={laserNm} onChange={(e) => setLaserNm(Math.min(1200, Math.max(200, +e.target.value || 532)))} />
           </>
         )}
-        <button type="button" className="link small ml-auto" onClick={() => copy(irTable(curve, peaks, fwhm, scale, info.quantity), `the ${info.name} spectrum (paste into Excel)`)} title="Copy the spectrum as a table (tab-separated) to plot it in Excel or Origin">
+        <button type="button" id="ir-copy" className="link small ml-auto" onClick={() => copy(irTable(curve, peaks, fwhm, scale, info.quantity, names ?? undefined), `the ${info.name} spectrum (paste into Excel)`)} title="Copy the spectrum as a table (tab-separated) to plot it in Excel or Origin">
           Copy data
         </button>
       </div>
@@ -306,6 +308,42 @@ function ModeTools({ log, mode }: { log: GaussianLog; mode: number }) {
   );
 }
 
+/**
+ * What the vibration playing actually is: the coordinates it changes most, and where in the molecule it happens.
+ * The sizes are relative to the biggest change in the mode, because the internal coordinates overlap (every bond,
+ * every angle, every torsion) and so they are not shares of a whole.
+ */
+function WhatItIs({ mol, assignment }: { mol: Molecule; assignment: ModeAssignment }) {
+  if (!assignment.motions.length) return null;
+  const where = assignment.movers.filter((x) => x.share >= 0.1).slice(0, 4);
+  const share = Math.round(where.reduce((s, x) => s + x.share, 0) * 100);
+  return (
+    <div className="mode-what small" id="mode-what">
+      <span className="muted">Changes most</span>
+      <div className="mode-what-list" title="Next to the biggest change in this mode. Click one to select its atoms.">
+        {assignment.motions.slice(0, 4).map((m) => (
+          <button
+            key={`${m.kind}${m.atoms.join('-')}${m.group ?? ''}`}
+            type="button"
+            className="link"
+            data-mode-motion={m.atoms.join('-')}
+            title="Select these atoms in the view"
+            onClick={() => useEditor.getState().setSelection(m.atoms)}
+          >
+            {motionLabel(mol, m)}
+            {m.rel < 0.999 && <span className="muted"> {Math.round(m.rel * 100)}%</span>}
+          </button>
+        ))}
+      </div>
+      {where.length > 0 && (
+        <span className="muted" id="mode-movers">
+          {share}% of the movement is on {where.map((x) => atomLabel(mol, x.atom)).join(', ')}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function Results() {
   const log = useEditor((s) => s.log);
   const frame = useEditor((s) => s.frame);
@@ -313,6 +351,15 @@ export function Results() {
   const amp = useEditor((s) => s.modeAmplitude);
   const { setFrame, setMode, setModeAmplitude } = useEditor.getState();
   const table = useRef<HTMLDivElement>(null);
+  // what each vibration is, worked out from the displacements. The geometry has to be the one the frequency job
+  // ran on (the last in the file), not whatever is in the tab now, or the coordinates would be measured against
+  // a molecule that has since been edited.
+  const assigned = useMemo(() => {
+    const atoms = log?.frames.at(-1)?.atoms;
+    if (!log?.modes.length || !atoms || atoms.length > MODE_ASSIGN_LIMIT) return null;
+    const mol = moleculeFromAtoms(atoms);
+    return { mol, list: log.modes.map((m) => assignMode(mol, m.displacements, m.frequency)) };
+  }, [log]);
   // the row of the vibration playing stays in view (it may have been picked on the spectrum)
   useEffect(() => {
     // (braces: newer browsers return a promise from scrollIntoView, which React would take for a cleanup)
@@ -454,7 +501,7 @@ export function Results() {
             </span>
           </div>
           <FrequencyCheck log={log} />
-          <IrSpectrum log={log} mode={mode} onPick={setMode} />
+          <IrSpectrum log={log} mode={mode} onPick={setMode} names={assigned?.list.map((a) => a.label) ?? null} />
           <div className="mode-table" ref={table}>
             <table>
               <thead>
@@ -462,6 +509,7 @@ export function Results() {
                   <th>#</th>
                   <th>cm⁻¹</th>
                   <th>Sym.</th>
+                  {assigned && <th title="What the vibration is, from the bond lengths, angles and torsions it changes. Click the row for the details.">Motion</th>}
                   <th title="Infrared intensity, km/mol">IR</th>
                   {hasRaman && <th title="Raman scattering activity as the output prints it, Å⁴/amu (the chart turns this into what a spectrometer at your laser would see)">Raman</th>}
                   {hasVcd && <th title="VCD rotatory strength, 10⁻⁴⁴ cgs: its sign is which way that band points">R</th>}
@@ -473,6 +521,7 @@ export function Results() {
                     <td>{i + 1}</td>
                     <td>{m.frequency < 0 ? `${Math.abs(m.frequency).toFixed(1)}i` : m.frequency.toFixed(1)}</td>
                     <td>{m.symmetry}</td>
+                    {assigned && <td className="mode-name">{assigned.list[i]?.label ?? ''}</td>}
                     <td>{m.irIntensity?.toFixed(1) ?? ''}</td>
                     {hasRaman && <td>{m.ramanActivity?.toFixed(2) ?? ''}</td>}
                     {hasVcd && <td>{m.rotatoryStrength?.toFixed(1) ?? ''}</td>}
@@ -488,6 +537,7 @@ export function Results() {
               <button onClick={() => setMode(null)}>Stop</button>
             </div>
           )}
+          {mode !== null && assigned?.list[mode] && <WhatItIs mol={assigned.mol} assignment={assigned.list[mode]} />}
           {mode !== null && <ModeTools log={log} mode={mode} />}
         </div>
       )}

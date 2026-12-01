@@ -271,6 +271,12 @@ button.broom { font-weight: 600; }
 .mode-table td { padding: 3px 6px; border-top: 1px solid var(--line); cursor: pointer; }
 .mode-table tr.on td { background: color-mix(in srgb, var(--primary) 25%, transparent); }
 .mode-table tr.imag td:nth-child(2) { color: var(--bad); font-weight: 600; }
+/* what the vibration is: a narrow column that wraps rather than pushing the numbers off the panel */
+.mode-table td.mode-name { max-width: 150px; color: var(--muted-foreground); }
+.mode-table tr.on td.mode-name { color: inherit; }
+.mode-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 2px 0 6px; }
+.mode-what-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.mode-what-list button.link { padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); font-size: 12px; }
 
 .filter { display: block; width: 100%; margin: 0 0 6px; }
 .context-menu { position: fixed; z-index: 20; display: grid; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); min-width: 190px; }

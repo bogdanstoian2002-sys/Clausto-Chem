@@ -45,11 +45,18 @@ export function broadenIr(peaks: IrPeak[], opts: { from: number; to: number; fwh
   return xs.map((x) => [x, peaks.reduce((s, p) => s + p.intensity * lorentzian(x, p.wavenumber, fwhm), 0)]);
 }
 
-/** Tab-separated spectrum for a spreadsheet: one row per point, then the lines themselves. */
-export function irTable(curve: [number, number][], peaks: IrPeak[], fwhm: number, scale: number, quantity = 'IR intensity (km/mol)'): string {
+/**
+ * Tab-separated spectrum for a spreadsheet: one row per point, then the lines themselves. `names` are what each
+ * vibration is (see `assignMode`), which is the column an assignment table in a paper is made of.
+ */
+export function irTable(curve: [number, number][], peaks: IrPeak[], fwhm: number, scale: number, quantity = 'IR intensity (km/mol)', names?: (string | undefined)[]): string {
   const head = [`Wavenumber (cm-1)\t${quantity}, Lorentzian FWHM ${fwhm} cm-1${scale !== 1 ? `, frequencies x ${scale}` : ''}`];
   const rows = [...curve].reverse().map(([x, y]) => `${x.toFixed(1)}\t${y.toFixed(6)}`);
-  const lines = ['', `Mode\tWavenumber (cm-1)\t${quantity}`, ...peaks.map((p) => `${p.mode + 1}\t${p.wavenumber.toFixed(1)}\t${p.intensity}`)];
+  const lines = [
+    '',
+    `Mode\tWavenumber (cm-1)\t${quantity}${names ? '\tMotion' : ''}`,
+    ...peaks.map((p) => `${p.mode + 1}\t${p.wavenumber.toFixed(1)}\t${p.intensity}${names ? `\t${names[p.mode] ?? ''}` : ''}`),
+  ];
   return [...head, ...rows, ...lines].join('\n');
 }
 

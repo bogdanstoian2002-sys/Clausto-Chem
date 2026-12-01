@@ -995,7 +995,7 @@ await tab(page, 'Results');
 await page.locator('#step-slider').fill('0');
 const z0 = await page.evaluate(() => window.clausto.getState().mol.atoms[0].position[2]);
 check('step slider shows the first geometry', Math.abs(z0 - 0.124444) < 1e-6, String(z0));
-await page.locator('.mode-table tbody tr').first().click();
+await page.locator('.modes .mode-table tbody tr').first().click();
 await page.waitForTimeout(300);
 const a1 = await page.evaluate(() => JSON.stringify(window.clausto.getState().mol.atoms[1].position));
 await page.waitForTimeout(170);
@@ -1139,7 +1139,7 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   const vcd = await page.$$eval('.ir line.stick', (ls) => ls.map((l) => +l.getAttribute('y2') - +l.getAttribute('y1')));
   const modeCols = await page.$$eval('.modes thead th', (h) => h.map((x) => x.textContent));
   const modeRow = await page.$$eval('#mode-row-0 td', (t) => t.map((x) => x.textContent));
-  check('VCD is drawn about a zero line, with the one negative band pointing the other way, and the table gains both columns', vcd.length === 3 && vcd.filter((d) => d > 0).length === 1 && vcd.filter((d) => d < 0).length === 2 && modeCols.join('/') === '#/cm\u207b\u00b9/Sym./IR/Raman/R' && modeRow.join('/') === '1/1713.1/A1/75.3/2.50/-12.0', `${vcd.map((d) => d.toFixed(1)).join(' ')} | ${modeCols.join('/')} | ${modeRow.join('/')}`);
+  check('VCD is drawn about a zero line, with the one negative band pointing the other way, and the table gains both columns', vcd.length === 3 && vcd.filter((d) => d > 0).length === 1 && vcd.filter((d) => d < 0).length === 2 && modeCols.join('/') === '#/cm\u207b\u00b9/Sym./Motion/IR/Raman/R' && modeRow.join('/') === `1/1713.1/A1/${modeRow[3]}/75.3/2.50/-12.0`, `${vcd.map((d) => d.toFixed(1)).join(' ')} | ${modeCols.join('/')} | ${modeRow.join('/')}`);
   check('the Raman laser wavelength changes the intensities, as the fourth power of the scattered frequency', redder.mode === '1' && drop > 7.5 && drop < 8.1, `532 nm is ${drop.toFixed(2)}x 785 nm (expected ${(((1e7 / 532 - 3727) / (1e7 / 785 - 3727)) ** 4).toFixed(2)})`);
   // ECD: the same excited states, but each band signed by its rotatory strength
   await page.waitForSelector('#uv-kind-ecd');
@@ -1427,6 +1427,16 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   check('the free energy is recomputed like GoodVibes: G and qh-G at 298.15 K and at 350 K', /-879\.145547/.test(g298) && /-879\.143350/.test(g298) && /-879\.156966/.test(g350) && /-879\.153964/.test(g350) && /printed its values at 298\.15 K/.test(note350), `${g298} | ${g350} | ${note350}`);
   await page.locator('.mode-table tr.imag').first().click();
   const tsCheck = await page.locator('#freq-check').textContent();
+  // what the reaction coordinate is, in words, from the displacements of that one imaginary mode
+  {
+    const motion = await page.locator('.modes .mode-table tr.imag td.mode-name').first().innerText();
+    const what = (await page.locator('#mode-what').innerText()).replace(/\s+/g, ' ');
+    check(
+      'the imaginary frequency is named: the hydrogen moving between the two heavy atoms, with no direction claimed',
+      /^H\d+ moving between [NO]\d+ and [NO]\d+$/.test(motion.trim()) && /H\d+ stretch/.test(what) && /% of the movement is on H/.test(what),
+      `${motion.trim()} | ${what.slice(0, 120)}`,
+    );
+  }
   const before = await page.evaluate(() => window.clausto.getState().tabs.length);
   await page.click('#push-both');
   const pushed = await page.evaluate(() => { const s = window.clausto.getState(); return { tabs: s.tabs.length, file: s.fileName, route: s.mol.job.route, atoms: s.mol.atoms.length, mode: s.mode }; });
@@ -1551,7 +1561,41 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
     const gone = (await page.locator('#split-pane').count()) === 0;
     check('two structures side by side: another tab in a second view, the swap button trades them, and it closes', /proline-enamine/.test(head) && canvases >= 2 && main1 === 'proline-enamine.log' && head1.includes(main0.replace(/\.log$/, '')) && gone, `${head.replace(/\s+/g, ' ')} | ${canvases} canvases | ${main0} → ${main1} | ${head1.replace(/\s+/g, ' ')} | closed ${gone}`);
   }
-  for (let k = 0; k < 3; k++) await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
+  // What each band is: every vibration named from its displacements, on a real optimization + frequency job
+  {
+    await openSample(/^N-Methylaniline: optimization \+ frequencies/, 'n-methylaniline-opt-freq.log');
+    await tab(page, 'Results');
+    await page.waitForSelector('.modes .mode-table td.mode-name');
+    const named = await page.$$eval('.modes .mode-table tbody tr', (rows) => Object.fromEntries(rows.map((r) => [Math.round(+r.children[1].textContent), r.children[3].textContent])));
+    const blank = Object.values(named).filter((x) => !x).length;
+    const oop = [791, 837, 911, 939].map((f) => named[f]).join('/');
+    await page.click('#mode-row-44'); // the N\u2013H stretch, the highest of the 45
+    await page.waitForSelector('#mode-what');
+    const chips = await page.$$eval('#mode-what .mode-what-list button', (b) => b.map((x) => x.textContent.replace(/\s+/g, ' ')));
+    const movers = await page.locator('#mode-movers').innerText();
+    await page.locator('#mode-what .mode-what-list button').first().click();
+    const selected = await page.evaluate(() => window.clausto.getState().selection.length);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.click('#ir-copy');
+    const copied = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
+    check(
+      'every vibration is named from its displacements alone: the N\u2013H stretch, aromatic against aliphatic C\u2013H, the ring stretches, the methyl modes and the out-of-plane bends',
+      named[3518] === 'N\u2013H stretch' &&
+        named[3143] === 'aromatic C\u2013H stretch' &&
+        named[2895] === 'C\u2013H stretch' &&
+        /ring/.test(named[1596]) &&
+        /ring/.test(named[1625]) &&
+        named[1467] === 'CH\u2083 bend' &&
+        named[1129] === 'CH\u2083 rock' &&
+        oop === 'C\u2013H out-of-plane bend/C\u2013H out-of-plane bend/C\u2013H out-of-plane bend/C\u2013H out-of-plane bend' &&
+        blank === 0 &&
+        chips[0] === 'N5\u2013H6 stretch' &&
+        /9\d% of the movement is on H6/.test(movers) &&
+        selected === 2,
+      `3518 ${named[3518]} | 3143 ${named[3143]} | 2895 ${named[2895]} | 1596 ${named[1596]} | 1467 ${named[1467]} | 1129 ${named[1129]} | 700\u2013950 ${oop} | ${blank} unnamed | ${chips.join(', ')} | ${movers} | ${selected} atoms selected${/Motion/.test(copied) ? ' | the copied table carries the column' : ''}`,
+    );
+  }
+  for (let k = 0; k < 4; k++) await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
 }
 // relaxed scan: energy against the scanned bond, click a point to show it
 {

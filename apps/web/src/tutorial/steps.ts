@@ -472,6 +472,18 @@ export const STEPS: TourStep[] = [
     doIt: { label: 'Play one for me', run: () => ed().setMode(Math.min(ed().log?.modes.length ? ed().log!.modes.length - 1 : 0, 30)) },
   },
   {
+    id: 'what-each-band-is',
+    chapter: 'opt',
+    title: 'What each band is',
+    text: 'A frequency job prints a wavenumber and an intensity and leaves the chemistry to you: which band is the carbonyl, which one is the O\u2013H, which one says how the ring is substituted. Working that out by hand means playing all 3N\u22126 animations and watching each one.\n\nThe **Motion** column says it. Clausto pushes the molecule a little way along each mode and sees which bond lengths, angles, torsions and out-of-plane angles change \u2014 so this molecule reads as **N\u2013H stretch** at 3518, the **aromatic C\u2013H** stretches just over 3100 and the methyl\u2019s below 3060, the **ring stretches** at 1596 and 1625, **CH\u2083 bends** near 1500, the **CH\u2083 rock** at 1129, and the **out-of-plane C\u2013H bends** between 790 and 940, which is the region a substitution pattern is read from.\n\nClick a row and the line underneath names the coordinates that change most, biggest first, and where in the molecule the movement is. Click one of those to select its atoms.\n\nTwo honest limits. The sizes are given **next to the biggest change in that mode**, not as shares of a whole, because the coordinates overlap. And how much of a mode each coordinate is depends on force constants, which a `.log` does not print \u2014 standard ones are used instead, which is why a label is a good first answer and not a potential energy distribution.',
+    target: '.mode-table',
+    side: 'left',
+    enter: () => {
+      showSideTab('results');
+      setTimeout(() => visible('.mode-table')?.scrollIntoView({ block: 'center' }), 150);
+    },
+  },
+  {
     id: 'other-spectra',
     chapter: 'opt',
     title: 'Raman, VCD and ECD',
