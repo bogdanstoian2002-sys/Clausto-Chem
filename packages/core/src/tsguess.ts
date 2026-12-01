@@ -1,5 +1,5 @@
 import { element, isDummySymbol } from './elements';
-import { BOND_TOLERANCE, type Molecule } from './molecule';
+import { BOND_TOLERANCE, type Atom, type Molecule } from './molecule';
 import { superpose } from './rmsd';
 import { add, scale, type Vec3 } from './vec';
 
@@ -146,7 +146,7 @@ export interface ChangingBond {
  * Pairs are judged bonded by the same covalent-radius rule the rest of the app uses, so this needs no bond list and
  * works on two geometries that were never drawn with bonds.
  */
-export function changingBonds(reactant: Molecule, product: Molecule, opts: { minChange?: number; limit?: number } = {}): ChangingBond[] {
+export function changingBonds(reactant: { atoms: Atom[] }, product: { atoms: Atom[] }, opts: { minChange?: number; limit?: number } = {}): ChangingBond[] {
   const minChange = opts.minChange ?? 0.4;
   const a = reactant.atoms;
   const b = product.atoms;

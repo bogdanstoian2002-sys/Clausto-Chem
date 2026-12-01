@@ -437,6 +437,18 @@ export const STEPS: TourStep[] = [
     },
   },
   {
+    id: 'follow-path',
+    chapter: 'opt',
+    title: 'What actually changed',
+    text: 'The energy graph says how far the optimization got. It does not say **what happened**, and that is geometric: which bond stretched, which one broke, how far the torsion turned.\n\nClausto looks for it without being asked. On a reaction path — an IRC, a scan, a trajectory — it lists the bonds that **break and form**, including one that forms and breaks again on the way, which is a stepwise mechanism hiding inside a path whose two ends look concerted. On an ordinary optimization nothing breaks, so it lists the bonds that **moved most** instead and opens on the top two.\n\nSelect atoms in the view to follow anything else: two for a bond length, three for an angle, four for a dihedral. A dihedral is unwound as it turns, so a torsion drive reads 0 → 350° instead of falling off a cliff at 180°. Click the chart to jump to that step, and **Copy** gives a column per measurement for Excel.',
+    target: '#follow-panel',
+    side: 'left',
+    enter: () => {
+      showSideTab('results');
+      setTimeout(() => visible('#follow-panel')?.scrollIntoView({ block: 'center' }), 150);
+    },
+  },
+  {
     id: 'results-converged',
     chapter: 'opt',
     title: 'When is it converged?',

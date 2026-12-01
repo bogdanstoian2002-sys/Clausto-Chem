@@ -503,3 +503,27 @@ body[data-resizing] canvas { pointer-events: none; }
 .chart-kinds { gap: 4px; }
 .chart-kinds button.link { padding: 1px 7px; border-radius: 6px; }
 .chart-kinds button.link.on { background: color-mix(in oklab, var(--primary) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 45%, transparent); }
+
+/* Following a measurement along a path: one line per measurement, in four colours that read on either theme. */
+.follow { margin-top: 8px; display: grid; gap: 4px; }
+.follow h3 { margin: 0; }
+.follow-tools { flex-wrap: wrap; min-height: 20px; }
+.follow-changes button.link { padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); font-size: 12px; }
+.follow-chart { margin-top: 2px; }
+.chart.follow { border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); user-select: none; display: block; }
+.chart.follow .axis { stroke: var(--muted-foreground); stroke-width: 1; opacity: .6; }
+.chart.follow .grid { stroke-dasharray: none; opacity: .5; }
+.chart.follow .line { stroke-width: 1.5; }
+.chart.follow .s0, .follow-legend li.s0 { --series: var(--primary); }
+.chart.follow .s1, .follow-legend li.s1 { --series: oklch(0.62 0.14 230); }
+.chart.follow .s2, .follow-legend li.s2 { --series: oklch(0.6 0.16 155); }
+.chart.follow .s3, .follow-legend li.s3 { --series: oklch(0.62 0.2 10); }
+.chart.follow g[class^='s'] .line { stroke: var(--series); }
+.chart.follow g[class^='s'] .dot { stroke: var(--series); fill: var(--panel); }
+.chart.follow g[class^='s'] .dot.on { fill: var(--series); }
+.follow-legend { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 1px; }
+.follow-legend li { display: flex; align-items: center; gap: 6px; }
+.follow-legend .follow-name { display: inline-flex; align-items: center; gap: 5px; }
+.follow-legend .swatch { width: 9px; height: 9px; border-radius: 2px; background: var(--series); flex: none; }
+.follow-legend .follow-drop { margin-left: auto; color: var(--muted-foreground); }
+.follow-legend .follow-drop:hover { color: var(--foreground); }

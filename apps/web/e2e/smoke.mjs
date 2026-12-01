@@ -1333,6 +1333,53 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
     await page.click('#energy-zoom-reset');
     const after = await page.locator('.energy-chart-hint').innerText();
     check('the energy graph has round divisions, reads out the step under the pointer and zooms into a dragged range', ticks >= 8 && /Step \d+: -?\d/.test(hover) && /^Steps \d+–\d+ of 69/.test(hint) && /Drag across/.test(after), `${ticks} ticks | ${hover.slice(0, 60)} | ${hint} | ${after}`);
+    // Follow along the path: what changed geometrically over the 69 steps, next to the energy
+    {
+      const heading = await page.locator('#follow-panel h3').innerText();
+      const chips = await page.locator('.follow-changes button').allInnerTexts();
+      const auto = await page.locator('.follow-legend li').allInnerTexts();
+      const lines = await page.locator('svg.chart.follow path.line').count();
+      check(
+        'the path panel says which bonds moved most over the 69 steps and opens on the top two, charted',
+        /moved most/.test(heading) && chips.length >= 2 && /H19–N21/.test(chips.join(' ')) && /moved 0\.\d\d Å/.test(chips.join(' ')) && auto.length === 2 && lines === 2 && /H19–N21/.test(auto.join(' ')) && /Å at frame \d+$/m.test(auto.join('\n')),
+        `${heading} | chips ${chips.join(' / ').slice(0, 80)} | ${auto.join(' / ').replace(/\n/g, ' ').slice(0, 90)} | ${lines} lines`,
+      );
+      // selecting atoms in the view offers that measurement, and four atoms give a dihedral on its own chart
+      await page.evaluate(() => window.clausto.getState().setSelection([0, 4]));
+      const offer2 = await page.locator('#follow-add').innerText();
+      await page.click('#follow-add');
+      const three = await page.locator('.follow-legend li').count();
+      await page.evaluate(() => window.clausto.getState().setSelection([0, 4, 10, 20]));
+      const offer4 = await page.locator('#follow-add').innerText();
+      await page.click('#follow-add');
+      const charts = await page.locator('svg.chart.follow').count();
+      const degrees = await page.locator('.follow-legend li', { hasText: '°' }).count();
+      check(
+        'two selected atoms are offered as a distance and four as a dihedral, which gets its own chart because degrees and ångströms do not share an axis',
+        /Follow this distance/.test(offer2) && three === 3 && /Follow this dihedral/.test(offer4) && charts === 2 && degrees === 1,
+        `${offer2} → ${three} rows | ${offer4} → ${charts} charts, ${degrees} in degrees`,
+      );
+      // clicking the chart shows that frame; Copy gives a column per measurement; × drops one and Clear empties it
+      await page.locator('svg.chart.follow').first().scrollIntoViewIfNeeded();
+      const fbox = await page.locator('svg.chart.follow').first().boundingBox();
+      await page.mouse.click(fbox.x + fbox.width * 0.25, fbox.y + fbox.height * 0.5);
+      const jumped = await page.evaluate(() => window.clausto.getState().frame);
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      await page.click('#follow-copy');
+      const cols = await page.evaluate(() => navigator.clipboard.readText());
+      const head = cols.split('\n')[0];
+      const row = cols.split('\n')[1].split('\t');
+      await page.locator('.follow-legend .follow-drop').first().click();
+      const dropped = await page.locator('.follow-legend li').count();
+      await page.click('#follow-clear');
+      const cleared = await page.locator('#follow-empty').count();
+      check(
+        'clicking the chart shows that frame, Copy writes a column per measurement and the rows can be dropped',
+        jumped > 4 && jumped < 30 && /^Frame\tEnergy \(Hartree\)\tdistance /.test(head) && head.split('\t').length === 6 && row.length === 6 && cols.split('\n').length === 70 && dropped === 3 && cleared === 1,
+        `clicked → frame ${jumped + 1} | ${head.slice(0, 90)} | ${cols.split('\n').length - 1} rows | ${dropped} left after × | empty ${cleared}`,
+      );
+      await page.evaluate(() => window.clausto.getState().setSelection([]));
+    }
     // the side panel: drag its edge wider, hide it, bring it back
     const aside = await page.locator('aside.side').boundingBox();
     await page.mouse.move(aside.x + 1, aside.y + 300);

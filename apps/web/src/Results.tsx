@@ -8,6 +8,7 @@ import { matchCurves } from './spectra';
 import { ChargesSection, NboSection, NmrSection, ScanSection, UvVisSection } from './ResultsMore';
 import { ThermoSection } from './ThermoSection';
 import { EnergyChart } from './EnergyChart';
+import { FollowPanel } from './FollowPanel';
 import { formatDuration } from './calc/calcData';
 import { ircInput, isTsSearch, pushedInput } from './modeTools';
 import { openInputs } from './newInputs';
@@ -430,6 +431,7 @@ export function Results() {
           </div>
           <ScanSection log={log} frame={frame} onPick={setFrame} />
           <EnergyChart log={log} frame={frame} onPick={setFrame} />
+          <FollowPanel log={log} frame={frame} onPick={setFrame} />
           {crit && (
             <div className="crit">
               {(['maxForce', 'rmsForce', 'maxDisplacement', 'rmsDisplacement'] as const).map((k) =>
