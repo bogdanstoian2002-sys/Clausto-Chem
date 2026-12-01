@@ -2268,6 +2268,34 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   await page.waitForTimeout(500);
   const said = await page.evaluate(() => window.clausto.getState().message ?? '');
   check('says which variable the Z-matrix never gave a value', /"a1", which is not among its variables/.test(said), said.slice(0, 160));
+
+  // and the other direction: the structure written out as a Z-matrix
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'peroxide.xyz', mimeType: 'text/plain', buffer: Buffer.from('4\nhydrogen peroxide\nO 0.000 0.000 0.000\nO 1.452 0.000 0.000\nH -0.167 0.950 0.000\nH 1.619 -0.467 0.829\n') });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'peroxide.xyz');
+  await page.evaluate(() => window.dispatchEvent(new Event('clausto:zmatrix')));
+  await page.waitForSelector('#zmat-text');
+  const named = await page.textContent('#zmat-text');
+  const block = (named.split('Variables:')[1] ?? '').trim().split('\n').filter((l) => l.trim());
+  check(
+    'writes the structure out as a Z-matrix with every value named',
+    /\n O\s+1\s+r2/.test(named) && /\n H\s+\d+\s+r4\s+\d+\s+a4\s+\d+\s+d4/.test(named) && block.length === 6 && /^r2\s+1\.45/.test(block[0].trim()),
+    `${block.length} values · ${block.map((l) => l.trim()).join(' | ')}`,
+  );
+  await page.click('#zmat-numbers');
+  await page.waitForTimeout(150);
+  const plain = await page.textContent('#zmat-text');
+  check('and as plain numbers when that is what you want', !/Variables|r2|d4/.test(plain) && /\n O\s+1\s+1\.45\d+/.test(plain), plain.split('\n').filter((l) => /^ [A-Z]/.test(l)).join(' | '));
+  await page.keyboard.press('Escape');
+
+  // a straight line cannot be written as a Z-matrix at all, and saying so is the honest answer
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'co2.xyz', mimeType: 'text/plain', buffer: Buffer.from('3\ncarbon dioxide\nC 0.000 0.000 0.000\nO 1.160 0.000 0.000\nO -1.160 0.000 0.000\n') });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'co2.xyz');
+  await page.evaluate(() => window.dispatchEvent(new Event('clausto:zmatrix')));
+  await page.waitForSelector('#zmat-problem');
+  const stuck = await page.textContent('#zmat-problem');
+  check('says a straight-line molecule needs a dummy atom, instead of writing a Z-matrix that is wrong', /atom 3/.test(stuck) && /dummy atom \(X\)/.test(stuck), stuck.slice(0, 140));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
 }
 // the tutorial: a card with a highlight on what to press, tasks that tick by themselves, chapters, skip, leave and come back
 {

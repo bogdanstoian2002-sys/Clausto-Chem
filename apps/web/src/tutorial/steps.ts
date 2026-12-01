@@ -8,6 +8,7 @@ import { openOrca } from '../OrcaDialog';
 import { openJobScript } from '../JobScriptDialog';
 import { openBatch } from '../BatchDialog';
 import { openCounterpoise } from '../CounterpoiseDialog';
+import { openZMatrix } from '../ZMatrixDialog';
 import { openSmiles } from '../SmilesDialog';
 import { RESULT_SAMPLES, openResultSample } from '../samples';
 import { choose, press, showSample, showSideTab, visible, waitFor } from './tourStore';
@@ -354,6 +355,18 @@ export const STEPS: TourStep[] = [
     text: 'A **Z-matrix** is the other way a molecule can be written: not coordinates, but each atom placed from three atoms above it by a bond length, an angle and a dihedral. Every input in a textbook, a 1990s supplementary table and half the Gaussian examples on the internet is written that way, and Clausto used to refuse all of them.\n\nNow one just opens — the **variables** block under the coordinates with it (`r1`, `a1`, `-d1`; the same name used twice is how two bond lengths come to be optimized as one), and the **dummy atoms** (`X`) that are there because a Z-matrix cannot write a 180° angle. A Z-matrix pasted on its own, with no route line around it, is read as well.\n\nOne thing to expect: the first atom goes to the origin and the second along an axis, so the molecule arrives in an orientation of its own and not the one the same structure in a Cartesian file would have. The same molecule, different numbers — worth knowing before you compare two files by their coordinates.\n\nWhen a line cannot be read, the message says which line and what is wrong with it: a reference to an atom further down, a variable with no value, or three reference atoms in a straight line, which is what a dummy atom is for.',
     target: '[data-tour="file-menu"]',
     side: 'bottom',
+  },
+  {
+    id: 'zmatrix-write',
+    chapter: 'calc',
+    title: 'The same molecule as a Z-matrix',
+    text: 'The other direction, and the harder one. **Z-matrix…** writes the structure you have as bond lengths, angles and dihedrals.\n\nFor every atom it needs three atoms already written down that are **not in a straight line**, and choosing them is the whole job: Clausto takes the atoms each one is bonded to, so the numbers in the file are the bond lengths and angles of the molecule rather than arbitrary distances, and among those the ones furthest from straight, because an angle measured on three nearly collinear atoms has no digits left that mean anything.\n\n**Named values** gives every length, angle and dihedral a name with its number in a block at the bottom, which is the form to use when a coordinate is going to be changed by hand, scanned, or held fixed by moving it under `Constants:`. **Plain numbers** is the shorter form to read.\n\nA straight-line molecule — CO₂, acetylene — cannot be written as a Z-matrix at all without a dummy atom. Clausto does not invent atoms, so it says so and names the atom it got stuck on.',
+    target: '#zmat-body',
+    side: 'left',
+    enter: () => {
+      if (!visible('#zmat-body')) openZMatrix();
+    },
+    leave: () => closeDialog(),
   },
   {
     id: 'counterpoise',

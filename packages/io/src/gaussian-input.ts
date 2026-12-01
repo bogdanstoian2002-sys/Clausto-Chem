@@ -1,6 +1,6 @@
 import { type Atom, type Molecule, type Residue, defaultJob, perceiveBonds, normalizeSymbol, isDummySymbol, element, assignBondOrders, residueBondOrders, computeSecondaryStructure, withSecondaryStructure } from '@clausto/core';
 import { fmt } from './xyz';
-import { atomsFromZMatrix, isVariableHeader, isVariableLine, looksLikeZMatrix, usesVariables } from './zmatrix';
+import { atomsFromZMatrix, isVariableHeader, isVariableLine, looksLikeZMatrix, toZMatrix, usesVariables } from './zmatrix';
 
 /**
  * Parse a Gaussian input file (.gjf / .com), with the coordinates either Cartesian or a Z-matrix.
@@ -62,12 +62,13 @@ export function parseGaussianInput(text: string): Molecule {
       }
       if (k > after) after = lines[k]?.trim() === '' ? k + 1 : k;
     }
-    atoms.push(
-      ...atomsFromZMatrix(rowLines, variables, {
-        firstLine: startLine + 1,
-        element: (token, lineNo) => elementFromGaussianToken(token.replace(/\(.*\)/, ''), lineNo),
-      }),
-    );
+    const fromZ = atomsFromZMatrix(rowLines, variables, {
+      firstLine: startLine + 1,
+      element: (token, lineNo) => elementFromGaussianToken(token.replace(/\(.*\)/, ''), lineNo),
+    });
+    const tokens = rowLines.filter((l) => l.trim()).map((l) => l.trim().split(/[\s,]+/)[0]);
+    fromZ.forEach((atom, k) => applyTokenParams(atom, tokens[k], residues));
+    atoms.push(...fromZ);
   } else {
     spec.forEach((line, k) => atoms.push(parseAtomLine(line, startLine + 1 + k, residues)));
   }
@@ -142,23 +143,28 @@ function parseAtomLine(line: string, lineNo: number, residues?: PdbResidues): At
   if (nums.length === 4 && nums[0] === -1) atom.frozen = true;
   const layer = parts[k]?.toUpperCase();
   if (layer === 'H' || layer === 'M' || layer === 'L') atom.layer = layer;
-  const params = /\(([^)]*)\)/.exec(token)?.[1];
-  if (params) {
-    const kv = new Map(params.split(',').map((p) => p.split('=').map((x) => x.trim()) as [string, string]).map(([key, v]) => [key.toLowerCase(), v ?? '']));
-    const frag = parseInt(kv.get('fragment') ?? '');
-    if (Number.isFinite(frag) && frag > 0) atom.fragment = frag;
-  }
-  if (params && residues) {
-    const kv = new Map(params.split(',').map((p) => p.split('=').map((x) => x.trim()) as [string, string]).map(([key, v]) => [key.toLowerCase(), v ?? '']));
-    const resName = kv.get('resname');
-    const resNum = parseInt(kv.get('resnum') ?? '');
-    const pdbName = kv.get('pdbname');
-    if (resName && Number.isFinite(resNum)) {
-      atom.name = pdbName || atom.element;
-      atom.res = residues.get(resName.toUpperCase(), resNum, atom.name);
-    } else if (pdbName) atom.name = pdbName;
-  }
+  applyTokenParams(atom, token, residues);
   return atom;
+}
+
+/**
+ * The parameters GaussView hangs off an element token -- `C(Fragment=1)`, `CA(PDBName=CA,ResName=ALA,ResNum=12)`
+ * -- which mean the same thing on a coordinate line and on a Z-matrix row.
+ */
+function applyTokenParams(atom: Atom, token: string, residues?: PdbResidues): void {
+  const params = /\(([^)]*)\)/.exec(token)?.[1];
+  if (!params) return;
+  const kv = new Map(params.split(',').map((p) => p.split('=').map((x) => x.trim()) as [string, string]).map(([key, v]) => [key.toLowerCase(), v ?? '']));
+  const frag = parseInt(kv.get('fragment') ?? '');
+  if (Number.isFinite(frag) && frag > 0) atom.fragment = frag;
+  if (!residues) return;
+  const resName = kv.get('resname');
+  const resNum = parseInt(kv.get('resnum') ?? '');
+  const pdbName = kv.get('pdbname');
+  if (resName && Number.isFinite(resNum)) {
+    atom.name = pdbName || atom.element;
+    atom.res = residues.get(resName.toUpperCase(), resNum, atom.name);
+  } else if (pdbName) atom.name = pdbName;
 }
 
 function elementFromGaussianToken(token: string, lineNo: number): string {
@@ -192,13 +198,22 @@ function parseConnectivity(trailing: string, n: number) {
   return bonds;
 }
 
-/** Write a Gaussian input file with Cartesian coordinates. */
-export function writeGaussianInput(mol: Molecule): string {
+export interface GaussianWriteOptions {
+  /**
+   * Write the geometry as a Z-matrix rather than coordinates: `'numbers'` puts the lengths and angles in the
+   * rows, `'variables'` names each of them and lists the values in a block below, which is the form to hand
+   * somebody who is going to change one of them.
+   */
+  zmatrix?: 'numbers' | 'variables';
+}
+
+/** Write a Gaussian input file, with Cartesian coordinates unless a Z-matrix is asked for. */
+export function writeGaussianInput(mol: Molecule, opts: GaussianWriteOptions = {}): string {
   const { job } = mol;
   const out: string[] = [];
   out.push(...job.link0);
   out.push(job.route.trim().startsWith('#') ? job.route.trim() : `# ${job.route.trim()}`);
-  out.push(...specification(mol));
+  out.push(...specification(mol, opts));
   return finish(out, mol);
 }
 
@@ -220,7 +235,7 @@ export function writeGaussianInputs(mols: Molecule[]): string {
 }
 
 /** The title, charge and multiplicity, and coordinates of one structure: the part a QST input repeats. */
-function specification(mol: Molecule): string[] {
+function specification(mol: Molecule, opts: GaussianWriteOptions = {}): string[] {
   const { job } = mol;
   const out: string[] = [];
   const oniom = mol.atoms.some((a) => a.layer);
@@ -240,6 +255,13 @@ function specification(mol: Molecule): string[] {
     '',
     oniom && job.modelCharge !== undefined ? `${cm} ${job.modelCharge} ${job.multiplicity} ${job.modelCharge} ${job.multiplicity}` : `${cm}${fragmentCm}`,
   );
+  if (opts.zmatrix) {
+    const z = toZMatrix(mol, { variables: opts.zmatrix === 'variables', token: elementToken });
+    out.push(...z.rows);
+    // the values go below the coordinates, separated by a blank line, which is where the parser looks for them
+    if (z.variables.length) out.push('', ...z.variables);
+    return out;
+  }
   const anyFrozen = oniom || mol.atoms.some((a) => a.frozen);
   // ONIOM link atoms: a low-layer atom bonded to the high layer is replaced by H in the model system
   const linkTo = new Map<number, number>();
@@ -253,15 +275,20 @@ function specification(mol: Molecule): string[] {
     }
   mol.atoms.forEach((a, i) => {
     const code = anyFrozen ? (a.frozen ? ' -1' : '  0') : '';
-    const params = [
-      ...(a.fragment ? [`Fragment=${a.fragment}`] : []),
-      ...(a.res ? [`PDBName=${a.name ?? a.element}`, `ResName=${a.res.name}`, `ResNum=${a.res.seq}`] : []),
-    ];
-    const tag = `${a.element}${params.length ? `(${params.join(',')})` : ''}`;
+    const tag = elementToken(a);
     const layer = oniom ? ` ${a.layer ?? 'L'}${linkTo.has(i) ? ` H ${linkTo.get(i)! + 1}` : ''}` : '';
     out.push(` ${tag.padEnd(16)}${code}${fmt(a.position[0])}${fmt(a.position[1])}${fmt(a.position[2])}${layer}`);
   });
   return out;
+}
+
+/** An atom's element token, with the parameters GaussView hangs off it: `C(Fragment=1)`, a PDB name, a residue. */
+function elementToken(a: Atom): string {
+  const params = [
+    ...(a.fragment ? [`Fragment=${a.fragment}`] : []),
+    ...(a.res ? [`PDBName=${a.name ?? a.element}`, `ResName=${a.res.name}`, `ResNum=${a.res.seq}`] : []),
+  ];
+  return `${a.element}${params.length ? `(${params.join(',')})` : ''}`;
 }
 
 /** The connectivity block (when the route asks for one) and whatever the file carried after the coordinates. */

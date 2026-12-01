@@ -1,4 +1,4 @@
-import type { Atom, Vec3 } from '@clausto/core';
+import { angleDeg, dihedralDeg, distance, type Atom, type Molecule, type Vec3 } from '@clausto/core';
 
 /**
  * A molecule written the way it was written before anybody had a mouse.
@@ -220,4 +220,113 @@ function pickPerpendicular(v: Vec3): Vec3 {
   const guess: Vec3 = Math.abs(v[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
   const p = cross(v, guess);
   return norm(cross(p, v));
+}
+
+/* ------------------------------------------------------------------------------------------------------- *
+ * Writing one.
+ *
+ * The other direction, which is the harder half: a structure has coordinates, and a Z-matrix needs, for each
+ * atom, three atoms already written down that are not in a straight line. Choosing them is the whole job.
+ * Bonded atoms first, so the numbers in the file are the bond lengths and angles a chemist would name, and
+ * then whichever of them is furthest from a straight line, because an angle measured on three nearly collinear
+ * atoms is a number whose last digits mean nothing.
+ *
+ * Where no such three atoms exist -- a linear molecule, CO2 or acetylene -- a Z-matrix needs a dummy atom, and
+ * this does not invent one: it says so and names the atom it got stuck on.
+ * ------------------------------------------------------------------------------------------------------- */
+
+export interface ZMatrixWriteOptions {
+  /** Name every value and put its number in a block below, instead of writing the numbers in the rows. */
+  variables?: boolean;
+  /** The element token, where an atom carries more than its symbol (`Fragment=`, `PDBName=`). */
+  token?: (atom: Atom, index: number) => string;
+}
+
+export interface ZMatrixText {
+  /** The molecule specification, one line per atom, in the molecule's own atom order. */
+  rows: string[];
+  /** The variables block with its header, or empty when the values were written as numbers. */
+  variables: string[];
+}
+
+/** How far from straight three atoms must be for an angle to mean anything: |sin| of about 0.06 degrees. */
+const STRAIGHT = 1e-3;
+
+/** The molecule as a Z-matrix: each atom placed from three already written down. */
+export function toZMatrix(mol: Molecule, opts: ZMatrixWriteOptions = {}): ZMatrixText {
+  const p = mol.atoms.map((a) => a.position);
+  if (!p.length) throw new Error('There are no atoms to write.');
+  if (mol.atoms.some((a) => a.layer)) {
+    throw new Error('An ONIOM job says which layer each atom is in next to its coordinates, which a Z-matrix has no room for. Write this one as coordinates.');
+  }
+  const frozen = mol.atoms.filter((a) => a.frozen).length;
+  if (frozen) {
+    throw new Error(
+      `A Z-matrix freezes a bond length or an angle, not an atom, so the ${frozen} frozen atom${frozen === 1 ? '' : 's'} here cannot be carried into one: every atom's position depends on the values above it. Write this one as coordinates.`,
+    );
+  }
+  const adj: number[][] = mol.atoms.map(() => []);
+  for (const b of mol.bonds) {
+    adj[b.a].push(b.b);
+    adj[b.b].push(b.a);
+  }
+  const token = opts.token ?? ((a: Atom) => a.element);
+  const rows: string[] = [];
+  const values: string[] = [];
+  const num = (v: number) => v.toFixed(6);
+
+  for (let i = 0; i < p.length; i++) {
+    const cells: string[] = [];
+    if (i > 0) {
+      const r1 = pickBonded(i, p, adj);
+      const r2 = i > 1 ? pickForAngle(i, r1, p, adj) : -1;
+      const r3 = i > 2 ? pickForDihedral(i, r1, r2, p, adj) : -1;
+      const written: [number, string, number][] = [[r1, `r${i + 1}`, distance(p[i], p[r1])]];
+      if (i > 1) written.push([r2, `a${i + 1}`, angleDeg(p[i], p[r1], p[r2])]);
+      if (i > 2) written.push([r3, `d${i + 1}`, dihedralDeg(p[i], p[r1], p[r2], p[r3])]);
+      for (const [ref, name, v] of written) {
+        cells.push(String(ref + 1), opts.variables ? name : num(v));
+        if (opts.variables) values.push(`${name.padEnd(5)}${num(v).padStart(12)}`);
+      }
+    }
+    rows.push(` ${token(mol.atoms[i], i).padEnd(5)}${cells.map((c, k) => (k % 2 === 0 ? c.padStart(4) : c.padStart(14))).join('')}`.trimEnd());
+  }
+  return { rows, variables: values.length ? ['Variables:', ...values] : [] };
+}
+
+const before = (i: number) => Array.from({ length: i }, (_, k) => k);
+const bend = (p: Vec3[], i: number, j: number, k: number) => Math.abs(Math.sin((angleDeg(p[i], p[j], p[k]) * Math.PI) / 180));
+
+/** The atom this one's bond length is measured to: one it is bonded to, else the nearest one above it. */
+function pickBonded(i: number, p: Vec3[], adj: number[][]): number {
+  const placed = before(i);
+  const bonded = placed.filter((j) => adj[i].includes(j));
+  const pool = bonded.length ? bonded : placed;
+  return pool.reduce((best, j) => (distance(p[i], p[j]) < distance(p[i], p[best]) ? j : best), pool[0]);
+}
+
+/** The third atom of the angle: bonded to the second where possible, and as far from straight as it gets. */
+function pickForAngle(i: number, r1: number, p: Vec3[], adj: number[][]): number {
+  const ok = before(i).filter((j) => j !== r1 && bend(p, i, r1, j) > STRAIGHT);
+  if (!ok.length) throw straight(i);
+  const bonded = ok.filter((j) => adj[r1].includes(j));
+  const pool = bonded.length ? bonded : ok;
+  return pool.reduce((best, j) => (bend(p, i, r1, j) > bend(p, i, r1, best) ? j : best), pool[0]);
+}
+
+/** The fourth atom, which gives the dihedral its plane: it must not be in line with the other two. */
+function pickForDihedral(i: number, r1: number, r2: number, p: Vec3[], adj: number[][]): number {
+  const ok = before(i).filter((j) => j !== r1 && j !== r2 && bend(p, r1, r2, j) > STRAIGHT);
+  if (!ok.length) throw straight(i);
+  // bonded to the second atom is a proper dihedral, which is the one worth reading in a file
+  const bonded = ok.filter((j) => adj[r2].includes(j));
+  const alsoBonded = ok.filter((j) => adj[r1].includes(j));
+  const pool = bonded.length ? bonded : alsoBonded.length ? alsoBonded : ok;
+  return pool.reduce((best, j) => (bend(p, r1, r2, j) > bend(p, r1, r2, best) ? j : best), pool[0]);
+}
+
+function straight(i: number): Error {
+  return new Error(
+    `This structure cannot be written as a Z-matrix: atom ${i + 1} would have to be placed from atoms that are in a straight line, and an angle measured on three atoms in a line is not an angle. This is what a dummy atom (X) is for -- add one off the axis in the Builder -- or write the structure as coordinates instead.`,
+  );
 }
