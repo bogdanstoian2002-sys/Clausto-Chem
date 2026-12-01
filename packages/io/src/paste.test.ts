@@ -19,6 +19,17 @@ describe('pasted atoms', () => {
     expect(m?.atoms[0].element).toBe('Cl');
     expect(m?.job.charge).toBe(-1);
   });
+  it('reads a bare Z-matrix, with its variables under it', () => {
+    const m = parseAtomsText('O\nH 1 r1\nH 1 r1 2 a1\n\nr1 0.96\na1 104.5\n');
+    expect(m?.atoms.map((a) => a.element)).toEqual(['O', 'H', 'H']);
+    expect(m?.atoms[1].position[2]).toBeCloseTo(0.96, 10);
+  });
+  it('reads a bare Z-matrix written with plain numbers, rather than reading its angles as coordinates', () => {
+    const m = parseAtomsText('O\nH 1 0.96\nH 1 0.96 2 104.5\n');
+    expect(m?.atoms).toHaveLength(3);
+    // the trap: "H 1 0.96 2 104.5" is also a line with a freeze flag and three numbers on it
+    expect(m?.atoms.every((a) => a.position.every((v) => Math.abs(v) < 2))).toBe(true);
+  });
   it('ignores text without atoms', () => {
     expect(parseAtomsText('hello world')).toBeNull();
     expect(parseAtomsText('Cat 1 2 3\nTotal 1 2 3')).toBeNull();

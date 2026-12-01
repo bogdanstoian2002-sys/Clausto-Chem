@@ -2223,6 +2223,52 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   check('a reload reopens the tabs, keeping unsaved edits', back.join() === 'first.gjf (unsaved),second.gjf*', back.join());
   await again.close();
 }
+// a Z-matrix: how an input from a textbook or a 1990s paper is written, which Clausto used to refuse
+{
+  const zmat = ['%chk=zmat.chk', '#p B3LYP/6-31G(d) opt', '', 'hydrogen peroxide, written the old way', '', '0 1', 'O', 'O 1 r1', 'H 1 r2 2 a1', 'H 2 r2 1 a1 3 d1', '', 'Variables:', 'r1 1.452', 'r2 0.965', 'a1 100.0', 'd1 119.5', '', ''].join('\n');
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'peroxide-zmat.gjf', mimeType: 'text/plain', buffer: Buffer.from(zmat) });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'peroxide-zmat.gjf', null, { timeout: 5000 }).catch(() => {});
+  const zm = await page.evaluate(() => {
+    const s = window.clausto.getState();
+    const p = s.mol.atoms.map((a) => a.position);
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const len = (a) => Math.hypot(a[0], a[1], a[2]);
+    const unit = (a) => [a[0] / len(a), a[1] / len(a), a[2] / len(a)];
+    const scale = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+    const angle = (a, b, c) => (Math.acos(dot(unit(sub(a, b)), unit(sub(c, b)))) * 180) / Math.PI;
+    const dihedral = (a, b, c, d) => {
+      const b1 = unit(sub(c, b));
+      const v = sub(sub(a, b), scale(b1, dot(sub(a, b), b1)));
+      const w = sub(sub(d, c), scale(b1, dot(sub(d, c), b1)));
+      return (Math.atan2(dot(cross(b1, v), w), dot(v, w)) * 180) / Math.PI;
+    };
+    return {
+      elements: s.mol.atoms.map((a) => a.element).join(''),
+      bonds: s.mol.bonds.length,
+      oo: len(sub(p[1], p[0])),
+      oh: len(sub(p[3], p[1])),
+      a: angle(p[3], p[1], p[0]),
+      d: dihedral(p[3], p[1], p[0], p[2]),
+      route: s.mol.job.route,
+      title: s.mol.job.title,
+      trailing: s.mol.job.trailing,
+      message: s.message ?? '',
+    };
+  });
+  check(
+    'opens a Z-matrix input, with the lengths, angles and dihedral it was written with',
+    zm.elements === 'OOHH' && zm.bonds === 3 && Math.abs(zm.oo - 1.452) < 1e-6 && Math.abs(zm.oh - 0.965) < 1e-6 && Math.abs(zm.a - 100) < 1e-6 && Math.abs(zm.d - 119.5) < 1e-6,
+    `${zm.elements} · O-O ${zm.oo.toFixed(3)} · O-H ${zm.oh.toFixed(3)} · angle ${zm.a.toFixed(1)} · dihedral ${zm.d.toFixed(1)}`,
+  );
+  check('keeps the route and title, and does not keep the variables block as a trailing section', zm.route === '#p B3LYP/6-31G(d) opt' && zm.title === 'hydrogen peroxide, written the old way' && zm.trailing === '', `${zm.route} | ${zm.title} | trailing "${zm.trailing}"`);
+  const zbad = ['#p hf', '', 't', '', '0 1', 'O', 'H 1 r1', 'H 1 r1 2 a1', '', 'r1 0.96', '', ''].join('\n');
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'missing-var.gjf', mimeType: 'text/plain', buffer: Buffer.from(zbad) });
+  await page.waitForTimeout(500);
+  const said = await page.evaluate(() => window.clausto.getState().message ?? '');
+  check('says which variable the Z-matrix never gave a value', /"a1", which is not among its variables/.test(said), said.slice(0, 160));
+}
 // the tutorial: a card with a highlight on what to press, tasks that tick by themselves, chapters, skip, leave and come back
 {
   const tp = await browser.newPage({ viewport: { width: 1280, height: 800 } });

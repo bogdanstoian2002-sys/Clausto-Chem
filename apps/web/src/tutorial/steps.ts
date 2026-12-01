@@ -348,6 +348,14 @@ export const STEPS: TourStep[] = [
     side: 'bottom',
   },
   {
+    id: 'zmatrix',
+    chapter: 'calc',
+    title: 'Inputs written the old way',
+    text: 'A **Z-matrix** is the other way a molecule can be written: not coordinates, but each atom placed from three atoms above it by a bond length, an angle and a dihedral. Every input in a textbook, a 1990s supplementary table and half the Gaussian examples on the internet is written that way, and Clausto used to refuse all of them.\n\nNow one just opens — the **variables** block under the coordinates with it (`r1`, `a1`, `-d1`; the same name used twice is how two bond lengths come to be optimized as one), and the **dummy atoms** (`X`) that are there because a Z-matrix cannot write a 180° angle. A Z-matrix pasted on its own, with no route line around it, is read as well.\n\nOne thing to expect: the first atom goes to the origin and the second along an axis, so the molecule arrives in an orientation of its own and not the one the same structure in a Cartesian file would have. The same molecule, different numbers — worth knowing before you compare two files by their coordinates.\n\nWhen a line cannot be read, the message says which line and what is wrong with it: a reference to an atom further down, a variable with no value, or three reference atoms in a straight line, which is what a dummy atom is for.',
+    target: '[data-tour="file-menu"]',
+    side: 'bottom',
+  },
+  {
     id: 'counterpoise',
     chapter: 'calc',
     title: 'How strong is that hydrogen bond?',

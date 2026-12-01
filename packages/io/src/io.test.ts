@@ -83,8 +83,12 @@ describe('gaussian input', () => {
     expect(text).toMatch(/ C\s+-1\s+0\.0+/);
     expect(parseGaussianInput(text).atoms.map((a) => !!a.frozen)).toEqual([true, false]);
   });
-  it('rejects Z-matrix with a clear message', () => {
-    expect(() => parseGaussianInput('#p hf\n\nt\n\n0 1\nO\nH 1 0.96\n\n')).toThrow(/Z-matrix/);
+  it('reads a Z-matrix, which is what most old inputs are written as', () => {
+    const m = parseGaussianInput('#p hf\n\nt\n\n0 1\nO\nH 1 0.96\nH 1 0.96 2 104.5\n\n');
+    expect(m.atoms.map((a) => a.element)).toEqual(['O', 'H', 'H']);
+    expect(m.atoms[1].position).toEqual([0, 0, 0.96]);
+    // the lengths and angles are zmatrix.test.ts's business; this is only that the parser routes it there
+    expect(m.bonds).toHaveLength(2);
   });
   it('uses connectivity when geom=connectivity', () => {
     const m = parseGaussianInput('#p hf geom=connectivity\n\nt\n\n0 1\nC 0 0 0\nO 1.2 0 0\n\n1 2 2.0\n2\n\n');

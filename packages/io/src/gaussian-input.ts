@@ -1,11 +1,14 @@
 import { type Atom, type Molecule, type Residue, defaultJob, perceiveBonds, normalizeSymbol, isDummySymbol, element, assignBondOrders, residueBondOrders, computeSecondaryStructure, withSecondaryStructure } from '@clausto/core';
 import { fmt } from './xyz';
+import { atomsFromZMatrix, isVariableHeader, isVariableLine, looksLikeZMatrix, usesVariables } from './zmatrix';
 
 /**
- * Parse a Gaussian input file (.gjf / .com) with Cartesian coordinates.
+ * Parse a Gaussian input file (.gjf / .com), with the coordinates either Cartesian or a Z-matrix.
  *
  * Layout: Link 0 lines (%...), route section (# ... until a blank line), blank, title (until blank),
- * blank, "charge multiplicity", atoms (until blank), then optional extra sections kept verbatim.
+ * blank, "charge multiplicity", atoms (until blank), then optional extra sections kept verbatim. When the
+ * coordinates are a Z-matrix, the first of those sections is usually the block of variable values, which is
+ * part of the geometry rather than something to keep verbatim, so it is read and not carried over.
  */
 export function parseGaussianInput(text: string): Molecule {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
@@ -35,14 +38,43 @@ export function parseGaussianInput(text: string): Molecule {
   const atoms: Atom[] = [];
   const startLine = i;
   const residues = new PdbResidues();
-  while (i < lines.length && lines[i].trim() !== '') {
-    atoms.push(parseAtomLine(lines[i], i + 1, residues));
-    i++;
+  const spec: string[] = [];
+  while (i < lines.length && lines[i].trim() !== '') spec.push(lines[i++]);
+  // where whatever came after the coordinates starts: the line after the blank that ended them
+  let after = i + 1;
+  if (looksLikeZMatrix(spec)) {
+    const header = spec.findIndex((l) => isVariableHeader(l));
+    const rowLines = header < 0 ? spec : spec.slice(0, header);
+    const variables = header < 0 ? [] : spec.slice(header);
+    if (usesVariables(rowLines)) {
+      // the geometry is written as names, so the block below the coordinates is where their values are
+      let k = after;
+      while (k < lines.length) {
+        const text = lines[k].trim();
+        if (text && !isVariableLine(text)) break;
+        // Variables: and Constants: can have a blank line between them, so a blank ends the block only
+        // when what follows it belongs to something else
+        if (!text) {
+          const next = lines.slice(k + 1).find((l) => l.trim() !== '');
+          if (!next || !isVariableLine(next)) break;
+        }
+        variables.push(lines[k++]);
+      }
+      if (k > after) after = lines[k]?.trim() === '' ? k + 1 : k;
+    }
+    atoms.push(
+      ...atomsFromZMatrix(rowLines, variables, {
+        firstLine: startLine + 1,
+        element: (token, lineNo) => elementFromGaussianToken(token.replace(/\(.*\)/, ''), lineNo),
+      }),
+    );
+  } else {
+    spec.forEach((line, k) => atoms.push(parseAtomLine(line, startLine + 1 + k, residues)));
   }
   if (!atoms.length) throw new Error(`Gaussian input: no atoms after the charge/multiplicity line (line ${startLine})`);
 
   // Everything after the blank line that ends the molecule is preserved.
-  const rest = lines.slice(i + 1);
+  const rest = lines.slice(after);
   while (rest.length && rest[rest.length - 1].trim() === '') rest.pop();
   const trailing = rest.join('\n');
 
@@ -99,7 +131,11 @@ function parseAtomLine(line: string, lineNo: number, residues?: PdbResidues): At
   while (k < parts.length && Number.isFinite(Number(parts[k]))) k++;
   const nums = parts.slice(0, k).map(Number);
   if (nums.length < 3 || nums.length > 4) {
-    throw new Error(`Gaussian input line ${lineNo}: only Cartesian coordinates are supported for now (Z-matrix is planned)`);
+    // a Z-matrix is read where it is recognised; what lands here is a line that is neither
+    const named = /^\s*[A-Za-z]\w*\s+[A-Za-z]/.test(line)
+      ? ' A Z-matrix whose lines refer to the other atoms by name rather than by number is one Clausto cannot read: number the references instead.'
+      : '';
+    throw new Error(`Gaussian input line ${lineNo}: expected three coordinates, or a freeze flag and three, and got "${line.trim()}".${named}`);
   }
   const xyz = nums.slice(-3) as [number, number, number];
   const atom: Atom = { element: elementFromGaussianToken(token.replace(/\(.*\)/, ''), lineNo), position: xyz };

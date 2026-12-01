@@ -2,6 +2,7 @@ import { type Atom, type Molecule, type Vec3, moleculeFromAtoms } from '@clausto
 import { parseXyz, symbolFromToken } from './xyz';
 import { parseGaussianInput } from './gaussian-input';
 import { parseMolfile } from './molfile';
+import { atomsFromZMatrix, isVariableHeader, looksLikeZMatrix } from './zmatrix';
 
 const ELEMENT_TOKEN = /^(?:\d{1,3}|[A-Za-z]{1,2}\d*(?:\([^)]*\))?(?:-[\w.-]+)?)$/;
 
@@ -38,8 +39,22 @@ function coordinateLines(text: string): Molecule {
 }
 
 /**
- * Atoms from pasted text: an .xyz file, a Gaussian input, a MOL/SDF block, or bare coordinate lines.
- * Returns null when the text holds no atoms.
+ * A Z-matrix on its own, the way a paper or a textbook prints one: the rows, then the variables under them.
+ * Strict about what it will accept, because `coordinateLines` below would happily read "H 1 0.96 2 104.5" as
+ * an atom at (0.96, 2, 104.5), and a molecule that is wrong is worse than a paste that did nothing.
+ */
+function zmatrixLines(text: string): Molecule {
+  const lines = text.split('\n');
+  const end = lines.findIndex((l, k) => k > 0 && (l.trim() === '' || isVariableHeader(l)));
+  const rows = (end < 0 ? lines : lines.slice(0, end)).filter((l) => l.trim());
+  const variables = end < 0 ? [] : lines.slice(end);
+  if (rows.length < 2 || !/^[A-Za-z]/.test(rows[0].trim()) || !looksLikeZMatrix(rows)) throw new Error('not a Z-matrix');
+  return moleculeFromAtoms(atomsFromZMatrix(rows, variables), { title: 'Pasted' });
+}
+
+/**
+ * Atoms from pasted text: an .xyz file, a Gaussian input, a MOL/SDF block, a bare Z-matrix, or bare coordinate
+ * lines. Returns null when the text holds no atoms.
  */
 export function parseAtomsText(text: string): Molecule | null {
   const t = text.replace(/\r\n?/g, '\n');
@@ -47,7 +62,7 @@ export function parseAtomsText(text: string): Molecule | null {
   const tries: (() => Molecule)[] = [];
   if (/V2000|V3000|^M {2}END/m.test(t)) tries.push(() => parseMolfile(t));
   if (/^\s*#/m.test(t)) tries.push(() => parseGaussianInput(t));
-  tries.push(() => parseXyz(t), () => coordinateLines(t));
+  tries.push(() => parseXyz(t), () => zmatrixLines(t), () => coordinateLines(t));
   for (const attempt of tries) {
     try {
       const mol = attempt();

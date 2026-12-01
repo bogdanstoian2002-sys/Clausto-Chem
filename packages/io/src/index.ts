@@ -10,6 +10,7 @@ export * from './orca-input';
 export * from './jobscript';
 export * from './batch';
 export * from './trajectory';
+export * from './zmatrix';
 export * from './molfile';
 export * from './paste';
 export * from './pdb';
