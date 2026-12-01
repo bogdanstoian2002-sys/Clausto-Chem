@@ -14,6 +14,7 @@ import { openJobScript } from './JobScriptDialog';
 import { openBatch } from './BatchDialog';
 import { openCounterpoise } from './CounterpoiseDialog';
 import { openZMatrix } from './ZMatrixDialog';
+import { haveCrystal, openCrystal } from './CrystalDialog';
 import { openSmiles } from './SmilesDialog';
 import { startTutorial } from './tutorial/tourStore';
 import { copyAtoms, pasteAtoms } from './copyPaste';
@@ -116,6 +117,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   if (s.tabs.length > 1) cmd('Run this job on all open structures', 'Command', openBatch, 'batch array job all tabs every structure conformers many multiple submit sbatch qsub series chk checkpoint jobs.txt zip queue scan analogues');
   if (s.mol.atoms.length) cmd('Measure an interaction energy (counterpoise)', 'Command', openCounterpoise, 'counterpoise bsse basis set superposition error interaction binding energy complexation dimer fragment hydrogen bond stacking non-covalent ghost');
   if (s.mol.atoms.length) cmd('Write it as a Z-matrix', 'Command', openZMatrix, 'zmatrix z-matrix internal coordinates bond length angle dihedral torsion variables constants old input textbook convert cartesian edit by hand scan');
+  if (haveCrystal()) cmd('What this crystal file holds', 'Command', openCrystal, 'crystal cif unit cell symmetry space group asymmetric unit packing z formula fractional x-ray structure molecule whole disorder');
   cmd('Display settings', 'View', () => window.dispatchEvent(new Event('clausto:display')), 'background colour color lighting material opacity hide elements');
   {
     const d = useDisplay.getState();

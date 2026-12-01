@@ -54,6 +54,7 @@ import { BatchDialog, openBatch } from './BatchDialog';
 import { TrajectoryDialog } from './TrajectoryDialog';
 import { CounterpoiseDialog, openCounterpoise } from './CounterpoiseDialog';
 import { ZMatrixDialog, openZMatrix } from './ZMatrixDialog';
+import { CrystalDialog } from './CrystalDialog';
 import { SmilesDialog, openSmiles } from './SmilesDialog';
 import { WhatMoves } from './WhatMoves';
 import { SettingsButton } from './SettingsButton';
@@ -1429,6 +1430,7 @@ function FullApp() {
         <TrajectoryDialog />
         <CounterpoiseDialog />
         <ZMatrixDialog />
+        <CrystalDialog />
         <SmilesDialog />
         <Tour />
         <main className="stage relative flex min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">

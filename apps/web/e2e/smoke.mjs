@@ -2297,6 +2297,78 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
 }
+// a crystal structure: a box, its symmetry, and half a molecule written down
+{
+  // written for this test, not taken from a database: ethane on an inversion centre, so the file holds half of it
+  const cifFile = [
+    'data_written_for_a_test',
+    '_cell_length_a 10',
+    '_cell_length_b 10',
+    '_cell_length_c 10',
+    '_cell_angle_alpha 90',
+    '_cell_angle_beta 90',
+    '_cell_angle_gamma 90',
+    "_symmetry_space_group_name_H-M 'P -1'",
+    "_chemical_formula_sum 'C1 H3'",
+    '_cell_formula_units_Z 2',
+    'loop_',
+    '_symmetry_equiv_pos_as_xyz',
+    "'x, y, z'",
+    "'-x, -y, -z'",
+    'loop_',
+    '_atom_site_label',
+    '_atom_site_type_symbol',
+    '_atom_site_fract_x',
+    '_atom_site_fract_y',
+    '_atom_site_fract_z',
+    'C1 C 0.0770 0.0000 0.0000',
+    'H1 H 0.1133 0.0000 0.1028',
+    'H2 H 0.1133 0.9110 0.9486',
+    'H3 H 0.1133 0.0890 0.9486',
+    '',
+  ].join('\n');
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'ethane.cif', mimeType: 'text/plain', buffer: Buffer.from(cifFile) });
+  await page.waitForSelector('#crystal-body');
+  const opened = await page.evaluate(() => {
+    const s = window.clausto.getState();
+    return { n: s.mol.atoms.length, bonds: s.mol.bonds.length, title: s.mol.job.title, said: s.message ?? '', notes: !!document.querySelector('#crystal-notes') };
+  });
+  check(
+    'opens a crystal .cif as a whole molecule: the symmetry applied and the halves joined',
+    opened.n === 8 && opened.bonds === 7 && /P -1/.test(opened.title) && /One whole molecule/.test(opened.said),
+    `${opened.n} atoms, ${opened.bonds} bonds · ${opened.said.slice(0, 90)}`,
+  );
+  check('and says nothing it did not have to: no notes for a file that needed none', opened.notes === false);
+  const cellRow = await page.textContent('#crystal-cell');
+  const checkLine = await page.textContent('#crystal-check');
+  check('shows the cell, the space group and the formula the cell adds up to', /P -1/.test(cellRow) && /10/.test(cellRow) && /C2H6/.test(checkLine) && /what the file says/.test(checkLine), checkLine.slice(0, 120));
+  await page.click('#crystal-asymmetric');
+  await page.waitForFunction(() => window.clausto.getState().mol.atoms.length === 4);
+  check('"what the file lists" gives the half molecule the file actually holds', true);
+  await page.click('#crystal-cell-btn');
+  await page.waitForFunction(() => window.clausto.getState().mol.atoms.length === 8);
+  check('"the unit cell" gives the cell with its molecules whole', true);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+
+  // a framework is not molecules, and saying so beats handing over a lump
+  const framework = ['data_written_for_a_test', '_cell_length_a 2.3', '_cell_length_b 2.3', '_cell_length_c 2.3', '_cell_angle_alpha 90', '_cell_angle_beta 90', '_cell_angle_gamma 90', 'loop_', '_atom_site_label', '_atom_site_type_symbol', '_atom_site_fract_x', '_atom_site_fract_y', '_atom_site_fract_z', 'Si1 Si 0 0 0', ''].join('\n');
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'framework.cif', mimeType: 'text/plain', buffer: Buffer.from(framework) });
+  await page.waitForSelector('#crystal-notes');
+  const frame = await page.evaluate(() => ({
+    notes: document.querySelector('#crystal-notes')?.textContent ?? '',
+    disabled: !!document.querySelector('#crystal-molecule')?.disabled,
+    said: window.clausto.getState().message ?? '',
+  }));
+  check(
+    'says a framework is not molecules instead of handing over whatever it reached first',
+    /framework or a coordination polymer/.test(frame.notes) && frame.disabled && /never stop connecting/.test(frame.said),
+    `${frame.disabled ? 'molecule button off' : 'molecule button still on'} · ${frame.said.slice(0, 80)}`,
+  );
+  check('and offers the hydrogens an X-ray structure does not have', !!(await page.$('#crystal-hydrogens')));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+}
 // the tutorial: a card with a highlight on what to press, tasks that tick by themselves, chapters, skip, leave and come back
 {
   const tp = await browser.newPage({ viewport: { width: 1280, height: 800 } });

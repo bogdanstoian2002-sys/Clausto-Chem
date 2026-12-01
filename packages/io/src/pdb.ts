@@ -173,7 +173,7 @@ const isMetal = (e: string) => {
 };
 
 /** Tokens of a CIF file: values (with quotes removed), `loop_`, data names, and ;-delimited text fields. */
-function cifTokens(text: string): string[] {
+export function cifTokens(text: string): string[] {
   const out: string[] = [];
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   for (let li = 0; li < lines.length; li++) {

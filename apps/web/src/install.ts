@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { logFromTrajectory, looksLikeOrcaOutput, parseByName, parseGaussianLog, readTrajectory } from '@clausto/io';
+import { logFromTrajectory, looksLikeCrystalCif, looksLikeOrcaOutput, parseByName, parseGaussianLog, readCrystal, readTrajectory } from '@clausto/io';
 import { useEditor } from '@clausto/viewport';
 import { isDesktop, receiveOpenedFiles } from './desktop';
 import { openCube } from './cube';
 import { openFchk } from './checkpoint';
+import { showCrystal } from './CrystalDialog';
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -28,6 +29,7 @@ export function openText(name: string, text: string): boolean {
     else if (/\.cub(e)?$/i.test(name)) openCube(name, text);
     else if (/\.fch(k)?$/i.test(name)) openFchk(name, text);
     else if (/\.(xyz|trj)$/i.test(name)) openXyz(name, text);
+    else if (/\.(cif|mmcif)$/i.test(name) && looksLikeCrystalCif(text)) openCrystalFile(name, text);
     else st.load(parseByName(name, text), name);
     return true;
   } catch (err) {
@@ -51,6 +53,24 @@ function openXyz(name: string, text: string): void {
   st.loadLog(logFromTrajectory(traj, name.replace(/\.[^.]+$/, '')), name);
   st.say(`${name}: ${traj.frames.length} geometries on the step slider. ${traj.samePath ? 'Same atoms in every frame, so this is one molecule moving.' : 'The frames do not all hold the same atoms, so they may be separate structures.'}`);
   window.dispatchEvent(new CustomEvent('clausto:trajectory', { detail: { name, text } }));
+}
+
+/**
+ * A crystal structure (a small-molecule .cif), which is a box and a symmetry group rather than a molecule. The
+ * molecule is what somebody opening their own structure wants, so that is what opens; the panel offers the unit
+ * cell and the atoms as the file lists them, and says what had to be done to get there.
+ */
+function openCrystalFile(name: string, text: string): void {
+  const st = useEditor.getState();
+  const read = readCrystal(text);
+  st.load(read.molecule, name);
+  const where = read.crystal.spaceGroup ? ` in ${read.crystal.spaceGroup}` : '';
+  st.say(
+    read.extended
+      ? `${name}: a crystal structure${where} whose atoms never stop connecting, so there is no single molecule in it. This is one unit cell: ${read.cell.atoms.length} atoms.`
+      : `${name}: a crystal structure${where}. One whole molecule taken out of it, ${read.molecule.atoms.length} atoms, with the cell's ${read.check.molecules} molecule${read.check.molecules === 1 ? '' : 's'} and the atoms as the file lists them a click away.`,
+  );
+  showCrystal(name, read);
 }
 
 const listeners = new Set<() => void>();

@@ -197,6 +197,14 @@ export const STEPS: TourStep[] = [
     doIt: { label: 'Clean it for me', run: () => ed().runBroom() },
   },
   {
+    id: 'crystal',
+    chapter: 'build',
+    title: 'Open the crystal structure',
+    text: 'The other way to get a molecule is to have had it measured. A `.cif` from a structure determination is how most compounds are actually known — and it is not a molecule. It is a box, a list of symmetry operations, and the few atoms the rest are generated from.\n\nOpen one and Clausto builds the molecule out of it. Two things have to happen first, and both are the usual case rather than a corner one: the **symmetry** has to be applied, because a molecule sitting on an inversion centre is in the file as *half* a molecule, and the bonds have to be followed **out through the walls of the box**, because a molecule does not care where the box is and is usually cut by it.\n\nThe panel then offers the **unit cell** with every molecule whole, or **exactly what the file lists**, and says what it had to do: the sites left out because disorder is written as two half-occupied atoms, the hydrogens an X-ray structure does not have (with a button to add them), and whether the cell it built adds up to the Z × formula the file states — which is the check that the symmetry was applied the way the file meant it.\n\nA salt, a framework or a coordination polymer never stops connecting, so there is no one molecule in it, and it says so rather than handing you a lump of whatever it reached first.',
+    target: '[data-tour="file-menu"]',
+    side: 'bottom',
+  },
+  {
     id: 'hydrogens',
     chapter: 'clean',
     title: 'Hydrogens: +H and −H',

@@ -3,6 +3,7 @@ import { parseXyz, writeXyz } from './xyz';
 import { parseGaussianInput, writeGaussianInput } from './gaussian-input';
 import { parseMolfile, writeMolfile, writeSdf } from './molfile';
 import { parseCif, parsePdb, writePdb } from './pdb';
+import { looksLikeCrystalCif, readCrystal } from './crystal';
 
 export * from './xyz';
 export * from './gaussian-input';
@@ -11,6 +12,7 @@ export * from './jobscript';
 export * from './batch';
 export * from './trajectory';
 export * from './zmatrix';
+export * from './crystal';
 export * from './molfile';
 export * from './paste';
 export * from './pdb';
@@ -25,7 +27,9 @@ export function parseByName(name: string, text: string): Molecule {
   if (ext === '.gjf' || ext === '.com') return parseGaussianInput(text);
   if (ext === '.mol' || ext === '.sdf' || ext === '.mdl') return parseMolfile(text);
   if (ext === '.pdb' || ext === '.ent' || ext === '.pqr') return parsePdb(text);
-  if (ext === '.cif' || ext === '.mmcif') return parseCif(text);
+  // two unrelated formats share the extension: the PDB's mmCIF holds coordinates, a crystal file holds a box,
+  // its symmetry, and the few atoms the rest are generated from
+  if (ext === '.cif' || ext === '.mmcif') return looksLikeCrystalCif(text) ? readCrystal(text).molecule : parseCif(text);
   throw new Error(`Unsupported file type "${ext}". Supported: ${SUPPORTED_EXTENSIONS.join(', ')}`);
 }
 
