@@ -836,6 +836,29 @@ export const STEPS: TourStep[] = [
     doIt: { label: 'Show them for me', run: () => press('#toggle-waters') },
   },
   {
+    id: 'protein-focus',
+    chapter: 'protein',
+    title: 'Select a chain, then work on it alone',
+    text: 'Click **Chain A** in the Outliner. A chain drawn as cartoon is outlined in amber along its ribbon (a dot on each of its atoms would only hide the view).\n\nNow click an empty part of the view. With a whole chain, ligand or molecule selected, Clausto asks instead of just dropping it:\n\n\u2022 **Only work on Chain A** hides everything that is not chain A (its ligand, ions and waters stay, since the PDB file lists them under its letter) and keeps the chain selected **without the outline**, since it is all there is to see. A bar at the top left says so: **Highlight** brings the outline back, **Show everything** ends it (Alt+H too).\n\u2022 **Deselect** drops the selection. A second click on the empty view does the same, and Esc keeps it.\n\n**View \u203a Selection highlight** (right-click the view) switches every highlight off and on, for when you want to see the structure itself.',
+    target: '.ol-tree',
+    side: 'left',
+    enter: () => showSideTab('build'),
+    task: 'Select Chain A',
+    done: () => {
+      const m = ed().mol;
+      const sel = new Set(ed().selection);
+      const chain = m.atoms.flatMap((a, i) => (a.res?.chain === 'A' && a.look === 'cartoon' ? [i] : []));
+      return chain.length > 0 && chain.every((i) => sel.has(i));
+    },
+    doIt: {
+      label: 'Select it for me',
+      run: () => {
+        const m = ed().mol;
+        ed().setSelection(m.atoms.flatMap((a, i) => (a.res?.chain === 'A' && a.look === 'cartoon' ? [i] : [])));
+      },
+    },
+  },
+  {
     id: 'protein-search',
     chapter: 'protein',
     title: 'Finding a residue by name and number',

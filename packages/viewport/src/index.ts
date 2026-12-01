@@ -13,3 +13,4 @@ export { rainbow, rampRange } from './ramp';
 export { isosurface, sampleGrid } from './isosurface';
 export { useStage, applyStage, resetStage } from './stage';
 export { useZone, zoneAtoms, zoneMode, regionAtoms, atomLooks, withBioDefaults, broomPlan, ligandsOf, partsOf, cartoonOn, BROOM_WHOLE_LIMIT, type Zone, type Grain, type BroomPlan } from './bio';
+export { selectedPart, usePartOffer, useFocus, selectionIsFocus, focusActive, type SelectedPart, type PartOffer, type Focus } from './focus';

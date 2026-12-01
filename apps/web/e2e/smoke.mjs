@@ -381,6 +381,63 @@ await page.locator('#toggle-waters').click();
 await page.waitForTimeout(200);
 const watersHidden = await page.evaluate(() => window.clausto.getState().mol.atoms.filter((a) => a.hidden && a.res?.name === 'HOH').length);
 check('waters go on and off', watersShown === 0 && watersHidden === bio.waters, `shown ${watersShown}, hidden again ${watersHidden}`);
+// a selected chain: an outline along its ribbon, not a dot on every atom inside it; then "only work on it"
+{
+  const marks = () => page.evaluate(() => ({ halo: +(document.documentElement.dataset.selectionHalo ?? 0), ribbon: +(document.documentElement.dataset.cartoonHighlight ?? 0), sel: window.clausto.getState().selection.length, hidden: window.clausto.getState().mol.atoms.filter((a) => a.hidden).length }));
+  const chainRow = page.locator('.ol-row[data-kind=molecule]', { hasText: /^Chain A/ }).first();
+  await chainRow.click();
+  await page.waitForTimeout(300);
+  let m = await marks();
+  check('a chain selected in the outliner is outlined along its ribbon, with no dots on the atoms inside it', m.sel > 800 && m.halo === 0 && m.ribbon > 1000, JSON.stringify(m));
+  const sb = await page.locator('.stage-main').boundingBox();
+  const empty = { x: sb.x + sb.width - 60, y: sb.y + 120 };
+  await page.mouse.click(empty.x, empty.y);
+  await page.waitForTimeout(250);
+  const offer = (await page.locator('#part-offer').isVisible()) ? await page.locator('#part-offer').innerText() : '(no question)';
+  m = await marks();
+  check('a click on the empty view with the chain selected asks: only work on Chain A, or deselect', /Chain A is selected/.test(offer) && /Only work on Chain A/.test(offer) && /Deselect/.test(offer) && m.sel > 800, offer.replace(/\n/g, ' | '));
+  await page.locator('#part-offer-only').click();
+  await page.waitForTimeout(250);
+  m = await marks();
+  const bar = (await page.locator('#focus-bar').isVisible()) ? await page.locator('#focus-bar').innerText() : '(no bar)';
+  await page.locator('#focus-glow').click();
+  await page.waitForTimeout(250);
+  const glowBack = (await marks()).ribbon;
+  await page.locator('#focus-glow').click();
+  await page.mouse.click(empty.x, empty.y);
+  await page.waitForTimeout(250);
+  const after = await marks();
+  check(
+    'Only work on Chain A keeps it selected without the outline (Highlight on the bar brings it back); an empty click then deselects',
+    m.sel > 800 && m.ribbon === 0 && /Working on Chain A only/.test(bar) && glowBack > 1000 && after.sel === 0 && !(await page.locator('#part-offer').isVisible()),
+    `${JSON.stringify(m)} · ${bar.replace(/\n/g, ' | ')} · highlight ${glowBack} · then ${after.sel} selected`,
+  );
+  await page.locator('.ol-row[data-kind=molecule]', { hasText: /ZYB/ }).first().click();
+  await page.waitForTimeout(250);
+  await page.mouse.click(empty.x, empty.y);
+  await page.waitForTimeout(250);
+  await page.locator('#part-offer-only').click();
+  await page.waitForTimeout(250);
+  const alone = await marks();
+  await page.locator('#focus-show-all').click();
+  await page.waitForTimeout(250);
+  const restored = await marks();
+  check('Only work on the ligand hides the protein; Show everything brings it back (waters stay hidden) and deselects', alone.hidden > 1000 && restored.hidden === bio.waters && restored.sel === 0 && !(await page.locator('#focus-bar').isVisible()), `hidden ${alone.hidden} → ${restored.hidden}`);
+  await chainRow.click();
+  await page.waitForTimeout(250);
+  await page.mouse.click(empty.x, empty.y, { button: 'right' });
+  await page.waitForSelector('#toggle-highlight');
+  const only = await page.locator('#view-menu-only').innerText();
+  await page.locator('#toggle-highlight').click();
+  await page.waitForTimeout(250);
+  const off = await marks();
+  await page.locator('#toggle-highlight').click();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  const on = await marks();
+  check('View › Selection highlight switches every highlight off and on; the menu offers Only work on Chain A too', off.ribbon === 0 && off.sel > 800 && on.ribbon > 1000 && /Only work on Chain A/.test(only), `off ${off.ribbon}, on ${on.ribbon} · ${only}`);
+  await page.evaluate(() => window.clausto.getState().clearSelection());
+}
 // the active site: a radius around the ligand, grown to whole residues
 await page.locator('#site-radius').fill('8');
 await page.waitForTimeout(300);

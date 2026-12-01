@@ -3,7 +3,8 @@ import { openProfile } from './ProfileDialog';
 import { useEffect, useMemo, useState } from 'react';
 import { Command } from 'cmdk';
 import { SearchIcon } from 'lucide-react';
-import { openTabs, useDisplay, useEditor, useZone } from '@clausto/viewport';
+import { openTabs, selectedPart, useDisplay, useEditor, useZone } from '@clausto/viewport';
+import { workOnPart } from './PartFocus';
 import { requestCloseTab } from './TabBar';
 import { openCalcGuide } from './calc/CalcGuide';
 import { openCompare } from './CompareDialog';
@@ -123,6 +124,11 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
     const d = useDisplay.getState();
     cmd(d.hbonds ? 'Hide hydrogen bonds' : 'Show hydrogen bonds', 'View', () => d.set({ hbonds: !d.hbonds }), 'hydrogen bond h-bond hbond dashed contacts donor acceptor network');
     if (s.mol.cell) cmd(d.cellBox ? 'Hide the unit cell' : 'Show the unit cell', 'View', () => d.set({ cellBox: !d.cellBox }), 'unit cell box crystal lattice edges a b c axes packing cif');
+    cmd(d.highlight ? 'Stop highlighting the selection' : 'Highlight the selection', 'View', () => d.set({ highlight: !d.highlight }), 'selection highlight glow yellow amber dots halo outline selected');
+  }
+  {
+    const part = selectedPart(s.mol, s.selection);
+    if (part) cmd(`Only work on ${part.name}`, 'View', () => workOnPart(part), 'isolate focus local view hide the rest others only chain ligand part alone');
   }
   cmd('Light theme', 'Settings', () => useTheme.getState().setChoice('light'), 'theme appearance white bright day mode');
   cmd('Dark theme', 'Settings', () => useTheme.getState().setChoice('dark'), 'theme appearance black night mode');

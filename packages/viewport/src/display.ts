@@ -36,6 +36,8 @@ export interface DisplaySettings {
   hbonds: boolean;
   /** Draw the unit cell of a structure that came from a crystal file, with a, b and c labelled. */
   cellBox: boolean;
+  /** Light up what is selected (a glow on atoms, a wider ribbon on a cartoon). Off: the selection still works, unseen. */
+  highlight: boolean;
 }
 
 export type CartoonColor = 'ss' | 'chain' | 'rainbow';
@@ -63,6 +65,7 @@ export const DEFAULT_DISPLAY: DisplaySettings = {
   residueLabels: false,
   hbonds: false,
   cellBox: true,
+  highlight: true,
 };
 
 /** Whether element symbols / atom numbers are on (GaussView's separate Symbols and Labels switches). */
@@ -118,8 +121,8 @@ interface DisplayState extends DisplaySettings {
 
 const save = (s: DisplaySettings) => {
   try {
-    const { background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure, bonds, axes, stereo, cartoonColor, residueLabels } = s;
-    localStorage.setItem(KEY, JSON.stringify({ background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure, bonds, axes, stereo, cartoonColor, residueLabels }));
+    const { background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure, bonds, axes, stereo, cartoonColor, residueLabels, highlight } = s;
+    localStorage.setItem(KEY, JSON.stringify({ background, lighting, material, quality, opacity, atomScale, bondScale, colors, hidden, labels, measure, bonds, axes, stereo, cartoonColor, residueLabels, highlight }));
   } catch {
     /* ignore */
   }

@@ -1,5 +1,5 @@
 import React, { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Viewport, cartoonOn, useDisplay, useEditor, useMoveOptions, useZone } from '@clausto/viewport';
+import { Viewport, cartoonOn, selectedPart, useDisplay, useEditor, useMoveOptions, useZone } from '@clausto/viewport';
 import {
   ELEMENTS,
   FRAGMENTS,
@@ -118,6 +118,7 @@ import {
   InfoIcon,
   CheckIcon,
   ShuffleIcon,
+  CrosshairIcon,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
 import { Tip, TooltipProvider } from './components/ui/tooltip';
@@ -142,6 +143,7 @@ import { BuilderPanel, currentFragmentLabel } from './Builder';
 import { DisplayPanel, Swatches } from './DisplayPanel';
 import { ViewToggles } from './ViewToggles';
 import { VolumePanel } from './VolumePanel';
+import { FocusBar, PartOffer, workOnPart } from './PartFocus';
 import { StepCounter, arrowStep } from './StepCounter';
 import { SplitMenuItems, SplitPane } from './SplitView';
 import { Tour } from './tutorial/Tour';
@@ -499,6 +501,7 @@ function StageMenu() {
     };
   }, []);
   const s = useEditor.getState();
+  const part = at ? selectedPart(s.mol, s.selection) : null;
   return (
     <DropdownMenu open={!!at} onOpenChange={(o) => !o && setAt(null)}>
       <DropdownMenuTrigger asChild>
@@ -523,6 +526,11 @@ function StageMenu() {
           <ClipboardPasteIcon /> Paste atoms <DropdownMenuShortcut>Ctrl V</DropdownMenuShortcut>
         </DropdownMenuItem>
         {s.selection.length > 0 && <LookMenuItems />}
+        {part && (
+          <DropdownMenuItem id="view-menu-only" onSelect={() => workOnPart(part)}>
+            <CrosshairIcon /> Only work on {part.name}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Show</DropdownMenuLabel>
         <ViewToggles />
@@ -718,6 +726,7 @@ function ViewOverlay() {
       <ClaudeActivityPill />
       <div className="pointer-events-none absolute left-3 top-3 z-[4] flex flex-col items-start gap-2">
       <StepCounter />
+      <FocusBar />
       {s.tool === 'add' && (
         <button
           onClick={() => window.dispatchEvent(new Event('clausto:builder'))}
@@ -1446,6 +1455,7 @@ function FullApp() {
             <ViewOverlay />
             <VolumePanel />
             <StageMenu />
+            <PartOffer />
             {box && <div className="box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
             {transform && (
               <div className="hud">

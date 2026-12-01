@@ -36,6 +36,7 @@ import { pickTargets } from './pick';
 import { atomRadius } from './MoleculeView';
 import { useDisplay } from './display';
 import { useMoveOptions } from './moveOptions';
+import { selectedPart, selectionIsFocus, useFocus, usePartOffer } from './focus';
 
 /**
  * G then B: slide the selection along one of its bonds, or stretch the bond between two selected atoms
@@ -733,7 +734,17 @@ export function Controller() {
           st.say(`Selected ${residueLabel(g.res, true)} (${residueFullName(g.res.name)}, ${g.atoms.length} atoms)`);
         }
       } else if (picked.bond !== undefined) st.selectBond(picked.bond, e.shiftKey || e.ctrlKey || e.metaKey);
-      else if (!e.shiftKey) st.clearSelection();
+      else if (!e.shiftKey) {
+        // a whole chain, ligand or molecule selected: ask whether to work on it alone rather than just dropping it
+        // (a second click on the empty view, or a part already worked on alone, deselects as usual)
+        const offer = usePartOffer.getState();
+        if (!offer.offer && !selectionIsFocus(useFocus.getState(), st.activeTab, st.mol, st.selection)) {
+          const part = selectedPart(st.mol, st.selection);
+          if (part) return offer.set({ ...part, x: e.clientX, y: e.clientY, tab: st.activeTab });
+        }
+        offer.set(null);
+        st.clearSelection();
+      }
     };
     const onContext = (e: Event) => {
       if (active.current) {

@@ -101,8 +101,14 @@ export interface CartoonBuild {
   residueOfVertex: Int32Array;
 }
 
-export function buildCartoon(mol: Molecule, color: CartoonColor, quality: keyof typeof DETAIL, allowed?: (g: ResidueGroup) => boolean): CartoonBuild | null {
+/**
+ * `grow` widens and thickens the ribbon by that many Å (a highlight drawn around the cartoon); `tight` ends each run
+ * half a residue past its first and last residue instead of reaching one whole residue further, so a highlight
+ * covers exactly the residues asked for.
+ */
+export function buildCartoon(mol: Molecule, color: CartoonColor, quality: keyof typeof DETAIL, allowed?: (g: ResidueGroup) => boolean, opts: { grow?: number; tight?: boolean } = {}): CartoonBuild | null {
   const [S, K] = DETAIL[quality];
+  const grow = opts.grow ?? 0;
   const groups = residueGroups(mol);
   const groupIndex = new Map(groups.map((g, k) => [g.key, k]));
   const pos: number[] = [];
@@ -135,6 +141,7 @@ export function buildCartoon(mol: Molecule, color: CartoonColor, quality: keyof 
       }
       let b = a;
       while (b + 1 < n && on[b + 1]) b++;
+      const first = a;
       const lo = Math.max(0, a - 1);
       const hi = Math.min(n - 1, b + 1);
       a = b + 1;
@@ -158,18 +165,33 @@ export function buildCartoon(mol: Molecule, color: CartoonColor, quality: keyof 
           h = 0.22 + (h1 - 0.22) * t;
         }
         if (override) [w, h] = [override.w, override.h];
+        w += grow;
+        h += grow;
         const r = Math.round(u);
         rings.push({ at, t: tan, w, h, e: w / h > 1.6 ? 0.45 : 1, color: colorOf(Math.min(n - 1, r)), res: groupIndex.get(tr.groups[Math.min(n - 1, r)].key) ?? -1 });
         // the width direction, interpolated and kept square to the tube
         const dd = v.add(v.mul(d[i], 1 - s), v.mul(d[i + 1], s));
         (rings[rings.length - 1] as { dir?: Vec3 }).dir = dd;
       };
-      for (let i = lo; i < hi; i++) {
-        // the step at the base of an arrowhead
-        if (tr.ss[i] === 'E' && tr.ss[i + 1] !== 'E' && i > lo) ringAt(i, { w: section('E', false)[0], h: 0.22 });
-        for (let k = 0; k < S; k++) ringAt(i + k / S);
+      if (opts.tight) {
+        const u0 = Math.max(0, first - 0.5);
+        const u1 = Math.min(n - 1 - 1e-4, b + 0.5);
+        if (u1 <= u0) continue;
+        for (let k = 0; u0 + k / S < u1 - 1e-6; k++) {
+          const u = u0 + k / S;
+          const i = Math.round(u);
+          if (k > 0 && Math.abs(u - i) < 1e-6 && tr.ss[i] === 'E' && tr.ss[i + 1] !== 'E') ringAt(i, { w: section('E', false)[0], h: 0.22 });
+          ringAt(u);
+        }
+        ringAt(u1);
+      } else {
+        for (let i = lo; i < hi; i++) {
+          // the step at the base of an arrowhead
+          if (tr.ss[i] === 'E' && tr.ss[i + 1] !== 'E' && i > lo) ringAt(i, { w: section('E', false)[0], h: 0.22 });
+          for (let k = 0; k < S; k++) ringAt(i + k / S);
+        }
+        ringAt(hi - 1e-4);
       }
-      ringAt(hi - 1e-4);
       // vertices
       const base = pos.length / 3;
       for (const r of rings) {

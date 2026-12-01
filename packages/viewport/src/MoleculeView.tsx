@@ -15,6 +15,7 @@ import { useShownAnnotations } from './annotations';
 import { VolumeView } from './VolumeView';
 import { atomLooks, useZone, zoneAtoms } from './bio';
 import { buildCartoon } from './cartoon';
+import { selectionIsFocus, useFocus } from './focus';
 import { isBiomolecule, residueGroups } from '@clausto/core';
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
@@ -215,10 +216,13 @@ function Bonds() {
   );
 }
 
+/** Amber glow on the selected atoms, only on those drawn as atoms (an atom inside the cartoon gets the ribbon's glow). */
 function SelectionHalo() {
   const mol = useEditor((s) => s.mol);
   const style = useEditor((s) => s.style);
   const selection = useEditor((s) => s.selection);
+  const hidden = useDisplay((s) => s.hidden);
+  const looks = useLooks();
   const ref = useRef<THREE.InstancedMesh>(null!);
   const cap = Math.max(16, 2 ** Math.ceil(Math.log2(selection.length + 1)));
   useLayoutEffect(() => {
@@ -227,18 +231,55 @@ function SelectionHalo() {
     let k = 0;
     for (const i of selection) {
       const a = mol.atoms[i];
-      if (!a || a.hidden) continue;
-      const r = atomRadius(a.element, style) * 1.18 + 0.12;
+      const look = looks[i];
+      if (!a || a.hidden || !look || hidden.includes(a.element)) continue;
+      const r = atomRadius(a.element, look) * 1.18 + 0.12;
       m.makeScale(r, r, r).setPosition(a.position[0], a.position[1], a.position[2]);
       mesh.setMatrixAt(k++, m);
     }
     mesh.count = k;
     mesh.instanceMatrix.needsUpdate = true;
-  }, [mol, style, selection]);
+    document.documentElement.dataset.selectionHalo = String(k);
+  }, [mol, style, selection, looks, hidden]);
+  useLayoutEffect(() => () => void (document.documentElement.dataset.selectionHalo = '0'), []);
   return (
     <instancedMesh key={cap} ref={ref} args={[sphereGeo, undefined, cap]} frustumCulled={false} raycast={() => null} renderOrder={2}>
       <meshBasicMaterial color="#ffb000" transparent opacity={0.35} depthWrite={false} />
     </instancedMesh>
+  );
+}
+
+/**
+ * The selected residues that are drawn as cartoon, outlined in the selection's amber: a slightly wider copy of their
+ * ribbon of which only the inside faces are drawn, so it shows round the edges of the ribbon (and through it when the
+ * cartoon is see-through). On a chain that says what is selected, where a dot on every atom inside it only clutters.
+ */
+function CartoonHighlight() {
+  const mol = useEditor((s) => s.mol);
+  const selection = useEditor((s) => s.selection);
+  const quality = useDisplay((s) => s.quality);
+  const opacity = useDisplay((s) => s.opacity);
+  const zone = useZone();
+  const tab = useEditor((s) => s.activeTab);
+  const hideRest = zone.on && zone.tab === tab && !zone.keepCartoon && zone.center.length > 0;
+  const shown = zoneAtoms(mol, zone, tab);
+  const built = useMemo(() => {
+    if (!selection.length || !mol.atoms.some((a) => a.look === 'cartoon')) return null;
+    const sel = new Set(selection);
+    return buildCartoon(mol, 'ss', quality, (g) => g.atoms.some((i) => sel.has(i)) && (!hideRest || !shown || g.atoms.some((i) => shown.has(i))), { grow: 0.32, tight: true });
+  }, [mol, selection, quality, hideRest, shown]);
+  useLayoutEffect(() => {
+    document.documentElement.dataset.cartoonHighlight = built ? String(built.geometry.index?.count ?? 0) : '0';
+    return () => {
+      built?.geometry.dispose();
+      document.documentElement.dataset.cartoonHighlight = '0';
+    };
+  }, [built]);
+  if (!built) return null;
+  return (
+    <mesh geometry={built.geometry} frustumCulled={false} raycast={() => null} renderOrder={2}>
+      <meshBasicMaterial color="#ffb000" transparent opacity={Math.min(0.95, 0.35 + 0.6 * opacity)} depthWrite={false} />
+    </mesh>
   );
 }
 
@@ -309,6 +350,11 @@ export function MoleculeView() {
   const stereo = useDisplay((s) => s.stereo);
   const hbonds = useDisplay((s) => s.hbonds);
   const cellBox = useDisplay((s) => s.cellBox);
+  const highlightOn = useDisplay((s) => s.highlight);
+  // working on one part alone: it stays selected, and lighting up everything there is to see says nothing
+  const focus = useFocus();
+  const focused = useEditor((s) => selectionIsFocus(focus, s.activeTab, s.mol, s.selection));
+  const highlight = highlightOn && (!focused || focus.highlight);
   const stage = useRef<THREE.Group>(null!);
   // an orbital show turns everything together about the vertical axis through the molecule's centre
   useFrame(() => {
@@ -333,7 +379,8 @@ export function MoleculeView() {
       <Cartoon />
       {axes && <CartesianAxes />}
       {!recording && <FrozenMarkers />}
-      {!recording && <SelectionHalo />}
+      {!recording && highlight && <SelectionHalo />}
+      {!recording && highlight && <CartoonHighlight />}
       {!recording && <MovingHint />}
       <AtomLabels />
       <ResidueLabels />

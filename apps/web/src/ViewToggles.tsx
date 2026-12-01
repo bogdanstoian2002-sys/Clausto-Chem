@@ -36,6 +36,9 @@ export function ViewToggles() {
       <DropdownMenuCheckboxItem checked={d.axes} onCheckedChange={(on) => d.set({ axes: on })} onSelect={keep}>
         Cartesian axes
       </DropdownMenuCheckboxItem>
+      <DropdownMenuCheckboxItem id="toggle-highlight" checked={d.highlight} onCheckedChange={(on) => d.set({ highlight: on })} onSelect={keep}>
+        Selection highlight
+      </DropdownMenuCheckboxItem>
       <DropdownMenuCheckboxItem checked={d.measure} onCheckedChange={(on) => d.set({ measure: on })} onSelect={keep}>
         Measurements
       </DropdownMenuCheckboxItem>

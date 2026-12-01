@@ -379,6 +379,19 @@ button.broom { font-weight: 600; }
 .step-counter .tag { margin-left: 4px; }
 .step-counter-de { margin-left: 4px; font-size: 11.5px; }
 
+/* a whole part selected and the empty view clicked: work on it alone, or deselect */
+.part-offer { position: absolute; z-index: 6; width: 268px; padding: 6px; border-radius: 12px; border: 1px solid var(--border); background: color-mix(in srgb, var(--card) 94%, transparent); box-shadow: 0 10px 28px rgba(0,0,0,.3); backdrop-filter: blur(8px); font-size: 12.5px; color: var(--foreground); }
+.part-offer-title { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 4px 6px 6px; color: var(--muted-foreground); }
+.part-offer-title b { color: var(--foreground); font-weight: 600; }
+.part-offer .icon-btn { display: grid; place-items: center; width: 22px; height: 22px; border: none; background: none; border-radius: 6px; color: var(--muted-foreground); cursor: pointer; }
+.part-offer .icon-btn:hover { background: var(--accent); color: var(--foreground); }
+.part-offer-choice { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 7px 8px; border: none; border-radius: 8px; background: none; color: var(--foreground); text-align: left; font-size: 12.5px; line-height: 1.35; cursor: pointer; }
+.part-offer-choice svg { flex: none; margin-top: 1px; }
+.part-offer-choice:hover, .part-offer-choice:focus-visible { background: var(--accent); outline: none; }
+.part-offer-choice .text-muted-foreground { font-size: 11.5px; }
+.focus-bar { display: flex; align-items: center; gap: 6px; max-width: min(520px, calc(100vw - 32px)); padding: 3px 3px 3px 10px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border)); background: color-mix(in srgb, var(--card) 88%, transparent); box-shadow: 0 6px 18px rgba(0,0,0,.25); backdrop-filter: blur(8px); font-size: 12.5px; color: var(--foreground); }
+.focus-bar svg { flex: none; }
+
 /* the orbital / surface window: drag it by its title bar (or anywhere with the right button) */
 .volume-title { cursor: grab; user-select: none; margin: -2px -4px 0; padding: 2px 4px; border-radius: 6px; }
 .volume-title:hover { background: var(--panel-2); }
