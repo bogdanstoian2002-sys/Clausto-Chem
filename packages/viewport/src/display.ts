@@ -34,6 +34,8 @@ export interface DisplaySettings {
   residueLabels: boolean;
   /** Draw hydrogen bonds as dashed lines (between the atoms that are drawn as atoms). */
   hbonds: boolean;
+  /** Draw the unit cell of a structure that came from a crystal file, with a, b and c labelled. */
+  cellBox: boolean;
 }
 
 export type CartoonColor = 'ss' | 'chain' | 'rainbow';
@@ -60,6 +62,7 @@ export const DEFAULT_DISPLAY: DisplaySettings = {
   cartoonColor: 'ss',
   residueLabels: false,
   hbonds: false,
+  cellBox: true,
 };
 
 /** Whether element symbols / atom numbers are on (GaussView's separate Symbols and Labels switches). */

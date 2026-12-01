@@ -80,11 +80,27 @@ export interface Group {
   atoms: number[];
 }
 
+/**
+ * The box a crystal structure is built from: three edge lengths in angstroms and three angles in degrees.
+ * Carried on the molecule so that the view can draw it and the packing can be built from it; the geometry that
+ * goes with it (the edge vectors, the volume, fractional coordinates) is in @clausto/io's crystal module.
+ */
+export interface UnitCell {
+  a: number;
+  b: number;
+  c: number;
+  alpha: number;
+  beta: number;
+  gamma: number;
+}
+
 export interface Molecule {
   atoms: Atom[];
   bonds: Bond[];
   groups: Group[];
   job: GaussianJob;
+  /** Where this structure came from, when it came out of a crystal file: the cell it was measured in. */
+  cell?: UnitCell;
 }
 
 export const defaultJob = (): GaussianJob => ({

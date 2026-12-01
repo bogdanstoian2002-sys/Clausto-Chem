@@ -2339,6 +2339,11 @@ check('installable: manifest with icons and an active service worker', pwa.name 
     `${opened.n} atoms, ${opened.bonds} bonds · ${opened.said.slice(0, 90)}`,
   );
   check('and says nothing it did not have to: no notes for a file that needed none', opened.notes === false);
+  const carried = await page.evaluate(() => {
+    const c = window.clausto.getState().mol.cell;
+    return c ? `${c.a},${c.alpha}` : 'none';
+  });
+  check('carries the cell on the structure, which is what the view draws the box from', carried === '10,90', carried);
   const cellRow = await page.textContent('#crystal-cell');
   const checkLine = await page.textContent('#crystal-check');
   check('shows the cell, the space group and the formula the cell adds up to', /P -1/.test(cellRow) && /10/.test(cellRow) && /C2H6/.test(checkLine) && /what the file says/.test(checkLine), checkLine.slice(0, 120));
@@ -2348,6 +2353,10 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   await page.click('#crystal-cell-btn');
   await page.waitForFunction(() => window.clausto.getState().mol.atoms.length === 8);
   check('"the unit cell" gives the cell with its molecules whole', true);
+  await page.click('#crystal-pack-2');
+  await page.waitForFunction(() => window.clausto.getState().mol.atoms.length === 64);
+  const packed = await page.evaluate(() => ({ cell: !!window.clausto.getState().mol.cell, title: window.clausto.getState().mol.job.title }));
+  check('and 2 × 2 × 2 cells side by side show how the molecules pack', packed.cell && /2×2×2 cells/.test(packed.title), packed.title);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
 

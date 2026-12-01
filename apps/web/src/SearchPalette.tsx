@@ -122,6 +122,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   {
     const d = useDisplay.getState();
     cmd(d.hbonds ? 'Hide hydrogen bonds' : 'Show hydrogen bonds', 'View', () => d.set({ hbonds: !d.hbonds }), 'hydrogen bond h-bond hbond dashed contacts donor acceptor network');
+    if (s.mol.cell) cmd(d.cellBox ? 'Hide the unit cell' : 'Show the unit cell', 'View', () => d.set({ cellBox: !d.cellBox }), 'unit cell box crystal lattice edges a b c axes packing cif');
   }
   cmd('Light theme', 'Settings', () => useTheme.getState().setChoice('light'), 'theme appearance white bright day mode');
   cmd('Dark theme', 'Settings', () => useTheme.getState().setChoice('dark'), 'theme appearance black night mode');

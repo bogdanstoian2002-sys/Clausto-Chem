@@ -172,6 +172,7 @@ export function DisplayPanel() {
               ['Bonds', d.bonds, (on: boolean) => d.set({ bonds: on })],
               ['Cartesian axes', d.axes, (on: boolean) => d.set({ axes: on })],
               ['Hydrogen bonds', d.hbonds, (on: boolean) => d.set({ hbonds: on })],
+              ['Unit cell', d.cellBox, (on: boolean) => d.set({ cellBox: on })],
             ] as const
           ).map(([name, on, change]) => (
             <label key={name} className="flex cursor-pointer items-center gap-2 text-xs">

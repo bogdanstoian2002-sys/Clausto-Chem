@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { angleDeg, distance, type Vec3 } from '@clausto/core';
-import { cellSites, cellVectors, cellVolume, looksLikeCrystalCif, parseCrystalCif, parseOperation, applyOperation, readCrystal, toCartesian } from './crystal';
+import { applyOperation, cellEdges, cellSites, cellVectors, cellVolume, looksLikeCrystalCif, packedAtomCount, packedCells, parseCrystalCif, parseOperation, readCrystal, toCartesian } from './crystal';
 import { parseByName } from './index';
 
 /**
@@ -222,5 +222,46 @@ describe('telling the two kinds of .cif apart', () => {
   it('says what is missing rather than drawing something wrong', () => {
     expect(() => parseCrystalCif(cif(loop(['C1 C 0.1 0.1 0.1'])))).toThrow(/no unit cell to measure them against/);
     expect(() => parseCrystalCif(cif(CUBIC(10)))).toThrow(/holds no atom positions/);
+  });
+});
+
+describe('seeing the packing', () => {
+  it('gives the box twelve edges, four of each length', () => {
+    const edges = cellEdges({ a: 5, b: 6, c: 7, alpha: 90, beta: 90, gamma: 90 });
+    expect(edges).toHaveLength(12);
+    const lengths = edges.map(([p, q]) => +distance(p, q).toFixed(6)).sort((x, y) => x - y);
+    expect(lengths).toEqual([5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7]);
+    // one corner at the origin, and the far corner at a + b + c
+    expect(edges.some(([p]) => p.every((v) => v === 0))).toBe(true);
+  });
+
+  it('keeps the shape of the box when the cell is not a cuboid', () => {
+    const cell = { a: 5, b: 6, c: 7, alpha: 80, beta: 85, gamma: 95 };
+    const edges = cellEdges(cell);
+    const lengths = edges.map(([p, q]) => +distance(p, q).toFixed(6)).sort((x, y) => x - y);
+    expect(lengths).toEqual([5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7]);
+  });
+
+  it('repeats the cell to show how the molecules pack', () => {
+    const r = readCrystal(HALF_ETHANE);
+    const packed = packedCells(r, 2);
+    expect(packed.atoms).toHaveLength(r.cell.atoms.length * 8);
+    expect(packedAtomCount(r, 3)).toBe(r.cell.atoms.length * 27);
+    // every copy is the cell moved by whole cell edges, so the molecules are the same shape in each one
+    const first = packed.atoms.slice(0, r.cell.atoms.length);
+    const moved = packed.atoms.slice(r.cell.atoms.length, 2 * r.cell.atoms.length);
+    expect(moved.map((a) => a.element)).toEqual(first.map((a) => a.element));
+    first.forEach((a, i) => expect(distance(a.position, moved[i].position)).toBeCloseTo(10, 10));
+    // 8 molecules of 8 atoms, and the bonds inside each are kept
+    expect(packed.bonds).toHaveLength(7 * 8);
+    expect(packed.cell).toEqual(r.crystal.cell);
+    expect(packed.job.title).toMatch(/2×2×2 cells/);
+  });
+
+  it('carries the cell on the molecule, which is what lets the view draw the box', () => {
+    const r = readCrystal(HALF_ETHANE);
+    expect(r.molecule.cell).toEqual({ a: 10, b: 10, c: 10, alpha: 90, beta: 90, gamma: 90 });
+    expect(r.cell.cell).toEqual(r.molecule.cell);
+    expect(r.asymmetric.cell).toEqual(r.molecule.cell);
   });
 });

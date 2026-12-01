@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BoxIcon, InfoIcon } from 'lucide-react';
-import { cellVolume, type CrystalReading } from '@clausto/io';
+import { cellVolume, packedAtomCount, packedCells, type CrystalReading } from '@clausto/io';
 import { useEditor } from '@clausto/viewport';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './components/ui/dialog';
 
@@ -17,7 +17,10 @@ export const openCrystal = () => window.dispatchEvent(new Event('clausto:crystal
 
 export const haveCrystal = () => !!held;
 
-type Which = 'molecule' | 'cell' | 'asymmetric';
+type Which = 'molecule' | 'cell' | 'asymmetric' | 2 | 3;
+
+/** Past this many atoms the view crawls, and a packing diagram nobody can turn is no use. */
+const TOO_MANY = 12000;
 
 /**
  * What a crystal file holds, and which part of it you wanted.
@@ -57,7 +60,7 @@ export function CrystalDialog() {
   const choose = (w: Which) => {
     if (!read) return;
     setWhich(w);
-    const mol = w === 'cell' ? read.cell : w === 'asymmetric' ? read.asymmetric : read.molecule;
+    const mol = typeof w === 'number' ? packedCells(read, w) : w === 'cell' ? read.cell : w === 'asymmetric' ? read.asymmetric : read.molecule;
     useEditor.getState().load(mol, name);
   };
 
@@ -122,6 +125,23 @@ export function CrystalDialog() {
                 </button>
               </div>
 
+              <div className="chips" id="crystal-packing">
+                <span className="muted small self-center">How they pack:</span>
+                {([2, 3] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    id={`crystal-pack-${k}`}
+                    className={which === k ? 'chip-primary' : undefined}
+                    disabled={packedAtomCount(read, k) > TOO_MANY}
+                    onClick={() => choose(k)}
+                    title={`${k} × ${k} × ${k} unit cells side by side, which is where stacking, chains and layers become visible`}
+                  >
+                    {k} × {k} × {k} cells ({packedAtomCount(read, k).toLocaleString()} atoms)
+                  </button>
+                ))}
+              </div>
+
               <p className="muted small" id="crystal-check">
                 {read.check.agrees === true ? (
                   <>
@@ -170,8 +190,8 @@ export function CrystalDialog() {
 
               <p className="muted small flex gap-1.5">
                 <InfoIcon className="mt-px size-3.5 shrink-0" />
-                A crystal geometry is the molecule as it sits in the crystal, which is not quite the molecule on its own: the packing bends it, and X-ray hydrogen positions are placed rather than measured. It is the best
-                starting point there is for an optimization, and not an answer by itself.
+                The box is drawn around the structure, with a, b and c labelled (View &rsaquo; Unit cell turns it off). A crystal geometry is the molecule as it sits in the crystal, which is not quite the molecule on its
+                own: the packing bends it, and X-ray hydrogen positions are placed rather than measured. It is the best starting point there is for an optimization, and not an answer by itself.
               </p>
             </>
           )}

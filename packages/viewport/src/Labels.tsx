@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import { angleDeg, dihedralDeg, distance, hydrogenBonds, residueGroups, residueLabel, type Vec3 } from '@clausto/core';
+import { cellEdges, cellVectors } from '@clausto/io';
 import { stereoOf, useEditor } from './store';
 import { useDisplay } from './display';
 import { atomColor, atomRadius } from './appearance';
@@ -220,6 +221,32 @@ export function CartesianAxes() {
           <Label text={name.toUpperCase()} position={[v[0] * (L + 0.35), v[1] * (L + 0.35), v[2] * (L + 0.35)]} height={0.42} color={AXIS_COLOR[name]} stroke="rgba(0,0,0,0.7)" />
         </group>
       ))}
+    </group>
+  );
+}
+
+/**
+ * The box of a structure that came out of a crystal file: twelve edges, with **a**, **b** and **c** labelled.
+ *
+ * A unit cell without its box is a pile of molecules with nothing to say how they sit in the crystal. With the
+ * box, and with several cells next to each other, the packing is the thing you are looking at: the stacks, the
+ * hydrogen-bonded chains, the layers.
+ */
+export function CellBox() {
+  const cell = useEditor((s) => s.mol.cell);
+  const recording = useEditor((s) => s.recording);
+  const box = useMemo(() => (cell ? { edges: cellEdges(cell), axes: cellVectors(cell) } : null), [cell]);
+  if (!box) return null;
+  const names = ['a', 'b', 'c'];
+  return (
+    <group>
+      {box.edges.map(([p, q], i) => (
+        <Line key={i} points={[p, q]} color="#8b9bb4" lineWidth={1} transparent opacity={0.5} />
+      ))}
+      {!recording &&
+        box.axes.map((v, i) => (
+          <Label key={names[i]} text={names[i]} position={[v[0] * 1.07, v[1] * 1.07, v[2] * 1.07]} height={0.45} color="#8b9bb4" stroke="rgba(0,0,0,0.7)" />
+        ))}
     </group>
   );
 }

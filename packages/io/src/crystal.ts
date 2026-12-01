@@ -1,4 +1,4 @@
-import { BOND_TOLERANCE, element, idealBondLength, moleculeFromAtoms, normalizeSymbol, type Atom, type Molecule, type Vec3 } from '@clausto/core';
+import { BOND_TOLERANCE, element, idealBondLength, moleculeFromAtoms, normalizeSymbol, type Atom, type Molecule, type UnitCell, type Vec3 } from '@clausto/core';
 import { cifTokens } from './pdb';
 
 /**
@@ -23,16 +23,6 @@ import { cifTokens } from './pdb';
  *   there is no "one molecule" to find, and saying so is more use than returning a lump of whatever the
  *   growth happened to reach first.
  */
-
-/** The box: three edge lengths in angstroms, three angles in degrees. */
-export interface UnitCell {
-  a: number;
-  b: number;
-  c: number;
-  alpha: number;
-  beta: number;
-  gamma: number;
-}
 
 /** One atom as the file lists it: an element, a label, and a position in fractions of the cell edges. */
 export interface CrystalSite {
@@ -452,13 +442,16 @@ export function readCrystal(text: string): CrystalReading {
   const name = crystal.name || 'Crystal structure';
   const job = { title: [name, crystal.spaceGroup].filter(Boolean).join(', ') };
 
-  const asymmetric = moleculeFromAtoms(
-    crystal.sites.map((s) => ({ element: s.element, position: toCartesian(edges, s.fract), ...(s.label ? { name: s.label } : {}) })),
-    job,
+  const withCell = (m: Molecule): Molecule => ({ ...m, cell: crystal.cell });
+  const asymmetric = withCell(
+    moleculeFromAtoms(
+      crystal.sites.map((s) => ({ element: s.element, position: toCartesian(edges, s.fract), ...(s.label ? { name: s.label } : {}) })),
+      job,
+    ),
   );
   const cellAtoms = extended ? atomsOf(sites, edges, sites.map((_, s) => ({ site: s, shift: [0, 0, 0] as Vec3 }))) : grown.flatMap((g) => atomsOf(sites, edges, g.items));
-  const cell = moleculeFromAtoms(cellAtoms, job);
-  const molecule = extended ? cell : moleculeFromAtoms(atomsOf(sites, edges, grown[0].items), job);
+  const cell = withCell(moleculeFromAtoms(cellAtoms, job));
+  const molecule = extended ? cell : withCell(moleculeFromAtoms(atomsOf(sites, edges, grown[0].items), job));
 
   const got = countElements(cellAtoms);
   const said = crystal.formula ? parseFormulaSum(crystal.formula) : null;
@@ -498,3 +491,44 @@ export function readCrystal(text: string): CrystalReading {
     notes,
   };
 }
+
+/* ------------------------------------------ seeing the packing ----------------------------------------- */
+
+/**
+ * The twelve edges of the box, as pairs of points, for drawing it. The box is where the molecules sit, and
+ * without it a unit cell is a pile of molecules with no telling how they are arranged in the crystal.
+ */
+export function cellEdges(cell: UnitCell): [Vec3, Vec3][] {
+  const [a, b, c] = cellVectors(cell);
+  const at = (i: number, j: number, k: number): Vec3 => [a[0] * i + b[0] * j + c[0] * k, a[1] * i + b[1] * j + c[1] * k, a[2] * i + b[2] * j + c[2] * k];
+  const out: [Vec3, Vec3][] = [];
+  for (let j = 0; j < 2; j++) for (let k = 0; k < 2; k++) out.push([at(0, j, k), at(1, j, k)]);
+  for (let i = 0; i < 2; i++) for (let k = 0; k < 2; k++) out.push([at(i, 0, k), at(i, 1, k)]);
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) out.push([at(i, j, 0), at(i, j, 1)]);
+  return out;
+}
+
+/**
+ * The cell repeated `n` times along each edge: how the molecules actually pack, which is the question a crystal
+ * structure is usually opened to answer. Stacking, hydrogen-bonded chains and layers are invisible in one cell
+ * and obvious in eight.
+ */
+export function packedCells(reading: CrystalReading, n: number): Molecule {
+  const cell = reading.crystal.cell;
+  const [a, b, c] = cellVectors(cell);
+  const base = reading.cell.atoms;
+  const atoms: Atom[] = [];
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      for (let k = 0; k < n; k++) {
+        const t: Vec3 = [a[0] * i + b[0] * j + c[0] * k, a[1] * i + b[1] * j + c[1] * k, a[2] * i + b[2] * j + c[2] * k];
+        for (const atom of base) atoms.push({ ...atom, position: [atom.position[0] + t[0], atom.position[1] + t[1], atom.position[2] + t[2]] });
+      }
+    }
+  }
+  const title = [reading.crystal.name || 'Crystal structure', `${n}×${n}×${n} cells`].join(', ');
+  return { ...moleculeFromAtoms(atoms, { ...reading.cell.job, title }), cell };
+}
+
+/** How many atoms `packedCells` would make, for deciding whether to offer it. */
+export const packedAtomCount = (reading: CrystalReading, n: number) => reading.cell.atoms.length * n ** 3;
