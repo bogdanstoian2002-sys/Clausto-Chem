@@ -129,6 +129,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuGrip,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
@@ -503,7 +504,8 @@ function StageMenu() {
       <DropdownMenuTrigger asChild>
         <span aria-hidden className="pointer-events-none absolute size-0" style={{ left: at?.x ?? 0, top: at?.y ?? 0 }} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-60" aria-label="View menu">
+      <DropdownMenuContent className="w-60" aria-label="View menu" movable>
+        <DropdownMenuGrip id="view-menu-grip">View</DropdownMenuGrip>
         {s.mol.atoms.length > 0 && (
           <>
             <DropdownMenuItem onSelect={() => void copyAtoms()}>

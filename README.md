@@ -38,6 +38,7 @@ What it does today:
 - **UV-Vis, NMR and charges**: TD-DFT excited states as a UV-Vis spectrum with their orbital excitations (H→L 98%), NMR shifts vs. TMS with equivalent nuclei grouped, and Mulliken / ESP / NBO / Hirshfeld / CM5 charges coloured on the atoms.
 - **Animate and export**: vibrations, optimisation steps and keyframe animations as `.mp4`, `.gif` or an animated `.glb` that PowerPoint plays; still pictures as `.png`. The orbital show turns the molecule a full circle, grows the HOMO (or any orbital, or the MEP) out of every atom, and turns it again, in the video and in the `.glb`.
 - **Light or dark**: the gear at the top right switches the theme; the 3D view follows unless you picked its colour.
+- **Menus that move out of the way**: a right-click menu (on the view or in the outliner) can be dragged by its top bar, or with the right button held anywhere on it, so it never covers the part you are looking at; it stays where you put it while you tick its options and opens at the pointer again next time.
 - **Work with Claude**: the Clausto connector lets Claude in the Claude app build, animate and export in Clausto while you watch (see [apps/mcp](apps/mcp/README.md)).
 - Runs in the browser, installs as an app, and ships as a desktop app for Windows, macOS and Linux.
 

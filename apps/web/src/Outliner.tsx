@@ -7,7 +7,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
+  DropdownMenuGrip,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -395,10 +395,12 @@ function OutlinerMenu({ menu, onClose, onRename, names }: { menu: { node: Node; 
         <span aria-hidden className="pointer-events-none fixed size-0" style={{ left: menu?.x ?? 0, top: menu?.y ?? 0 }} />
       </DropdownMenuTrigger>
       {/* no focus hand-back on close: Rename puts the cursor in the name box */}
-      <DropdownMenuContent className="w-60" aria-label="Outliner menu" onCloseAutoFocus={(e) => e.preventDefault()}>
+      <DropdownMenuContent className="w-60" aria-label="Outliner menu" movable onCloseAutoFocus={(e) => e.preventDefault()}>
         {n && (
           <>
-            <DropdownMenuLabel className="truncate">{what}</DropdownMenuLabel>
+            <DropdownMenuGrip>
+              <span className="truncate">{what}</span>
+            </DropdownMenuGrip>
             <DropdownMenuItem onSelect={() => useEditor.setState({ selection: atoms.filter((i) => n.kind !== 'scene' || !mol.atoms[i].hidden) })}>
               <MousePointer2Icon /> Select
             </DropdownMenuItem>

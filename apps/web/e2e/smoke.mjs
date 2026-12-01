@@ -1663,6 +1663,57 @@ await page.fill('#outliner-filter', 'na');
 const filtered = await page.locator('.ol-row').allInnerTexts();
 check('typing in the outliner filters it', filtered.length >= 1 && filtered.every((t) => /Na/.test(t)), filtered.join(' | '));
 await page.locator('.ol-row[data-kind=molecule]').first().click({ button: 'right' });
+// a right-click menu can be dragged out of the way by the bar at its top, and opens where it is asked for next time
+{
+  const om = page.locator('[aria-label="Outliner menu"]');
+  await om.waitFor();
+  await page.waitForTimeout(250); // the opening animation scales it
+  const o0 = await om.boundingBox();
+  const og = await om.locator('.menu-grip').boundingBox();
+  await page.mouse.move(og.x + 20, og.y + og.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(og.x + 20 - 180, og.y + og.height / 2 + 90, { steps: 8 });
+  await page.mouse.up();
+  const o1 = await om.boundingBox();
+  const view = page.locator('[aria-label="View menu"]');
+  const stageBox = await page.locator('.stage').boundingBox();
+  const openView = async () => {
+    await page.mouse.click(stageBox.x + 60, stageBox.y + 60, { button: 'right' });
+    await view.waitFor();
+    await page.waitForTimeout(250);
+    return view.boundingBox();
+  };
+  await page.keyboard.press('Escape');
+  const v0 = await openView();
+  const vg = await page.locator('#view-menu-grip').boundingBox();
+  await page.mouse.move(vg.x + 30, vg.y + vg.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(vg.x + 30 + 300, vg.y + vg.height / 2 + 50, { steps: 8 });
+  await page.mouse.up();
+  const v1 = await view.boundingBox();
+  // the right button drags it from anywhere, an item included, without choosing that item
+  const pb = await page.getByRole('menuitem', { name: /Paste atoms/ }).boundingBox();
+  const atomsBefore = await page.evaluate(() => window.clausto.getState().mol.atoms.length);
+  await page.mouse.move(pb.x + 40, pb.y + pb.height / 2);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(pb.x + 40 - 120, pb.y + pb.height / 2 - 30, { steps: 8 });
+  await page.mouse.up({ button: 'right' });
+  const v2 = await view.boundingBox();
+  const stillOpen = await view.isVisible();
+  const atomsAfter = await page.evaluate(() => window.clausto.getState().mol.atoms.length);
+  await page.keyboard.press('Escape');
+  await view.waitFor({ state: 'hidden' });
+  const v3 = await openView();
+  await page.keyboard.press('Escape');
+  await view.waitFor({ state: 'hidden' });
+  const d = (a, b) => `${Math.round(b.x - a.x)},${Math.round(b.y - a.y)}`;
+  check(
+    'right-click menus can be dragged anywhere by their top bar, or with the right button from anywhere on them, and open at the pointer again next time',
+    d(o0, o1) === '-180,90' && d(v0, v1) === '300,50' && d(v1, v2) === '-120,-30' && stillOpen && atomsAfter === atomsBefore && d(v0, v3) === '0,0',
+    `outliner ${d(o0, o1)} | view ${d(v0, v1)}, right-button ${d(v1, v2)}, open ${stillOpen}, atoms ${atomsBefore}→${atomsAfter} | reopened ${d(v0, v3)} from the first`,
+  );
+  await page.locator('.ol-row[data-kind=molecule]').first().click({ button: 'right' });
+}
 await page.getByRole('menuitem', { name: 'Rename (only for me)' }).click();
 await page.waitForSelector('.ol-rename');
 await page.keyboard.press('Control+a');

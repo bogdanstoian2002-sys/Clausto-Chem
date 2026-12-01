@@ -394,6 +394,11 @@ button.broom { font-weight: 600; }
 .volume-panel .icon-btn:disabled { opacity: .35; cursor: default; }
 .popover-title { display: flex; align-items: center; gap: 6px; margin: -6px -6px 6px; padding: 4px 6px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--muted-foreground); cursor: grab; user-select: none; }
 .popover-title:hover { background: var(--muted); color: var(--foreground); }
+/* the bar a right-click menu is dragged by */
+.menu-grip { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; color: var(--muted-foreground); cursor: grab; user-select: none; touch-action: none; }
+.menu-grip svg { width: 14px; height: 14px; flex: none; }
+.menu-grip:hover { background: var(--muted); color: var(--foreground); }
+[data-dragging] .menu-grip { cursor: grabbing; }
 
 /* the side panel: drag its left edge to resize, hide it from its header, bring it back from the view's right edge */
 .side-resize { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 20; cursor: col-resize; touch-action: none; }

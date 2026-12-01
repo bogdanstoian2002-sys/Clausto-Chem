@@ -956,6 +956,14 @@ export const STEPS: TourStep[] = [
   },
   // ---------- extras ----------
   {
+    id: 'move-menu',
+    chapter: 'more',
+    title: 'Move a right-click menu',
+    text: 'Right-click the view (without dragging) to open its menu, or right-click a row of the outliner.\n\n\u2022 Drag the menu by its **top bar** to move it out of the way of what you are looking at.\n\u2022 Or hold the **right button** anywhere on it and drag; letting go does not pick an item.\n\nThe menu stays where you put it while you tick its options, and opens at the pointer again next time.',
+    target: '.stage',
+    side: 'left',
+  },
+  {
     id: 'side-by-side',
     chapter: 'more',
     title: 'Two structures side by side',
