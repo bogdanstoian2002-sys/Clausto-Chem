@@ -2038,6 +2038,45 @@ check('folder table saves as CSV', csvText.length === 4 && csvText[0].startsWith
   }, was);
   await page.waitForTimeout(250);
 }
+// Weak contacts with no calculation at all: the promolecular NCI surface of a water dimer
+{
+  const back = await page.evaluate(() => window.clausto.getState().activeTab);
+  const dimer = '6\nwater dimer\nO 0 0 0\nH 0.9572 0 0\nH -0.2396 0.9266 0\nO 2.8 0 0\nH 3.386 0.757 0\nH 3.386 -0.757 0\n';
+  await page.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'water-dimer.xyz', mimeType: 'text/plain', buffer: Buffer.from(dimer) });
+  await page.waitForFunction(() => window.clausto.getState().fileName === 'water-dimer.xyz' && window.clausto.getState().mol.atoms.length === 6, null, { timeout: 15000 });
+  await page.getByRole('button', { name: 'View', exact: true }).click();
+  await page.click('#view-weak');
+  await page.waitForFunction(() => +(document.documentElement.dataset.surfaceTriangles ?? 0) > 0, null, { timeout: 90000 }).catch(() => {});
+  const weak = await page.evaluate(() => ({
+    triangles: +(document.documentElement.dataset.surfaceTriangles ?? 0),
+    label: document.querySelector('.volume-panel')?.textContent?.match(/Reduced density gradient s · (\d+×\d+×\d+) grid/)?.[1],
+    coloured: document.querySelector('.mapped-name')?.textContent?.trim(),
+    bar: !!document.querySelector('.esp-bar.nci'),
+    iso: document.querySelector('#iso-value')?.value,
+    message: window.clausto.getState().message,
+  }));
+  // selecting one of the two waters asks the same question of a smaller box
+  await page.evaluate(() => window.clausto.getState().setSelection([0, 1, 2]));
+  await page.getByRole('button', { name: 'View', exact: true }).click();
+  await page.click('#view-weak');
+  await page.waitForFunction((n) => !document.querySelector('.volume-panel')?.textContent?.includes(n), weak.label, { timeout: 90000 }).catch(() => {});
+  const onSelection = await page.evaluate(() => ({
+    grid: document.querySelector('.volume-panel')?.textContent?.match(/Reduced density gradient s · (\d+×\d+×\d+) grid/)?.[1],
+    message: window.clausto.getState().message,
+  }));
+  const points = (g) => (g ?? '0×0×0').split('×').reduce((a, b) => a * +b, 1);
+  check(
+    'View › Weak contacts draws the NCI surface of a water dimer from the free atoms alone, and a selection asks about a smaller box',
+    weak.triangles > 0 && !!weak.label && weak.coloured === 'Coloured by sign(λ₂)ρ' && weak.bar && weak.iso === '0.500' && /blue binds/.test(weak.message ?? '') && /not a calculation/.test(weak.message ?? '') && points(onSelection.grid) < points(weak.label) && /3 selected atoms/.test(onSelection.message ?? ''),
+    `${weak.triangles} triangles on a ${weak.label} grid, ${weak.coloured}, iso ${weak.iso} | selection: ${onSelection.grid} grid, ${(onSelection.message ?? '').slice(0, 60)}`,
+  );
+  await page.evaluate((keep) => {
+    const s = window.clausto.getState();
+    for (const t of s.tabs) if (t.fileName === 'water-dimer.xyz') s.closeTab(t.id);
+    window.clausto.getState().switchTab(keep);
+  }, back);
+  await page.waitForTimeout(250);
+}
 // Guess a transition state: pair the two ends of a reaction up, walk between them, write the QST2/QST3 input
 {
   const back = await page.evaluate(() => window.clausto.getState().activeTab);

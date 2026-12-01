@@ -722,6 +722,14 @@ export const STEPS: TourStep[] = [
     target: '#nci-pick',
     side: 'left',
   },
+  {
+    id: 'weak-contacts',
+    chapter: 'orbitals',
+    title: 'The same picture without a calculation',
+    text: 'Most structures have no wavefunction and never will: a protein from the PDB, a crystal from a `.cif`, a dimer you drew two minutes ago. **View › Weak contacts (NCI)** draws the same surface for any of them.\n\nThe density it uses is **promolecular**: the free atoms’ own densities laid on top of one another, with no bonds and no relaxation. That sounds too crude to be worth anything, and for a bond it is — but a weak interaction is weak precisely because it hardly changes the density, so the flat patch between two molecules lands in the same place either way. It is how NCIplot handles proteins, where a wavefunction is out of the question.\n\nSelect something first and it asks about that: a ligand selected in its pocket gives the contacts holding it there, instead of every contact in the protein. The numbers are indicative — the colours say which kind of interaction, not how many kcal/mol.',
+    target: '#view-weak',
+    side: 'bottom',
+  },
   // ---------- animate ----------
   {
     id: 'anim-opt',

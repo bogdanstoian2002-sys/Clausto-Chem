@@ -56,6 +56,7 @@ import { CounterpoiseDialog, openCounterpoise } from './CounterpoiseDialog';
 import { ZMatrixDialog, openZMatrix } from './ZMatrixDialog';
 import { CrystalDialog } from './CrystalDialog';
 import { SmilesDialog, openSmiles } from './SmilesDialog';
+import { showWeakContacts } from './weakContacts';
 import { WhatMoves } from './WhatMoves';
 import { SettingsButton } from './SettingsButton';
 import { useTheme } from './theme';
@@ -105,6 +106,7 @@ import {
   Undo2Icon,
   WandSparklesIcon,
   PaletteIcon,
+  WavesIcon,
   ImageIcon,
   TriangleAlertIcon,
   EyeIcon,
@@ -281,6 +283,9 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => window.dispatchEvent(new Event('clausto:display'))}>
             <PaletteIcon /> Display settings…
+          </DropdownMenuItem>
+          <DropdownMenuItem id="view-weak" disabled={!hasAtoms} onSelect={() => void showWeakContacts()}>
+            <WavesIcon /> Weak contacts (NCI)…
           </DropdownMenuItem>
           <SplitMenuItems />
         </DropdownMenuContent>

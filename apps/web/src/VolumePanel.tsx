@@ -12,7 +12,7 @@ import { type Spin, forgetCheckpoint, isOpenShell, mapPotential, moKey, occupati
 const LO = Math.log10(SLIDER_MIN);
 const HI = Math.log10(SLIDER_MAX);
 /** The isovalue a surface starts with: ±0.02 for an orbital, 0.0004 for a density, 0.002 for a spin density, 0.5 for s. */
-const startIso = (v: VolumeEntry) => (v.source === 'nci' ? NCI_ISO : v.source === 'spin' ? 0.002 : defaultIso(v.signed));
+const startIso = (v: VolumeEntry) => (v.source === 'nci' || v.source === 'weak' ? NCI_ISO : v.source === 'spin' ? 0.002 : defaultIso(v.signed));
 
 const POS_KEY = 'clausto.volumePanel.at';
 
@@ -99,7 +99,7 @@ function IsoControls({ tab, v }: { tab: number; v: VolumeEntry }) {
   const slider = Math.round(((Math.log10(Math.min(SLIDER_MAX, Math.max(SLIDER_MIN, v.iso))) - LO) / (HI - LO)) * 1000);
   return (
     <div className="iso-controls">
-      <div className="row-inline" title={v.signed ? 'Surfaces at +value (blue) and −value (red)' : v.source === 'nci' ? 'Surface at this reduced density gradient s (0.5 is the usual one)' : 'Surface at this density'}>
+      <div className="row-inline" title={v.signed ? 'Surfaces at +value (blue) and −value (red)' : v.source === 'nci' || v.source === 'weak' ? 'Surface at this reduced density gradient s (0.5 is the usual one)' : 'Surface at this density'}>
         <span>Isovalue</span>
         <input
           id="iso-slider"
@@ -144,7 +144,7 @@ function IsoControls({ tab, v }: { tab: number; v: VolumeEntry }) {
           disabled={Math.abs(v.iso - start) < start * 1e-6}
           onClick={() => update(tab, { iso: start })}
           aria-label={`Reset the isovalue to ${fmt(start)}`}
-          title={`Back to the usual isovalue, ${v.signed ? '±' : ''}${fmt(start)} (${v.source === 'nci' ? 's for an NCI plot' : v.source === 'spin' ? 'spin density' : v.signed ? 'orbitals' : 'density'})`}
+          title={`Back to the usual isovalue, ${v.signed ? '±' : ''}${fmt(start)} (${v.source === 'nci' || v.source === 'weak' ? 's for an NCI plot' : v.source === 'spin' ? 'spin density' : v.signed ? 'orbitals' : 'density'})`}
         >
           <RotateCcwIcon className="size-3.5" />
         </button>
@@ -346,7 +346,7 @@ export function VolumePanel() {
   const v = shown?.volume;
   const wave = shownWave?.wave;
   const name = wave?.name ?? v!.name;
-  const label = v?.cube.orbitals?.length ? `MO ${v.cube.orbitals[v.field] ?? ''}` : v?.signed ? 'Orbital' : 'Density';
+  const label = v?.source === 'weak' || v?.source === 'nci' ? 'Reduced density gradient s' : v?.cube.orbitals?.length ? `MO ${v.cube.orbitals[v.field] ?? ''}` : v?.signed ? 'Orbital' : 'Density';
   return (
     <div
       ref={move.ref}

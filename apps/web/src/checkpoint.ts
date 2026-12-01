@@ -1,4 +1,4 @@
-import { NCI_ISO, NCI_RANGE, type Grid, type Vec3, densityJob, densityMatrix, distance, espJob, gridAround, moleculeFromAtoms, nciFields, orbitalJob } from '@clausto/core';
+import { NCI_ISO, NCI_RANGE, type Grid, type Vec3, densityJob, densityMatrix, distance, espJob, gridAround, moleculeFromAtoms, nciFields, orbitalJob, promolecularJob } from '@clausto/core';
 import { BOHR_TO_ANGSTROM, type CubeFile, type FchkFile, parseFchk } from '@clausto/io';
 import { type WaveEntry, isosurface, useEditor, useVolumes } from '@clausto/viewport';
 import { defaultIso, niceRange } from './cube';
@@ -43,7 +43,7 @@ let worker: Worker | null = null;
 let workerBroken = false;
 
 /** Fill the grid in a worker; null when workers are not available here (then the caller computes on this thread). */
-function inWorker(req: OrbitalRequest, onProgress: (p: number) => void, isStale: () => boolean): Promise<Float32Array | null> {
+export function inWorker(req: OrbitalRequest, onProgress: (p: number) => void, isStale: () => boolean): Promise<Float32Array | null> {
   if (workerBroken || typeof Worker === 'undefined') return Promise.resolve(null);
   // one job at a time: a new pick ends the running one
   worker?.terminate();
@@ -82,7 +82,7 @@ function inWorker(req: OrbitalRequest, onProgress: (p: number) => void, isStale:
 }
 
 /** Compute on this thread, a slice at a time so the app stays responsive. */
-async function onThisThread(req: OrbitalRequest, onProgress: (p: number) => void, isStale: () => boolean): Promise<Float32Array | null> {
+export async function onThisThread(req: OrbitalRequest, onProgress: (p: number) => void, isStale: () => boolean): Promise<Float32Array | null> {
   let fill: (k: number) => void;
   let total: number;
   let values: Float32Array;
@@ -92,7 +92,12 @@ async function onThisThread(req: OrbitalRequest, onProgress: (p: number) => void
     fill = (k) => job.fill(64 * k, 64 * k + 64);
     values = job.values;
   } else {
-    const job = req.kind === 'mo' ? orbitalJob(req.shells, req.coefficients, req.grid) : densityJob(req.shells, req.coefficients, req.occupations ?? [], req.grid);
+    const job =
+      req.kind === 'promolecular'
+        ? promolecularJob(req.atoms, req.grid)
+        : req.kind === 'mo'
+          ? orbitalJob(req.shells, req.coefficients, req.grid)
+          : densityJob(req.shells, req.coefficients, req.occupations ?? [], req.grid);
     total = req.grid.n[0];
     fill = job.fill;
     values = job.values;

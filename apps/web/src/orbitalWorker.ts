@@ -1,5 +1,5 @@
 // Computes an orbital, a density or the electrostatic potential away from the main thread, so the view keeps turning.
-import { type BasisShell, type Grid, type PointCharge, densityJob, espJob, orbitalJob } from '@clausto/core';
+import { type BasisShell, type Grid, type PointCharge, type PromolecularAtom, densityJob, espJob, orbitalJob, promolecularJob } from '@clausto/core';
 
 export type OrbitalRequest =
   | {
@@ -9,6 +9,12 @@ export type OrbitalRequest =
       /** One orbital's coefficients (kind 'mo'), or all orbitals one after another (kind 'density'). */
       coefficients: Float64Array;
       occupations?: { orbital: number; n: number }[];
+    }
+  | {
+      /** The density of the free atoms laid on top of one another, for a structure with no wavefunction. */
+      kind: 'promolecular';
+      atoms: PromolecularAtom[];
+      grid: Grid;
     }
   | {
       /** The potential at points (bohr, xyz one after another), from the density matrix. */
@@ -42,7 +48,12 @@ export function runRequest(req: OrbitalRequest, progress: (p: number) => void): 
     return job.values;
   }
   const { grid } = req;
-  const job = req.kind === 'mo' ? orbitalJob(req.shells, req.coefficients, grid) : densityJob(req.shells, req.coefficients, req.occupations ?? [], grid);
+  const job =
+    req.kind === 'promolecular'
+      ? promolecularJob(req.atoms, grid)
+      : req.kind === 'mo'
+        ? orbitalJob(req.shells, req.coefficients, grid)
+        : densityJob(req.shells, req.coefficients, req.occupations ?? [], grid);
   for (let i = 0; i < grid.n[0]; i++) {
     job.fill(i);
     tick(i + 1, grid.n[0]);
