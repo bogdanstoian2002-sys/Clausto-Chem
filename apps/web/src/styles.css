@@ -527,3 +527,6 @@ body[data-resizing] canvas { pointer-events: none; }
 .follow-legend .swatch { width: 9px; height: 9px; border-radius: 2px; background: var(--series); flex: none; }
 .follow-legend .follow-drop { margin-left: auto; color: var(--muted-foreground); }
 .follow-legend .follow-drop:hover { color: var(--foreground); }
+/* The NCI colour scale runs the other way from the potential: blue binds, green is contact, red is a clash. */
+.esp-bar.nci { background: linear-gradient(to right, hsl(240 85% 50%), hsl(180 85% 50%), hsl(120 85% 50%), hsl(60 85% 50%), hsl(0 85% 50%)); }
+.nci-key { margin: 0; line-height: 1.35; }

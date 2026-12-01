@@ -714,6 +714,14 @@ export const STEPS: TourStep[] = [
     target: '.iso-controls',
     side: 'left',
   },
+  {
+    id: 'nci',
+    chapter: 'orbitals',
+    title: 'Weak contacts: the interactions with no bond',
+    text: 'A hydrogen bond, a π stack and a steric clash leave no bond in the file and no number in the output, but they all leave the same mark on the density: a patch of space where it is **low and flat**. **Weak contacts** draws that patch.\n\nThe quantity is the reduced density gradient, s = |∇ρ| / (2(3π²)^⅓ ρ⁴ᐟ³). It is small wherever the density is flat, which is between the molecules and inside the covalent bonds; the bonds are thrown out by their density, so what is left is the weak interactions and nothing else.\n\nThe colours say which kind each one is, from the curvature of the density across the contact (the middle eigenvalue λ₂ of its Hessian): **blue** where it binds, a hydrogen bond; **green** where it is van der Waals contact; **red** where atoms are pushed together, inside a ring or a cage. Benzene shows a small yellow-green disc in the middle of the ring, which is exactly that.\n\nIt needs a finer grid than an orbital does, because the surface is a thin skin between atoms.',
+    target: '#nci-pick',
+    side: 'left',
+  },
   // ---------- animate ----------
   {
     id: 'anim-opt',

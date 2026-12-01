@@ -2,6 +2,7 @@ import { type VolumeEntry, type WaveEntry, useEditor, useShownVolume, useShownWa
 import { DownloadIcon, EyeIcon, EyeOffIcon, GripVerticalIcon, RotateCcwIcon, XIcon } from 'lucide-react';
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { type FchkFile, HARTREE_TO_EV, isSigned, writeCube } from '@clausto/io';
+import { NCI_ISO } from '@clausto/core';
 import { defaultIso } from './cube';
 import { SLIDER_MAX, SLIDER_MIN, TYPED_MAX, TYPED_MIN, fmtIso as fmt, parseIso } from './isoValue';
 import { INTERACTIVE, clampInto, followDrag, readJson, writeJson } from './drag';
@@ -10,8 +11,8 @@ import { type Spin, forgetCheckpoint, isOpenShell, mapPotential, moKey, occupati
 
 const LO = Math.log10(SLIDER_MIN);
 const HI = Math.log10(SLIDER_MAX);
-/** The isovalue a surface starts with: ±0.02 for an orbital, 0.0004 for a density, 0.002 for a spin density. */
-const startIso = (v: VolumeEntry) => (v.source === 'spin' ? 0.002 : defaultIso(v.signed));
+/** The isovalue a surface starts with: ±0.02 for an orbital, 0.0004 for a density, 0.002 for a spin density, 0.5 for s. */
+const startIso = (v: VolumeEntry) => (v.source === 'nci' ? NCI_ISO : v.source === 'spin' ? 0.002 : defaultIso(v.signed));
 
 const POS_KEY = 'clausto.volumePanel.at';
 
@@ -98,7 +99,7 @@ function IsoControls({ tab, v }: { tab: number; v: VolumeEntry }) {
   const slider = Math.round(((Math.log10(Math.min(SLIDER_MAX, Math.max(SLIDER_MIN, v.iso))) - LO) / (HI - LO)) * 1000);
   return (
     <div className="iso-controls">
-      <div className="row-inline" title={v.signed ? 'Surfaces at +value (blue) and −value (red)' : 'Surface at this density'}>
+      <div className="row-inline" title={v.signed ? 'Surfaces at +value (blue) and −value (red)' : v.source === 'nci' ? 'Surface at this reduced density gradient s (0.5 is the usual one)' : 'Surface at this density'}>
         <span>Isovalue</span>
         <input
           id="iso-slider"
@@ -143,7 +144,7 @@ function IsoControls({ tab, v }: { tab: number; v: VolumeEntry }) {
           disabled={Math.abs(v.iso - start) < start * 1e-6}
           onClick={() => update(tab, { iso: start })}
           aria-label={`Reset the isovalue to ${fmt(start)}`}
-          title={`Back to the usual isovalue, ${v.signed ? '±' : ''}${fmt(start)} (${v.source === 'spin' ? 'spin density' : v.signed ? 'orbitals' : 'density'})`}
+          title={`Back to the usual isovalue, ${v.signed ? '±' : ''}${fmt(start)} (${v.source === 'nci' ? 's for an NCI plot' : v.source === 'spin' ? 'spin density' : v.signed ? 'orbitals' : 'density'})`}
         >
           <RotateCcwIcon className="size-3.5" />
         </button>
@@ -239,6 +240,15 @@ function OrbitalLadder({ tab, wave }: { tab: number; wave: WaveEntry }) {
             Spin density
           </button>
         )}
+        <button
+          type="button"
+          id="nci-pick"
+          aria-pressed={wave.selected === 'nci'}
+          title="Hydrogen bonds, π stacking, van der Waals contact and steric clashes, as the surface where the density is low and flat"
+          onClick={() => void showFromCheckpoint(tab, 'nci')}
+        >
+          Weak contacts
+        </button>
       </div>
       <label className="row-inline" title="More points: a smoother surface, but slower to compute">
         <span>Grid</span>
@@ -258,11 +268,11 @@ function OrbitalLadder({ tab, wave }: { tab: number; wave: WaveEntry }) {
   );
 }
 
-/** The red → blue scale of a mapped potential, its ends, and the ± range to edit. */
-function ColorScale({ range, onRange }: { range: number; onRange: (r: number) => void }) {
+/** The red → blue scale of a mapped potential (blue → red for an NCI plot), its ends, and the ± range to edit. */
+function ColorScale({ range, nci, onRange }: { range: number; nci?: boolean; onRange: (r: number) => void }) {
   return (
     <div className="esp-scale">
-      <div className="esp-bar" aria-hidden />
+      <div className={nci ? 'esp-bar nci' : 'esp-bar'} aria-hidden />
       <div className="row-inline esp-ends">
         <span className="mono">−{range}</span>
         <span className="mono ml-auto">+{range}</span>
@@ -416,14 +426,21 @@ export function VolumePanel() {
       {v?.mapGrid && (
         <>
           <div className="row-inline">
-            <span className="truncate mapped-name" title={v.mapGrid.name}>
+            <span className="truncate mapped-name" title={v.mapGrid.ramp === 'nci' ? 'The sign of the middle curvature of the density across the contact, times the density: what kind of interaction it is' : v.mapGrid.name}>
               Coloured by {v.mapGrid.name}
             </span>
-            <button type="button" className="icon-btn ml-auto" onClick={() => update(tab, { mapGrid: undefined })} aria-label="Remove the colours" title="Remove the colours">
-              <XIcon className="size-3.5" />
-            </button>
+            {v.mapGrid.ramp !== 'nci' && (
+              <button type="button" className="icon-btn ml-auto" onClick={() => update(tab, { mapGrid: undefined })} aria-label="Remove the colours" title="Remove the colours">
+                <XIcon className="size-3.5" />
+              </button>
+            )}
           </div>
-          <ColorScale range={v.mapGrid.range} onRange={(r) => v.mapGrid && update(tab, { mapGrid: { ...v.mapGrid, range: r } })} />
+          <ColorScale range={v.mapGrid.range} nci={v.mapGrid.ramp === 'nci'} onRange={(r) => v.mapGrid && update(tab, { mapGrid: { ...v.mapGrid, range: r } })} />
+          {v.mapGrid.ramp === 'nci' && (
+            <p className="small muted nci-key" id="nci-key">
+              Blue binds (a hydrogen bond), green is van der Waals contact, red is a clash inside a ring or a cage.
+            </p>
+          )}
         </>
       )}
       {v && (

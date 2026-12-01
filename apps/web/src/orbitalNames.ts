@@ -25,6 +25,7 @@ export function occupation(f: FchkFile, spin: Spin, index: number): number {
 export function selectionLabel(f: FchkFile, key: string): string {
   if (key === 'density') return 'Electron density';
   if (key === 'spin') return 'Spin density';
+  if (key === 'nci') return 'Non-covalent interactions';
   const [, spin, i] = key.split(':');
   return `${orbitalLabel(f, spin as Spin, +i)} (MO ${+i + 1}${f.beta ? `, ${spin === 'alpha' ? 'α' : 'β'}` : ''})`;
 }

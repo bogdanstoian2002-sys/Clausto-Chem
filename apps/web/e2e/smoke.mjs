@@ -1289,6 +1289,28 @@ check('Stop returns to the final geometry', Math.abs(zf - 0.763239) < 1e-6, Stri
   const pair = await page.locator('.mo-row').allTextContents();
   const degenerate = pair.some((r) => /^HOMO−1\s*20\s*-6\.70/.test(r)) && /^HOMO\s*21\s*-6\.70/.test(homo);
   check('the benzene orbitals sample opens with its HOMO drawn and the degenerate π pair in the ladder', degenerate && (await page.evaluate(() => window.clausto.getState().mol.atoms.length)) === 12, `${homo} | ${pair.slice(0, 6).join(' | ')}`);
+  // Weak contacts: the NCI surface from the same checkpoint, in the middle of the ring
+  await page.click('#nci-pick');
+  await page.waitForFunction(() => !document.querySelector('.mo-progress') && +(document.documentElement.dataset.surfaceTriangles ?? 0) > 0, null, { timeout: 60000 }).catch(() => {});
+  const nci = await page.evaluate(() => ({
+    triangles: +(document.documentElement.dataset.surfaceTriangles ?? 0),
+    label: document.querySelector('.mapped-name')?.textContent?.trim(),
+    bar: !!document.querySelector('.esp-bar.nci'),
+    key: !!document.querySelector('#nci-key'),
+    iso: document.querySelector('#iso-value')?.value,
+    remove: !!document.querySelector('.mapped-name')?.parentElement?.querySelector('button'),
+  }));
+  await page.selectOption('#grid-quality', 'coarse');
+  await page.waitForFunction(() => !document.querySelector('.mo-progress'), null, { timeout: 60000 }).catch(() => {});
+  const coarse = await page.evaluate(() => +(document.documentElement.dataset.surfaceTriangles ?? 0));
+  check(
+    'Weak contacts draws the NCI surface in the benzene ring at s = 0.5, coloured by sign(λ₂)ρ on the reversed scale',
+    nci.triangles > 0 && /^Coloured by sign\(λ₂\)ρ$/.test(nci.label ?? '') && nci.bar && nci.key && nci.iso === '0.500' && !nci.remove && coarse >= 0,
+    `${nci.triangles} triangles, ${nci.label}, bar ${nci.bar}, key ${nci.key}, iso ${nci.iso}, no remove ${!nci.remove} | coarse grid ${coarse}`,
+  );
+  await page.selectOption('#grid-quality', 'medium');
+  await page.locator('.seg button', { hasText: 'Density' }).first().click();
+  await page.waitForFunction(() => !document.querySelector('.mo-progress'), null, { timeout: 60000 }).catch(() => {});
   await page.evaluate(() => window.clausto.getState().closeTab?.(window.clausto.getState().activeTab));
 }
 // File > Samples: the real Gaussian transition state and the PySCF charges open with their results and their source

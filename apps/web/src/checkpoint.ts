@@ -1,4 +1,4 @@
-import { type Grid, type Vec3, densityJob, densityMatrix, distance, espJob, gridAround, moleculeFromAtoms, orbitalJob } from '@clausto/core';
+import { NCI_ISO, NCI_RANGE, type Grid, type Vec3, densityJob, densityMatrix, distance, espJob, gridAround, moleculeFromAtoms, nciFields, orbitalJob } from '@clausto/core';
 import { BOHR_TO_ANGSTROM, type CubeFile, type FchkFile, parseFchk } from '@clausto/io';
 import { type WaveEntry, isosurface, useEditor, useVolumes } from '@clausto/viewport';
 import { defaultIso, niceRange } from './cube';
@@ -17,6 +17,7 @@ function requestFor(f: FchkFile, key: string, grid: Grid): OrbitalRequest & { ki
     return { shells: f.shells, grid, kind: 'mo', coefficients: set.coefficients.slice(+i * f.nbasis, (+i + 1) * f.nbasis) };
   }
   const spinOnly = key === 'spin';
+  // 'nci' is the electron density too: the reduced density gradient is worked out from it afterwards
   if (!f.beta) {
     // restricted: doubly occupied orbitals carry no spin; singly occupied ones (ROHF) carry one each
     const occupations = [];
@@ -169,7 +170,7 @@ export async function mapPotential(tab: number): Promise<void> {
 }
 
 /** Computed grids, by tab, then by selection and quality; a few per tab so going back to an orbital is instant. */
-const cache = new Map<number, Map<string, { grid: Grid; values: Float32Array }>>();
+const cache = new Map<number, Map<string, { grid: Grid; values: Float32Array; signed?: Float32Array }>>();
 const running = new Map<number, number>();
 let ticket = 0;
 
@@ -202,14 +203,20 @@ export async function showFromCheckpoint(tab: number, key: string, quality?: Wav
   cache.set(tab, tabCache);
   let hit = tabCache.get(cacheKey);
   if (!hit) {
-    const grid = gridAround(f.atoms.map((a) => a.position.map((v) => v / BOHR_TO_ANGSTROM) as Vec3), 6.5, POINTS[q]);
+    // NCI needs a fine grid and not much empty space: the surface is a thin skin between atoms, and at the 6.5 bohr
+    // margin an orbital wants, the step is too coarse to resolve it (the benzene ring centre barely appears)
+    const margin = key === 'nci' ? 4 : 6.5;
+    const grid = gridAround(f.atoms.map((a) => a.position.map((v) => v / BOHR_TO_ANGSTROM) as Vec3), margin, POINTS[q]);
     const req = requestFor(f, key, grid);
     // another pick, a closed tab or a removed surface stops this one
     const isStale = () => running.get(tab) !== me || !useVolumes.getState().waves[tab];
     const onProgress = (p: number) => useVolumes.getState().updateWave(tab, { progress: p });
     const values = (await inWorker(req, onProgress, isStale)) ?? (isStale() ? null : await onThisThread(req, onProgress, isStale));
     if (!values || isStale()) return;
-    hit = { grid, values };
+    if (key === 'nci') {
+      const fields = nciFields(values, grid);
+      hit = { grid, values: fields.s, signed: fields.signed };
+    } else hit = { grid, values };
     tabCache.set(cacheKey, hit);
     // keep the six most recent
     while (tabCache.size > 6) tabCache.delete(tabCache.keys().next().value as string);
@@ -220,15 +227,17 @@ export async function showFromCheckpoint(tab: number, key: string, quality?: Wav
   if (!now.waves[tab]) return;
   const signed = key.startsWith('mo:') || key === 'spin';
   const prev = now.byTab[tab];
+  const nci = key === 'nci';
   now.attach(tab, {
     name: wave.name,
     cube: toCube(f, wave.name, key, hit.grid, hit.values),
     field: 0,
-    iso: prev?.source && prev.signed === signed && (prev.source === 'density') === (key === 'density') ? prev.iso : key === 'spin' ? 0.002 : defaultIso(signed),
+    iso: nci ? (prev?.source === 'nci' ? prev.iso : NCI_ISO) : prev?.source && prev.signed === signed && (prev.source === 'density') === (key === 'density') ? prev.iso : key === 'spin' ? 0.002 : defaultIso(signed),
     signed,
     visible: prev?.visible ?? true,
-    opacity: prev?.opacity ?? 0.8,
+    opacity: prev?.opacity ?? (nci ? 0.95 : 0.8),
     source: key,
+    mapGrid: nci && hit.signed ? { name: 'sign(λ₂)ρ', values: hit.signed, range: prev?.source === 'nci' && prev.mapGrid ? prev.mapGrid.range : NCI_RANGE, ramp: 'nci' } : undefined,
   });
   now.updateWave(tab, { progress: undefined });
 }

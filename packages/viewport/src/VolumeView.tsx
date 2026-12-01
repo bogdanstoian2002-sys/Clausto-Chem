@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { type Vec3, grownPoints, isDummySymbol, surfaceAnchors } from '@clausto/core';
 import { isosurface, sampleGrid } from './isosurface';
 import { type VolumeEntry, useShownVolume } from './volume';
+import { rainbow, rampRange } from './ramp';
 import type { SurfaceMesh } from './glb';
 import { useStage } from './stage';
 import { useEditor } from './store';
@@ -19,12 +20,6 @@ function geometryFor(mesh: { positions: Float32Array; indices: Uint32Array }) {
   g.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
   g.computeVertexNormals();
   return g;
-}
-
-/** GaussView's potential colours: red at −range (electron rich), through yellow and green, to blue at +range. */
-export function rainbow(value: number, range: number, out: THREE.Color): THREE.Color {
-  const x = Math.min(1, Math.max(0, (value + range) / (2 * range)));
-  return out.setHSL((x * 240) / 360, 0.85, 0.5, THREE.SRGBColorSpace);
 }
 
 function colorsFor(values: Float32Array, range: number): THREE.BufferAttribute {
@@ -50,7 +45,7 @@ export function surfaceMeshes(v: VolumeEntry | undefined): SurfaceMesh[] {
   const m = v.mapped;
   const mapped = !v.signed && g ? sampleGrid(g.values, v.cube.n, v.cube.origin, v.cube.axes, plus.positions) : !v.signed && m && m.iso === v.iso && m.values.length === plus.positions.length / 3 ? m.values : null;
   if (mapped) {
-    const attr = colorsFor(mapped, g?.range ?? m?.range ?? 0.05);
+    const attr = colorsFor(mapped, g ? rampRange(g) : m?.range ?? 0.05);
     colors = attr.array as Float32Array;
   }
   out.push({ name: v.signed ? 'surface_plus' : mapped ? 'density_potential' : 'density', ...plus, color: v.signed ? COLORS.plus : COLORS.density, colors, opacity: v.opacity });
@@ -73,7 +68,7 @@ export function VolumeView() {
     let colored = false;
     if (!v.signed && g) {
       // a potential cube on the same grid: read it at each vertex
-      plus.setAttribute('color', colorsFor(sampleGrid(g.values, v.cube.n, v.cube.origin, v.cube.axes, plus.getAttribute('position').array as Float32Array), g.range));
+      plus.setAttribute('color', colorsFor(sampleGrid(g.values, v.cube.n, v.cube.origin, v.cube.axes, plus.getAttribute('position').array as Float32Array), rampRange(g)));
       colored = true;
     } else if (!v.signed && m && m.iso === v.iso && m.values.length === plus.getAttribute('position').count) {
       plus.setAttribute('color', colorsFor(m.values, m.range));

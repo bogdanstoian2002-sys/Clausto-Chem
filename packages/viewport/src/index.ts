@@ -9,6 +9,7 @@ export { defaultAtomColor } from './appearance';
 export { useMoveOptions } from './moveOptions';
 export { useAnnotations, divergingColor, type AtomAnnotations } from './annotations';
 export { useVolumes, useShownVolume, useShownWave, type VolumeEntry, type WaveEntry } from './volume';
+export { rainbow, rampRange } from './ramp';
 export { isosurface, sampleGrid } from './isosurface';
 export { useStage, applyStage, resetStage } from './stage';
 export { useZone, zoneAtoms, zoneMode, regionAtoms, atomLooks, withBioDefaults, broomPlan, ligandsOf, partsOf, cartoonOn, BROOM_WHOLE_LIMIT, type Zone, type Grain, type BroomPlan } from './bio';
