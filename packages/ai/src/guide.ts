@@ -6,6 +6,7 @@ export const SERVER_INSTRUCTIONS = `Clausto is a 3D molecule builder, Gaussian i
 - Building: add_atom grows from a hydrogen (the H is replaced), add_fragment adds substituents, rings, solvents, ligands and ions; then hydrogens(action "add") and clean_geometry (force field). For a known molecule you can also write its xyz and use load_structure.
 - Animations: keyframes (pose with transform_atoms / set_geometry, keyframes add, repeat), or from an open Gaussian output: vibration (a normal mode) or optimisation (the steps or IRC path), or an orbital show (turn, the shown orbital grows out of the atoms, turn). Preview with play_animation, then export mp4/gif (video for slides) or glb (animated 3D model PowerPoint plays).
 - Exports save a file on the user's computer; tell the user the file name you got back. Videos at 1920 px take tens of seconds.
+- Retrosynthesis: get_scene gives the open molecule's SMILES; ask_retrosynthesis_options asks the user what they need, then show_retrosynthesis draws the route and writes its files (get_guide, Retrosynthesis).
 - Call get_guide for worked recipes before a bigger build, an animation or an export.`;
 
 export const GUIDE = `# Working in Clausto
@@ -52,4 +53,17 @@ set_display controls the view, pictures, videos and .glb: style (ballstick, spac
 
 ## Pictures
 export png (2560 px) or png_transparent saves a picture of the current view; view_image only shows it to you. view_image with a view (front, top, left...) also turns the user's camera, so pick the direction that way before exporting. The view re-frames by itself when you add or remove atoms; set_display frame: true frames the molecule any time.
+
+## Retrosynthesis
+When the user asks how to make a molecule (a retrosynthesis, a synthesis route):
+1. get_scene: the SMILES line is the molecule they drew. Check it is the one they mean (and its stereocentres).
+2. ask_retrosynthesis_options, unless they already said in the chat what they want: the window asks for the scheme, the XYZ files or both, and whether the files should be ready to run (program, method, solvent, cores, memory, transition-state searches). If the answer is not in yet, call it again.
+3. Plan the route as a chemist would: commercially available starting materials, well-precedented reactions, protecting groups where selectivity needs them, usually 2 to 6 steps. Prefer reactions you can name and cite; do not invent yields or references.
+4. show_retrosynthesis with:
+   - steps in the order they are run, the last making the target, and the same SMILES for an intermediate in the step that makes it and the step that uses it (Clausto matches them by structure, so the numbering stays right either way);
+   - every step balanced: by-products (H2O, HCl, MeOH, CO2, salts) as extra products, reagents that give atoms to the products as reactants (draw false to name them only over the arrow), count for stoichiometry. Catalysts, solvents and bases that do not end up in the products go only in the reagents text;
+   - mapped for every step: the balanced step as an atom-mapped reaction SMILES with each heavy atom numbered the same on both sides (hydrogens unmapped). Clausto builds the reactants placed where they react and the products in the same atom order from it, for the step's QST2 (Gaussian) or NEB-TS (ORCA);
+   - reagents (over the arrow, e.g. "NaBH4, MeOH") and conditions (under, e.g. "0 °C → rt, 2 h") as a paper writes them.
+5. Look at the picture it returns and read the warnings; fix the route and call again if a step does not balance or a structure is wrong.
+6. Tell the user the route step by step: why each step works, what could go wrong (selectivity, protecting groups, a step that may be uphill), and what to run. The route window saves the scheme (SVG, PNG) and everything as a .zip; its README says how to read ΔG and ΔG‡. Say plainly that the route is a proposal to check against the literature.
 `;

@@ -1,6 +1,6 @@
-import { moleculeFromAtoms, type Atom, type Molecule, type Vec3 } from '@clausto/core';
+import { assignBondOrders, element, isDummySymbol, moleculeFromAtoms, type Atom, type Molecule, type Vec3 } from '@clausto/core';
 import { broom } from './broom';
-import type { OCLModule } from './ocl';
+import { toOclMolecule, type OCLModule } from './ocl';
 
 /**
  * Building a molecule from its SMILES.
@@ -78,4 +78,38 @@ function countStereoCentres(m: { getAllAtoms(): number; isAtomStereoCenter(i: nu
     }
   }
   return n;
+}
+
+/**
+ * The SMILES of a molecule as it stands in 3D: its bonds and their orders as Clausto sees them, and its
+ * stereochemistry read from the positions. Formal charges are guessed from the bonding (four bonds on N or three on
+ * O is +1; a lone O with one bond and no hydrogen is −1, as in a nitro group or a carboxylate), since the atoms carry
+ * only the job's total charge. Dummy atoms are left out. Returns null when there is nothing to write.
+ */
+export function smilesOf(OCL: OCLModule, input: Molecule): string | null {
+  const mol = assignBondOrders(input, { keepAromatic: false });
+  const real = mol.atoms.map((_, i) => i).filter((i) => !isDummySymbol(mol.atoms[i].element) && element(mol.atoms[i].element));
+  if (!real.length) return null;
+  const order = [...real.filter((i) => mol.atoms[i].element !== 'H'), ...real.filter((i) => mol.atoms[i].element === 'H')];
+  const m = toOclMolecule(OCL, mol, order, mol.atoms.map((a) => a.position));
+  const lone = (o: number) => m.getAtomicNo(o) === 8 && m.getAllConnAtoms(o) === 1;
+  // a nitro group (or N-oxide) can come out of the bond perception as N(–O)(–O): make it N⁺(=O)O⁻
+  for (let k = 0; k < m.getAllAtoms(); k++) {
+    if (m.getAtomicNo(k) !== 7 || m.getAtomCharge(k) || m.getAllConnAtoms(k) !== 3) continue;
+    const bonds = Array.from({ length: 3 }, (_, j) => m.getConnBond(k, j));
+    if (bonds.some((b) => m.getBondOrder(b) !== 1)) continue;
+    const os = Array.from({ length: 3 }, (_, j) => j).filter((j) => lone(m.getConnAtom(k, j)));
+    if (os.length < 2) continue;
+    m.setBondOrder(m.getConnBond(k, os[0]), 2);
+    m.setAtomCharge(k, 1);
+  }
+  m.ensureHelperArrays(OCL.Molecule.cHelperNeighbours);
+  for (let k = 0; k < m.getAllAtoms(); k++) {
+    if (m.getAtomicNo(k) !== 8 || m.getAtomCharge(k)) continue;
+    let valence = 0;
+    for (let j = 0; j < m.getAllConnAtoms(k); j++) valence += m.getConnBondOrder(k, j);
+    if (valence === 1 && m.getAllConnAtoms(k) === 1 && m.getAtomicNo(m.getConnAtom(k, 0)) !== 1) m.setAtomCharge(k, -1);
+  }
+  m.ensureHelperArrays(OCL.Molecule.cHelperParities);
+  return m.toIsomericSmiles();
 }

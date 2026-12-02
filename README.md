@@ -43,6 +43,7 @@ What it does today:
 - **Light or dark**: the gear at the top right switches the theme; the 3D view follows unless you picked its colour.
 - **Menus that move out of the way**: a right-click menu (on the view or in the outliner) can be dragged by its top bar, or with the right button held anywhere on it, so it never covers the part you are looking at; it stays where you put it while you tick its options and opens at the pointer again next time.
 - **Work with Claude**: the Clausto connector lets Claude in the Claude app build, animate and export in Clausto while you watch (see [apps/mcp](apps/mcp/README.md)).
+- **A synthesis route from Claude**: ask Claude for a retrosynthesis of the molecule you drew. It asks in Clausto what you need (the scheme, the XYZ files or both, and whether the files should be ready to run), then the route opens as a journal-style scheme (structures, bold numbers, reagents over the arrows, conditions under them; also drawn backwards as the retrosynthetic analysis), with every step checked for balance. Save all gives one .zip: both schemes as SVG and PNG, an .xyz of every compound, opt + freq inputs (Gaussian or ORCA), a transition-state search per step with the reactants placed where they react, a script that prints ΔG and ΔG‡ per step from the outputs, and a README.
 - Runs in the browser, installs as an app, and ships as a desktop app for Windows, macOS and Linux.
 
 See [docs/DEVELOPING.md](docs/DEVELOPING.md) to run and build it, and [docs/DESIGN.md](docs/DESIGN.md) for the tech stack, layout and roadmap.

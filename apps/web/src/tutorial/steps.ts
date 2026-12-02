@@ -11,6 +11,9 @@ import { openCounterpoise } from '../CounterpoiseDialog';
 import { openZMatrix } from '../ZMatrixDialog';
 import { openSmiles } from '../SmilesDialog';
 import { RESULT_SAMPLES, openResultSample } from '../samples';
+import { showRoute } from '../retro/engine';
+import { EXAMPLE_ROUTE } from '../retro/example';
+import { useRetro } from '../retro/retroStore';
 import { choose, press, showSample, showSideTab, visible, waitFor } from './tourStore';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -1052,6 +1055,19 @@ export const STEPS: TourStep[] = [
     leave: () => {
       if (visible('#layout-choice')) press('#settings-button');
     },
+  },
+  {
+    id: 'retro-route',
+    chapter: 'more',
+    title: 'A synthesis route from Claude',
+    text: 'With Claude connected, ask it to **plan a retrosynthesis** of the molecule you drew. It first asks here what you need: the **scheme**, the **XYZ files** or **both**, and whether the files should be **ready to run** (method, solvent, cores, a transition-state search per step). Then the route opens in this window, shown here with an example (lidocaine):\n\n• **Synthesis** draws it as a paper does: structures, bold numbers, reagents over the arrows, conditions under them. **Retrosynthesis** draws it backwards from the target, one disconnection per arrow.\n• A step that does not balance is flagged: its reaction energy cannot be worked out until it does.\n• **Save all (.zip)**: both schemes (SVG and PNG), an .xyz of every compound, the inputs, the transition-state searches, a script that prints ΔG and ΔG‡ for each step, and a README that says how to read them.',
+    target: '#retro-view',
+    side: 'bottom',
+    enter: async () => {
+      if (!visible('#retro-window')) await showRoute(EXAMPLE_ROUTE, { ...useRetro.getState().options, output: 'both' });
+      return waitFor(() => !!visible('#retro-scheme svg'), 15000);
+    },
+    leave: () => useRetro.getState().show(null),
   },
 ];
 

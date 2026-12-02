@@ -389,6 +389,18 @@ export async function stereoOf(mol: Molecule): Promise<import('@clausto/chem').S
   return engine.stereo(engine.OCL, mol);
 }
 
+/** The SMILES of a molecule as it stands in 3D (loads the chemistry engine). Null when there is nothing to write. */
+export async function smilesOfMolecule(mol: Molecule): Promise<string | null> {
+  const engine = await loadChemistry();
+  return (await import('@clausto/chem')).smilesOf(engine.OCL, mol);
+}
+
+/** OpenChemLib with its resources registered, and the chemistry package, for the panels that draw or build from SMILES. */
+export async function chemistryModules(): Promise<{ OCL: typeof import('openchemlib'); chem: typeof import('@clausto/chem') }> {
+  const engine = await loadChemistry();
+  return { OCL: engine.OCL, chem: await import('@clausto/chem') };
+}
+
 export const useEditor = create<EditorState>((set, get) => {
   const sync = (mol: Molecule, extra: Partial<EditorState> = {}) =>
     set({ mol, canUndo: history.canUndo, canRedo: history.canRedo, unsaved: isUnsaved(), playing: null, ...extra });

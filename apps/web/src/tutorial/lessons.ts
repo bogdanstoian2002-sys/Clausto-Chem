@@ -138,6 +138,7 @@ export const LESSONS: Lesson[] = [
   { id: 'compare', chapter: 'more', title: 'Compare two structures', about: 'RMSD, what moved most, and one laid over the other', steps: ['compare'] },
   { id: 'panel', chapter: 'more', title: 'Make room', about: 'Widen, narrow or hide the side panel', steps: ['panel'] },
   { id: 'phone', chapter: 'more', title: 'On a phone', about: 'The phone layout, switched on by itself, and choosing it yourself', steps: ['phone-layout'] },
+  { id: 'retrosynthesis', chapter: 'more', title: 'A synthesis route from Claude', about: 'Claude plans the route; Clausto draws the scheme and writes the files to check each step', steps: ['retro-route'] },
 ];
 
 /** The lesson a step belongs to. */

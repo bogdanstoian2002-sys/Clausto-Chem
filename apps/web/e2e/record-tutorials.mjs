@@ -182,6 +182,13 @@ const DEMOS = {
     await sleep(300);
     return () => escape(page);
   },
+  'retro-route': async (ui) => {
+    await sleep(500);
+    await ui.click('#retro-view-retro');
+    await sleep(1100);
+    await ui.click('#retro-view-synthesis');
+    await sleep(600);
+  },
   panel: async (ui) => {
     await ui.click('#hide-panel');
     await sleep(800);

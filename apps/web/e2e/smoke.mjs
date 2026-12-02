@@ -2780,6 +2780,32 @@ check('installable: manifest with icons and an active service worker', pwa.name 
     `side: ${JSON.stringify(l)} · tablet: ${JSON.stringify(t)} · Computer ${off ? 'still phone' : 'off'}, Automatic ${on ? 'phone again' : 'off'}`,
   );
 }
+// A synthesis route (as Claude would show one), from the search bar's example: the scheme, its two views, the .zip
+{
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+f');
+  await page.fill('[cmdk-input]', 'example synthesis route');
+  await page.locator('.palette [cmdk-item]', { hasText: 'Show an example synthesis route' }).first().click();
+  await page.locator('#retro-scheme .retro-svg > svg').waitFor({ timeout: 20000 });
+  const forward = await page.evaluate(() => {
+    const svg = document.querySelector('#retro-scheme .retro-svg > svg');
+    return { numbers: [...svg.querySelectorAll('text[font-weight="bold"]')].map((t) => t.textContent).filter((t) => /^\d+$/.test(t)), arrows: svg.querySelectorAll('path[fill="#000"]').length, caption: /Synthesis of lidocaine \(6\)/.test(svg.textContent) };
+  });
+  await page.locator('#retro-view').getByText('Retrosynthesis', { exact: true }).click();
+  await page.waitForFunction(() => /Retrosynthetic analysis of lidocaine/.test(document.querySelector('#retro-scheme svg')?.textContent ?? ''), null, { timeout: 10000 });
+  const open = await page.locator('#retro-scheme .retro-svg > svg path[stroke-linejoin="miter"]').count();
+  await page.waitForFunction(() => /structures/.test(document.querySelector('#retro-what')?.textContent ?? ''), null, { timeout: 30000 });
+  const what = await page.locator('#retro-what').innerText();
+  const [zip] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('#retro-save')]);
+  check(
+    'synthesis route: numbered scheme with reagents on the arrows, the retrosynthetic view with open arrows, files written and saved as one .zip',
+    forward.numbers.join() === '1,2,3,4,5,6' && forward.arrows === 3 && forward.caption && open === 3 && /9 structures/.test(what) && /the two ends of 2 steps for a transition-state search/.test(what) && zip.suggestedFilename() === 'lidocaine-route.zip',
+    `${JSON.stringify(forward)} · ${open} open arrows · ${what.replace(/\s+/g, ' ').slice(0, 160)} · ${zip.suggestedFilename()}`,
+  );
+  if (outDir) await page.screenshot({ path: join(outDir, 'retrosynthesis.png') });
+  await page.keyboard.press('Escape');
+  await page.locator('#retro-window').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+}
 // Embed mode for iframes
 const embedPage = await browser.newPage();
 await embedPage.goto(`http://localhost:${port}/?embed&sample=caffeine&style=tube&spin&bg=ffffff`);

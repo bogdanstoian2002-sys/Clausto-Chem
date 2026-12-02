@@ -51,6 +51,8 @@ import { TsGuessDialog, openTsGuess } from './TsGuessDialog';
 import { OrcaDialog, openOrca } from './OrcaDialog';
 import { JobScriptDialog, openJobScript } from './JobScriptDialog';
 import { BatchDialog, openBatch } from './BatchDialog';
+import { RetroWindow } from './retro/RetroWindow';
+import { RetroQuestions } from './retro/RetroQuestions';
 import { TrajectoryDialog } from './TrajectoryDialog';
 import { CounterpoiseDialog, openCounterpoise } from './CounterpoiseDialog';
 import { ZMatrixDialog, openZMatrix } from './ZMatrixDialog';
@@ -1414,7 +1416,7 @@ function FullApp() {
         <input
           ref={fileInput}
           type="file"
-          accept=".xyz,.trj,.gjf,.com,.mol,.sdf,.pdb,.ent,.cif,.log,.out,.cube,.cub,.fchk,.fch"
+          accept=".xyz,.trj,.gjf,.com,.mol,.sdf,.pdb,.ent,.cif,.log,.out,.cube,.cub,.fchk,.fch,.json"
           hidden
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -1438,6 +1440,8 @@ function FullApp() {
         <ZMatrixDialog />
         <CrystalDialog />
         <SmilesDialog />
+        <RetroWindow />
+        <RetroQuestions />
         <Tour />
         <Tutorials />
         <main className="stage relative flex min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">

@@ -1,5 +1,5 @@
 /** Runs Claude's tool calls (see @clausto/ai TOOLS) on the open molecule. Atom numbers in and out are 1-based. */
-import { exportGlb, exportStill, openTabs, stereoOf, surfaceMeshes, useDisplay, useEditor, useVolumes, type RenderStyle } from '@clausto/viewport';
+import { chemistryModules, exportGlb, exportStill, openTabs, smilesOfMolecule, stereoOf, surfaceMeshes, useDisplay, useEditor, useVolumes, type RenderStyle } from '@clausto/viewport';
 import { forgetCheckpoint, frontierList, mapPotential, parseSelection, selectionLabel, showFromCheckpoint, type Spin } from '../checkpoint';
 import { TMS_DEFAULT, excitations, homoNumber, nmrPeaks, scanPoints } from '../spectra';
 import { ircInput, isTsSearch, pushedInput } from '../modeTools';
@@ -44,6 +44,10 @@ import { renderGif, renderMp4, renderPicture } from '../video';
 import { baseName, saveFile, saveMolecule } from '../save';
 import { SAMPLES } from '../samples';
 import { nextFrame } from '../frames';
+import { askRetroOptions, useRetro } from '../retro/retroStore';
+import { buildRouteFiles, drawScheme, openRouteCompounds, saveRouteZip, showRoute, svgToPng } from '../retro/engine';
+import { describeOptions, optionsFromArgs } from '../retro/files';
+import type { RetroRoute } from '@clausto/chem';
 
 type Args = Record<string, unknown>;
 type Handler = (a: Args) => Promise<ToolContent[] | string> | ToolContent[] | string;
@@ -188,12 +192,18 @@ export const HANDLERS: Record<string, Handler> = {
     const text = sceneText(a.include_atoms !== false);
     // stereocentres from the 3D structure (skipped if the chemistry engine cannot load)
     const mol = st().mol;
+    const extra: string[] = [];
+    // the SMILES, so a retrosynthesis (or a search) can start from what was drawn; not for proteins
+    if (mol.atoms.length && mol.atoms.length <= 300 && !mol.atoms.some((a) => a.res && !a.res.het)) {
+      const smiles = await smilesOfMolecule(mol).catch(() => null);
+      if (smiles) extra.push(`SMILES (from the bonds and the 3D structure): ${smiles}`);
+    }
     const r = mol.atoms.length >= 4 ? await stereoOf(mol).catch(() => null) : null;
-    if (!r || (!r.centers.length && !r.bonds.length)) return text;
-    const line = `Stereo (CIP, from the 3D structure): ${[...r.centers.map((c) => `${mol.atoms[c.atom].element}${c.atom + 1} ${c.label}`), ...r.bonds.map((b) => `${mol.bonds[b.bond].a + 1}=${mol.bonds[b.bond].b + 1} ${b.label}`)].join(', ')}`;
+    if (r && (r.centers.length || r.bonds.length)) extra.push(`Stereo (CIP, from the 3D structure): ${[...r.centers.map((c) => `${mol.atoms[c.atom].element}${c.atom + 1} ${c.label}`), ...r.bonds.map((b) => `${mol.bonds[b.bond].a + 1}=${mol.bonds[b.bond].b + 1} ${b.label}`)].join(', ')}`);
+    if (!extra.length) return text;
     const lines = text.split('\n');
     const at = lines.findIndex((l) => l === '');
-    lines.splice(at < 0 ? lines.length : at, 0, line);
+    lines.splice(at < 0 ? lines.length : at, 0, ...extra);
     return lines.join('\n');
   },
 
@@ -690,6 +700,45 @@ export const HANDLERS: Record<string, Handler> = {
       });
     }
     throw new Error('kind must be gjf, xyz, mol, sdf, png, png_transparent, glb, mp4, gif, obj or stl');
+  },
+
+  ask_retrosynthesis_options: async (a) => {
+    const r = await askRetroOptions(str(a.target_name).trim(), 50_000);
+    if (r === 'waiting') return 'The user has not answered yet; the question is still open in Clausto. Call ask_retrosynthesis_options again to keep waiting, or ask them in the chat.';
+    if (r.kind === 'cancelled') return 'The user closed the question without choosing. Ask in the chat what they need, or show the route with output "scheme".';
+    const o = r.options;
+    return `The user chose: ${describeOptions(o)}.\nshow_retrosynthesis uses this unless you pass other values (as arguments: output "${o.output}", ready_to_run ${o.ready}, program "${o.program}", level "${o.level}", solvent "${o.solvent}", cores ${o.cores}, memory_gb ${o.memoryGB}, ts_guesses ${o.ts}, open_in_tabs ${o.open}).`;
+  },
+
+  show_retrosynthesis: async (a) => {
+    const retro = useRetro.getState();
+    const options = optionsFromArgs(a, retro.answered ?? retro.options);
+    if (!a.target || typeof a.target !== 'object') throw new Error('target must be { smiles, name }');
+    if (!Array.isArray(a.steps) || !a.steps.length) throw new Error('steps must be a list of at least one step');
+    const route = { target: a.target, steps: a.steps, ...(typeof a.title === 'string' && a.title.trim() && { title: a.title.trim() }) } as RetroRoute;
+    const shown = await showRoute(route, options);
+    const { checked } = shown;
+    const lines: string[] = [];
+    lines.push(`The route is open in Clausto's route window (${describeOptions(options)}).`);
+    lines.push('', 'Compounds:', ...checked.compounds.map((c) => `- ${c.number !== null ? `${c.number}: ` : ''}${c.name} (${c.formula}${c.charge ? `, charge ${c.charge}` : ''}${c.multiplicity !== 1 ? `, multiplicity ${c.multiplicity}` : ''}), ${c.role}`));
+    lines.push('', (await chemistryModules()).chem.describeRoute(checked));
+    if (checked.warnings.length) lines.push('', 'Warnings (fix and call again):', ...checked.warnings.map((w) => `- ${w}`));
+    if (options.output !== 'scheme') {
+      const built = await buildRouteFiles(shown);
+      const n = (dir: string) => built.files.filter((f) => f.name.includes(`/${dir}/`)).length;
+      lines.push('', `Files: ${n('structures')} structures${n('inputs') ? `, ${n('inputs')} inputs` : ''}, ${((n) => (options.ready ? `${n} transition-state search${n === 1 ? '' : 'es'}` : `the two ends of ${n} step${n === 1 ? '' : 's'} for a transition-state search`))(built.ts.filter((t) => t.written).length)}, README${options.ready ? ', reaction_energies.py' : ''}, route.json.`);
+      for (const t of built.ts) lines.push(`- Step ${t.step}: ${t.written ? `${options.ready ? 'TS search' : 'both ends for a TS search'} written (forms ${t.formed?.join(', ') || 'nothing'}; breaks ${t.broken?.join(', ') || 'nothing'}).${t.why ? ` ${t.why}` : ''}` : `no TS search: ${t.why}.`}`);
+      lines.push(...built.notes.map((x) => `- ${x}`));
+      if (options.open) lines.push(`Opened ${await openRouteCompounds(useRetro.getState().shown ?? shown)} compounds in tabs.`);
+    }
+    if (a.save === true) lines.push(await saveRouteZip(useRetro.getState().shown ?? shown));
+    else lines.push('', 'The user saves the scheme (SVG, PNG) and everything (.zip) from the route window; it also shows the route backwards, as the retrosynthetic analysis.');
+    const scheme = await drawScheme(checked, { view: 'synthesis' });
+    const png = await svgToPng(scheme.svg, Math.min(1.5, 1400 / scheme.width));
+    return [
+      { type: 'image', data: await blobToBase64(png), mimeType: 'image/png' },
+      { type: 'text', text: lines.join('\n') },
+    ];
   },
 
   undo: (a) => {

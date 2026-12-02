@@ -16,6 +16,7 @@ const EXAMPLES = [
   'Animate the strongest IR vibration of the open Gaussian output and save it as an MP4 for PowerPoint.',
   'Set up a B3LYP/def2-TZVP opt freq job for this molecule in Clausto and save the .gjf.',
   'Make a keyframe animation in Clausto where the molecule spins once, then export it as a .glb.',
+  'Plan a retrosynthesis of the molecule open in Clausto, with the scheme and files to check each step.',
 ];
 
 /** Where the Claude Code command expects clausto-connector.cjs; in the desktop app, the exact path it was saved to. */

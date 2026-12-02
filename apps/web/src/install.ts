@@ -5,6 +5,8 @@ import { isDesktop, receiveOpenedFiles } from './desktop';
 import { openCube } from './cube';
 import { openFchk } from './checkpoint';
 import { showCrystal } from './CrystalDialog';
+import { parseRoute, showRoute } from './retro/engine';
+import { useRetro } from './retro/retroStore';
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -24,6 +26,13 @@ export function openText(name: string, text: string): boolean {
         `${name} is an ORCA output, and Clausto reads Gaussian output. ORCA writes the geometry next to it: open ${name.replace(/\.out$/i, '')}.xyz for the final structure, or ${name.replace(/\.out$/i, '')}_trj.xyz for the whole optimization.`,
       );
       return false;
+    }
+    if (/\.json$/i.test(name)) {
+      // a synthesis route saved from the route window (route.json in its .zip)
+      const route = parseRoute(text);
+      if (!route) throw new Error('this .json is not a synthesis route saved by Clausto');
+      void showRoute(route, useRetro.getState().options).catch((e) => st.say(`Could not open ${name}: ${(e as Error).message}`));
+      return true;
     }
     if (/\.(log|out)$/i.test(name)) st.loadLog(parseGaussianLog(text), name);
     else if (/\.cub(e)?$/i.test(name)) openCube(name, text);

@@ -64,6 +64,7 @@ await page.keyboard.press('Escape');
 
 r = await call('get_scene');
 check('get_scene describes the open molecule', /C9H8O4/.test(r.text) && /^1 C /m.test(r.text) && /Bonds/.test(r.text), r.text.split('\n')[0]);
+check('get_scene gives the SMILES of the open molecule, for a retrosynthesis to start from', /^SMILES \(from the bonds and the 3D structure\): CC\(Oc1ccccc1C\(O\)=O\)=O$/m.test(r.text), (/^SMILES.*$/m.exec(r.text) ?? [''])[0]);
 
 r = await call('new_molecule', { name: 'propanol' });
 r = await call('add_atom', { element: 'C' });
@@ -162,6 +163,38 @@ r = await call('get_scene', { include_atoms: false });
 check('get_scene mentions the surface', /Surface: LUMO \(MO 2\) from h2\.fchk at ±0\.050/.test(r.text), (/^Surface: .*$/m.exec(r.text) ?? [''])[0]);
 const [show] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), call('export', { kind: 'glb', source: 'orbital', spin_seconds: 1, grow_seconds: 1 })]);
 check('export glb of an orbital show (turn, the LUMO grows, turn)', show.suggestedFilename() === 'h2-orbital-show.glb', show.suggestedFilename());
+// Retrosynthesis: the SMILES of what is drawn, the questions window, the route window and its .zip
+const asking = call('ask_retrosynthesis_options', { target_name: 'N-methylacetamide' });
+await page.locator('#retro-ask').waitFor({ timeout: 15000 });
+await page.click('#retro-output-both');
+await page.click('#retro-ready-yes');
+await page.click('#retro-go');
+r = await asking;
+check('ask_retrosynthesis_options asks in Clausto and hands back the answer', /^The user chose: Scheme and XYZ files; inputs ready to run for Gaussian/.test(r.text), r.text.split('\n')[0]);
+r = await call('show_retrosynthesis', {
+  target: { smiles: 'CC(=O)NC', name: 'N-methylacetamide' },
+  steps: [
+    {
+      reactants: [{ smiles: 'CC(=O)Cl', name: 'acetyl chloride' }, { smiles: 'CN', name: 'methylamine' }],
+      products: [{ smiles: 'CC(=O)NC' }, { smiles: 'Cl' }],
+      reagents: 'Et3N',
+      conditions: 'CH2Cl2, 0 °C',
+      mapped: '[CH3:1][C:2](=[O:3])[Cl:4].[NH2:5][CH3:6]>>[CH3:1][C:2](=[O:3])[NH:5][CH3:6].[ClH:4]',
+    },
+  ],
+});
+check(
+  'show_retrosynthesis draws and numbers the route, writes its files and returns a picture',
+  !r.isError && r.image?.mimeType === 'image/png' && /- 1: acetyl chloride/.test(r.text) && /- 3: N-methylacetamide \(C3H7NO\), target/.test(r.text) && /Files: 4 structures, 4 inputs, 1 transition-state search,/.test(r.text),
+  r.text.split('\n').find((l) => l.startsWith('Files')) ?? r.text.slice(0, 120),
+);
+await page.locator('#retro-scheme .retro-svg > svg').waitFor({ timeout: 15000 });
+if (outDir) await page.screenshot({ path: join(outDir, 'claude-retrosynthesis.png') });
+const [routeZip] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('#retro-save')]);
+check('the route window saves the scheme and files as one .zip', routeZip.suggestedFilename() === 'N-methylacetamide-route.zip', routeZip.suggestedFilename());
+r = await call('show_retrosynthesis', { target: { smiles: 'CC(' }, steps: [{ reactants: [{ smiles: 'C1CC' }], products: [{ smiles: 'CC' }] }] });
+check('show_retrosynthesis lists the SMILES it cannot read', r.isError && /step 1, reactant 1: "C1CC"/.test(r.text), r.text.slice(0, 160));
+await page.keyboard.press('Escape');
 check('no page errors', errors.length === 0, errors.join(' | '));
 
 await client.close();

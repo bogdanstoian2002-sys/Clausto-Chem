@@ -16,6 +16,16 @@ export interface ToolDef {
 }
 
 const atoms = (description: string) => ({ type: 'array', items: { type: 'integer', minimum: 1 }, description });
+const species = {
+  type: 'object',
+  properties: {
+    smiles: { type: 'string', description: 'SMILES (stereochemistry with @/@@ and / \\ where it matters)' },
+    name: { type: 'string', description: 'Name as in a paper, e.g. "4-bromobenzaldehyde"' },
+    count: { type: 'integer', minimum: 1, description: 'Stoichiometric number in the balanced step (default 1)' },
+    draw: { type: 'boolean', description: 'Draw it as a structure (default: true for reactants and the main product, false for by-products)' },
+  },
+  required: ['smiles'],
+};
 const vec3 = (description: string) => ({ type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description });
 
 export const GEOMETRIES = ['tetrahedral', 'trigonal', 'linear', 'bent', 'pyramidal', 'square', 'tbp', 'octahedral', 'single', 'atom'] as const;
@@ -323,6 +333,57 @@ export const TOOLS: ToolDef[] = [
         exclude_elements: { type: 'array', items: { type: 'string' }, description: 'Leave these elements out (default: the hidden ones)' },
       },
       required: ['kind'],
+    },
+    slow: true,
+  },
+  {
+    name: 'ask_retrosynthesis_options',
+    title: 'Ask what the retrosynthesis should give',
+    description:
+      'Before drawing a retrosynthesis: opens a window in Clausto asking the user what they need (the reaction scheme only, the XYZ files only, or both), whether the files should be ready to run (Link 0, route line, charge and multiplicity, for Gaussian or ORCA, with method, solvent, cores, memory and transition-state searches) and whether to open the compounds in tabs. Waits up to about 50 s; if the answer is not in yet, call it again to keep waiting (the window stays open). show_retrosynthesis then uses the answer.',
+    inputSchema: { type: 'object', properties: { target_name: { type: 'string', description: 'The molecule, as the window should name it (e.g. "lidocaine")' } } },
+    slow: true,
+  },
+  {
+    name: 'show_retrosynthesis',
+    title: 'Show a synthesis route',
+    description:
+      'Draw a synthesis route in Clausto as a journal-style scheme (2D structures, bold compound numbers, reagents over the arrows, conditions and yield under them; the window also shows it backwards as the retrosynthetic analysis) and write its files: an .xyz of every compound and, when ready to run, an opt+freq input for every compound, a transition-state search for every step that has an atom map (reactants placed where they react), a script that prints each step\'s ΔG and ΔG‡ from the outputs, and a README. Steps go in the order they are run and the last makes the target. Balance every step (by-products such as water or HCl as extra products; reagents that give atoms as reactants, with draw false to name them only over the arrow): an unbalanced step cannot be calculated and comes back as a warning. Returns the numbering, the warnings and a picture of the scheme to check. Read get_guide (Retrosynthesis) first.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target: { ...species, description: 'The molecule the route makes' },
+        steps: {
+          type: 'array',
+          minItems: 1,
+          description: 'In the order they are run',
+          items: {
+            type: 'object',
+            properties: {
+              reactants: { type: 'array', items: species, minItems: 1, description: 'What reacts, the compound carried on from the previous step included' },
+              products: { type: 'array', items: species, minItems: 1, description: 'The main product first, then by-products (drawn only with draw true)' },
+              reagents: { type: 'string', description: 'Over the arrow: reagents, catalysts, solvent, e.g. "Pd(PPh3)4, K2CO3". Formulas get their subscripts.' },
+              conditions: { type: 'string', description: 'Under the arrow, e.g. "dioxane/H2O, 90 °C, 12 h"' },
+              yield: { type: 'string', description: 'e.g. "85%" (a literature yield; leave it out rather than guess)' },
+              name: { type: 'string', description: 'The reaction, e.g. "Suzuki coupling"; labels the disconnection in the retrosynthetic view' },
+              mapped: { type: 'string', description: 'The balanced step as an atom-mapped reaction SMILES, every heavy atom numbered the same on both sides, e.g. "[CH3:1][C:2](=[O:3])[Cl:4].[NH2:5][CH3:6]>>[CH3:1][C:2](=[O:3])[NH:5][CH3:6].[ClH:4]". Needed for the step\'s transition-state search.' },
+            },
+            required: ['reactants', 'products'],
+          },
+        },
+        title: { type: 'string', description: 'Caption after "Scheme 1." (default "Synthesis of <target> (n).")' },
+        output: { type: 'string', enum: ['scheme', 'xyz', 'both'], description: 'Default: what the user answered in ask_retrosynthesis_options' },
+        ready_to_run: { type: 'boolean', description: 'Write inputs with every calculation line (default: the user\'s answer)' },
+        program: { type: 'string', enum: ['gaussian', 'orca'] },
+        level: { type: 'string', description: 'Method: pm7, b3lyp, b3lyp-d3 (B3LYP-D3(BJ)/6-31G(d), the default), def2svp, wb97xd, m062x, cam or mp2' },
+        solvent: { type: 'string', description: '"" for the gas phase, or Water, Methanol, Ethanol, Acetonitrile, DiMethylSulfoxide, Dichloromethane, Chloroform, TetraHydroFuran, Toluene, n-Hexane (SMD)' },
+        cores: { type: 'integer', minimum: 1, maximum: 256 },
+        memory_gb: { type: 'integer', minimum: 1, maximum: 2048 },
+        ts_guesses: { type: 'boolean', description: 'Transition-state searches for the steps with an atom map (default true)' },
+        open_in_tabs: { type: 'boolean', description: 'Open every numbered compound in its own tab' },
+        save: { type: 'boolean', description: 'Also save the .zip to the user\'s computer now (otherwise they press Save all in the window)' },
+      },
+      required: ['target', 'steps'],
     },
     slow: true,
   },
