@@ -1,5 +1,5 @@
 // End-to-end smoke test: builds nothing, expects `pnpm build` to have run. Usage: node apps/web/e2e/smoke.mjs [outDir]
-import { chromium } from 'playwright';
+import { chromium, devices } from 'playwright';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, dirname } from 'node:path';
@@ -2731,6 +2731,54 @@ check('installable: manifest with icons and an active service worker', pwa.name 
     `${lastLabel} + ${nextLesson} → ${nowLesson} | ticked ${ticked.join(',')} | ${animTitle} on ${panelTab} | closed ${closed}, window again ${reopened} | ORCA window closed: Show it again ${offered}, back ${shownAgain} | ${tErrors.join(' ')}`,
   );
   await tp.close();
+}
+// a phone gets the phone layout by the device itself: upright, on its side, and not a tablet; Settings can override it
+{
+  const look = async (dev) => {
+    const ctx = await browser.newContext(dev);
+    const pg = await ctx.newPage();
+    const errs = [];
+    pg.on('pageerror', (e) => errs.push(e.message));
+    await pg.goto(`http://localhost:${port}/`);
+    await pg.waitForFunction(() => window.clausto?.getState().mol.atoms.length > 0);
+    await pg.waitForTimeout(300);
+    const at = () =>
+      pg.evaluate(() => {
+        const box = (sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r && r.width > 0 ? { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } : null; };
+        return { phone: document.documentElement.hasAttribute('data-phone'), wide: document.documentElement.scrollWidth - innerWidth, W: innerWidth, side: !!box('aside[data-tour="side-panel"]'), panels: box('button[aria-label="Panels"]'), rail: box('nav[aria-label="Tools"]'), stage: box('.stage') };
+      });
+    return { ctx, pg, errs, at };
+  };
+  const up = await look(devices['iPhone 13']);
+  const u = await up.at();
+  // the panel opens from the bottom
+  await up.pg.locator('button[aria-label="Panels"]').tap();
+  const drawer = await up.pg.waitForSelector('[role="dialog"] [role="tab"]', { timeout: 5000 }).then(() => true).catch(() => false);
+  check(
+    'phone: an upright phone gets the phone layout with nothing sticking out sideways, and the panel opens from the bottom',
+    u.phone && u.wide <= 0 && !u.side && !!u.panels && u.panels.x + u.panels.w <= u.W && u.stage?.w === u.W && drawer && up.errs.length === 0,
+    JSON.stringify(u) + ` · drawer ${drawer} ${up.errs.join(' ')}`,
+  );
+  // Settings › Layout › Computer turns the phone layout off (this phone is narrow, so the width rules keep it phone-like), Automatic brings it back
+  await up.pg.keyboard.press('Escape');
+  await up.pg.waitForTimeout(300);
+  await up.pg.locator('#settings-button').tap();
+  await up.pg.locator('#layout-choice [aria-label="Computer layout"]').tap();
+  const off = await up.pg.evaluate(() => document.documentElement.hasAttribute('data-phone'));
+  await up.pg.locator('#layout-choice [aria-label="Automatic layout"]').tap();
+  const on = await up.pg.evaluate(() => document.documentElement.hasAttribute('data-phone'));
+  await up.ctx.close();
+  const side = await look(devices['iPhone 13 landscape']);
+  const l = await side.at();
+  await side.ctx.close();
+  const tab = await look(devices['iPad Pro 11']);
+  const t = await tab.at();
+  await tab.ctx.close();
+  check(
+    'phone: on its side it keeps the phone layout (tools down the left, no side panel), a tablet keeps the computer one, and Settings can turn it off',
+    l.phone && l.wide <= 0 && !l.side && !!l.panels && l.rail && l.rail.h > l.rail.w && l.stage && l.stage.h > 240 && !t.phone && t.side && !off && on,
+    `side: ${JSON.stringify(l)} · tablet: ${JSON.stringify(t)} · Computer ${off ? 'still phone' : 'off'}, Automatic ${on ? 'phone again' : 'off'}`,
+  );
 }
 // Embed mode for iframes
 const embedPage = await browser.newPage();

@@ -60,6 +60,7 @@ import { showWeakContacts } from './weakContacts';
 import { WhatMoves } from './WhatMoves';
 import { SettingsButton } from './SettingsButton';
 import { useTheme } from './theme';
+import { usePhoneLayout } from './device';
 import { copy } from './clipboard';
 import { isDesktop, showInFolder } from './desktop';
 import { FolderPanel, useFolder, useFolderPicker } from './Folder';
@@ -191,15 +192,15 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
   const hasAtoms = !!s.mol.atoms.length;
   const save = saveAs;
   return (
-    <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-card/80 px-2.5 backdrop-blur [grid-area:tb]">
-      <div className="mr-1 flex items-center gap-2 pl-1 font-semibold tracking-tight text-primary">
+    <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-card/80 px-2.5 backdrop-blur [grid-area:tb] max-sm:gap-0.5 max-sm:px-1.5">
+      <div className="mr-1 flex items-center gap-2 pl-1 font-semibold tracking-tight text-primary max-sm:mr-0">
         <Logo />
         {/* on a phone the logo says it: the top bar needs the room for its buttons */}
         <h1 className="text-foreground max-sm:sr-only">Clausto</h1>
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" className="text-[13px]" data-tour="file-menu">
+          <Button variant="ghost" size="sm" className="text-[13px] max-sm:px-2" data-tour="file-menu">
             File <ChevronDownIcon className="size-3.5! opacity-60" />
           </Button>
         </DropdownMenuTrigger>
@@ -275,7 +276,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
       </DropdownMenu>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" className="text-[13px]">
+          <Button variant="ghost" size="sm" className="text-[13px] max-sm:px-2">
             View <ChevronDownIcon className="size-3.5! opacity-60" />
           </Button>
         </DropdownMenuTrigger>
@@ -304,7 +305,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
           Open folder
         </Button>
       </Tip>
-      <div className="mx-1 h-5 w-px bg-border" />
+      <div className="mx-1 h-5 w-px bg-border max-sm:hidden" />
       <Tip label="Undo" shortcut="Ctrl Z" side="bottom">
         <Button variant="ghost" size="icon-sm" onClick={s.undo} disabled={!s.canUndo} aria-label="Undo">
           <Undo2Icon />
@@ -326,7 +327,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
         <kbd className="shrink-0 rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">{keys('Ctrl F')}</kbd>
       </button>
 
-      <div className="ml-auto flex items-center gap-1 md:ml-0">
+      <div className="ml-auto flex items-center gap-1 md:ml-0 max-sm:gap-0">
         <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onSearch} aria-label="Search">
           <SearchIcon />
         </Button>
@@ -399,7 +400,7 @@ function ToolRail() {
     <nav
       ref={nav}
       className={cn(
-        'flex flex-col items-center gap-1 border-r border-border bg-card/60 px-1.5 py-2 [grid-area:rail] max-md:flex-row max-md:gap-0.5 max-md:overflow-x-auto max-md:border-r-0 max-md:border-b',
+        'rail flex flex-col items-center gap-1 border-r border-border bg-card/60 px-1.5 py-2 [grid-area:rail] max-md:flex-row max-md:gap-0.5 max-md:overflow-x-auto max-md:border-r-0 max-md:border-b',
         more && 'max-md:[mask-image:linear-gradient(to_right,#000_calc(100%-32px),transparent)]',
       )}
       aria-label="Tools"
@@ -436,7 +437,7 @@ function ToolRail() {
       <RailButton label="Bond: click two atoms; F cycles single, double, triple, aromatic, dative, none" on={s.tool === 'bond'} onClick={() => s.setTool('bond')}>
         <Link2Icon />
       </RailButton>
-      <div className="my-1 h-px w-6 shrink-0 bg-border max-md:mx-1 max-md:my-0 max-md:h-6 max-md:w-px" />
+      <div className="rail-sep my-1 h-px w-6 shrink-0 bg-border max-md:mx-1 max-md:my-0 max-md:h-6 max-md:w-px" />
       <RailButton label="Move (then X/Y/Z to lock an axis)" shortcut="G" onClick={() => startTransform('grab')}>
         <MoveIcon />
       </RailButton>
@@ -452,7 +453,7 @@ function ToolRail() {
       <RailButton label="Delete selected" shortcut="X" onClick={s.deleteSelected} disabled={!s.selection.length}>
         <Trash2Icon />
       </RailButton>
-      <div className="my-1 h-px w-6 shrink-0 bg-border max-md:mx-1 max-md:my-0 max-md:h-6 max-md:w-px" />
+      <div className="rail-sep my-1 h-px w-6 shrink-0 bg-border max-md:mx-1 max-md:my-0 max-md:h-6 max-md:w-px" />
       <Tip label="Broom: clean up the geometry with a force field (MMFF94s / UFF). Frozen atoms stay put.">
         <Button size="icon" aria-label="Clean (broom)" className={cn('shrink-0 bg-primary/15 text-primary hover:bg-primary/25', s.busy && 'animate-pulse')} onClick={() => s.runBroom()} disabled={s.busy || s.mol.atoms.length < 2}>
           <WandSparklesIcon />
@@ -1206,18 +1207,6 @@ function EmbedShell() {
   return <EmbedApp />;
 }
 
-function useIsNarrow() {
-  const q = '(max-width: 767px)';
-  const [narrow, setNarrow] = useState(() => typeof matchMedia !== 'undefined' && matchMedia(q).matches);
-  useEffect(() => {
-    const m = matchMedia(q);
-    const on = () => setNarrow(m.matches);
-    m.addEventListener('change', on);
-    return () => m.removeEventListener('change', on);
-  }, []);
-  return narrow;
-}
-
 /** The side panel: Build / Results / Animate tabs instead of one long scroll. */
 function SidePanel({ tab, setTab, canHide = false }: { tab: string; setTab: (t: string) => void; canHide?: boolean }) {
   const log = useEditor((s) => s.log);
@@ -1313,7 +1302,7 @@ function FullApp() {
     return () => window.removeEventListener('clausto:side-tab', show);
   }, []);
   const [drawer, setDrawer] = useState(false);
-  const narrow = useIsNarrow();
+  const narrow = usePhoneLayout();
   const side = useSidePanel();
   const sideCol = narrow ? undefined : sideColumn(side);
   useEffect(() => {

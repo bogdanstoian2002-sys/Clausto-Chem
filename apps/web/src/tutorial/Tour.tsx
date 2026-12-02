@@ -2,6 +2,7 @@ import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState 
 import { createPortal } from 'react-dom';
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, GraduationCapIcon, LayoutGridIcon, SparklesIcon, XIcon } from 'lucide-react';
 import { STEPS, type TourStep } from './steps';
+import { useDevice } from '../device';
 import { LESSONS } from './lessons';
 import { startLesson, useTour, visible } from './tourStore';
 
@@ -95,6 +96,7 @@ export function Tour() {
   const [cardSize, setCardSize] = useState({ w: 360, h: 260 });
   const [view, setView] = useState({ w: typeof window === 'undefined' ? 1280 : window.innerWidth, h: typeof window === 'undefined' ? 800 : window.innerHeight });
   const [busy, setBusy] = useState(false);
+  const phone = useDevice((s) => s.phone);
   const [done, setDone] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   const auto = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -194,7 +196,7 @@ export function Tour() {
   const last = at === steps.length - 1;
   const next = LESSONS[LESSONS.findIndex((l) => l.id === lesson.id) + 1];
   const finish = () => set({ open: false, index: 0, seen: [...new Set([...seen, ...steps.map((s) => s.id)])] });
-  const narrow = view.w < 640;
+  const narrow = view.w < 640 || phone;
   const pos = narrow ? { left: 8, top: view.h - cardSize.h - 8 } : placeCard(target, step.side, cardSize.w, cardSize.h, view.w, view.h);
   const pad = 6;
 

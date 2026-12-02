@@ -36,9 +36,9 @@ export function Viewport({ background: forced, autoRotate = false, gizmo = true 
   );
 }
 
-/** Axis gizmo: bottom-left; on narrow views (a phone, half of a split screen) above the bottom toolbar. */
+/** Axis gizmo: bottom-left; on narrow or short views (a phone, one on its side, half of a split screen) above the bottom toolbar. */
 function AxisGizmo() {
-  const narrow = useThree((s) => s.size.width < 640);
+  const narrow = useThree((s) => s.size.width < 640 || s.size.height < 420);
   return (
     <GizmoHelper alignment="bottom-left" margin={narrow ? [46, 112] : [64, 64]}>
       <GizmoViewport axisColors={['#ff3352', '#8bdc00', '#2890ff']} labelColor="#111" />

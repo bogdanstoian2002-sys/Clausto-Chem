@@ -1039,6 +1039,20 @@ export const STEPS: TourStep[] = [
     target: '#hide-panel',
     side: 'left',
   },
+  {
+    id: 'phone-layout',
+    chapter: 'more',
+    title: 'On a phone',
+    text: 'Clausto spots a phone by itself, upright or on its side, and switches to the phone layout: the tools in a row (down the left when the phone is on its side), the 3D view as big as it can be, and the Build, Results and Animate panel coming up from the bottom (the panel button at the top right).\n\n• One finger turns the molecule, two fingers pinch to zoom and slide it, a tap selects an atom.\n• **Settings › Layout** chooses for you: **Phone** or **Computer** whatever the device, or **Automatic** again.',
+    target: '#layout-choice',
+    side: 'bottom',
+    enter: () => {
+      if (!visible('#layout-choice')) press('#settings-button');
+    },
+    leave: () => {
+      if (visible('#layout-choice')) press('#settings-button');
+    },
+  },
 ];
 
 /** The reaction profile sample opens three outputs and the profile dialog; resolves when the diagram is drawn. */

@@ -137,6 +137,7 @@ export const LESSONS: Lesson[] = [
   { id: 'side-by-side', chapter: 'more', title: 'Two structures side by side', about: 'A reactant beside its transition state, in one window', steps: ['side-by-side'] },
   { id: 'compare', chapter: 'more', title: 'Compare two structures', about: 'RMSD, what moved most, and one laid over the other', steps: ['compare'] },
   { id: 'panel', chapter: 'more', title: 'Make room', about: 'Widen, narrow or hide the side panel', steps: ['panel'] },
+  { id: 'phone', chapter: 'more', title: 'On a phone', about: 'The phone layout, switched on by itself, and choosing it yourself', steps: ['phone-layout'] },
 ];
 
 /** The lesson a step belongs to. */

@@ -5,6 +5,40 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * A phone gets the phone layout whatever its width (html[data-phone], set by device.ts): on its side, or a big one,
+ * it is wider than the breakpoints. So the narrow-screen variants also apply on a phone, and the wide-screen ones do
+ * not. Largest first: a narrower variant comes later in the stylesheet and wins, as with Tailwind's own.
+ */
+@custom-variant max-xl {
+  @media (width < 80rem) { @slot; }
+  &:where([data-phone] *) { @slot; }
+}
+@custom-variant max-lg {
+  @media (width < 64rem) { @slot; }
+  &:where([data-phone] *) { @slot; }
+}
+@custom-variant max-md {
+  @media (width < 48rem) { @slot; }
+  &:where([data-phone] *) { @slot; }
+}
+@custom-variant max-sm {
+  @media (width < 40rem) { @slot; }
+  &:where([data-phone] *) { @slot; }
+}
+@custom-variant sm {
+  @media (width >= 40rem) { &:where(:not([data-phone] *)) { @slot; } }
+}
+@custom-variant md {
+  @media (width >= 48rem) { &:where(:not([data-phone] *)) { @slot; } }
+}
+@custom-variant lg {
+  @media (width >= 64rem) { &:where(:not([data-phone] *)) { @slot; } }
+}
+@custom-variant xl {
+  @media (width >= 80rem) { &:where(:not([data-phone] *)) { @slot; } }
+}
+
 /* shadcn/ui tokens (zinc + Clausto amber). Dark first: the 3D view reads best on dark. */
 :root {
   --radius: 0.6rem;
@@ -152,6 +186,7 @@ html body { background: var(--background); color: var(--foreground); font-family
 :root { --side-w: 340px; }
 @media (max-width: 1023px) { :root { --side-w: 300px; } }
 @media (max-width: 767px) { :root { --side-w: 0px; } }
+:root[data-phone] { --side-w: 0px; }
 
 .muted { color: var(--muted-foreground); }
 .small { font-size: 12px; }
@@ -352,6 +387,8 @@ button.broom { font-weight: 600; }
 .volume-panel input[type=checkbox] { accent-color: var(--primary); }
 .mo-progress progress { width: 100%; height: 4px; accent-color: var(--primary); }
 @media (max-width: 767px) { .volume-panel { width: 190px; top: 6px; left: 6px; } .mo-ladder { max-height: 130px; } }
+[data-phone] .volume-panel { width: 190px; top: 6px; left: 6px; }
+[data-phone] .mo-ladder { max-height: 130px; }
 
 /* reaction energy profile */
 .profile-state { border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
@@ -444,6 +481,17 @@ body[data-resizing] canvas { pointer-events: none; }
   .stage { flex-direction: column; }
   .split-pane { width: auto; height: 45%; min-width: 0; border-left: none; border-top: 1px solid var(--border); }
 }
+[data-phone] .stage { flex-direction: column; }
+
+/* a phone on its side: the tools go back to a column on the left and the status line goes, so the view keeps its height */
+@media (orientation: landscape) {
+  [data-phone] .app { grid-template-areas: 'tb tb' 'rail tabs' 'rail stage'; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
+  [data-phone] .app > .status { display: none; }
+  [data-phone] .app > .stage { min-height: 0; }
+  [data-phone] .rail { flex-direction: column; gap: 2px; overflow-x: hidden; overflow-y: auto; border-right: 1px solid var(--border); border-bottom: none; mask-image: none; }
+  [data-phone] .rail-sep { margin: 4px 0; width: 24px; height: 1px; }
+}
+[data-phone] .split-pane { width: auto; height: 45%; min-width: 0; border-left: none; border-top: 1px solid var(--border); }
 
 /* the tutorial: a card that explains one thing, and a lit-up hole around it; nothing underneath is blocked */
 .tour { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
@@ -492,8 +540,8 @@ body[data-resizing] canvas { pointer-events: none; }
 
 /* the Tutorials window: every lesson as a card with a few seconds of the app doing it */
 .tutorials-head { display: flex; align-items: flex-end; gap: 12px; padding: 18px 48px 0 20px; flex-wrap: wrap; cursor: grab; }
-.tutorials-search { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--muted-foreground); }
-.tutorials-search input { width: 190px; border: none; outline: none; background: none; color: var(--foreground); font-size: 13px; }
+.tutorials-search { display: flex; flex: 0 1 230px; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--muted-foreground); }
+.tutorials-search input { width: 100%; min-width: 0; border: none; outline: none; background: none; color: var(--foreground); font-size: 13px; }
 .tutorials-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 20px 20px; display: grid; gap: 18px; align-content: start; }
 .tutorials-body h3 { margin: 0 0 8px; font-size: 11.5px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--primary); }
 .lesson-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }

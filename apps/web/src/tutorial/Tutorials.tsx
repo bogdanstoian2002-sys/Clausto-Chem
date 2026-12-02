@@ -70,7 +70,7 @@ export function Tutorials() {
     <Dialog open={open} onOpenChange={(o) => set({ gallery: o })}>
       <DialogContent className="tutorials flex h-[90vh] w-[96vw] max-w-[1180px] flex-col gap-3 overflow-hidden p-0" aria-describedby="tutorials-desc">
         <div className="tutorials-head" data-drag-handle="">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[240px] flex-1 basis-[320px]">
             <DialogTitle className="flex items-center gap-2">
               <GraduationCapIcon className="size-4 text-primary" /> Tutorials
             </DialogTitle>
