@@ -2674,11 +2674,15 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   const galleryClosed = (await tp.locator('.tutorials').count()) === 0;
   const head = await tp.locator('.tour-chapter').innerText();
   const emptyStep = await title();
-  const spotOnPlus = await tp.evaluate(() => {
-    const s = document.querySelector('.tour-spot')?.getBoundingClientRect();
-    const t = document.querySelector('button[aria-label="New tab"]')?.getBoundingClientRect();
-    return !!s && !!t && s.left <= t.left && s.right >= t.right && s.top <= t.top && s.bottom >= t.bottom;
-  });
+  // the spot follows its target frame by frame and glides there, so on a slow machine it can take a moment to arrive
+  const spotOnPlus = await tp
+    .waitForFunction(() => {
+      const s = document.querySelector('.tour-spot')?.getBoundingClientRect();
+      const t = document.querySelector('button[aria-label="New tab"]')?.getBoundingClientRect();
+      return !!s && !!t && s.left <= t.left && s.right >= t.right && s.top <= t.top && s.bottom >= t.bottom;
+    }, null, { timeout: 3000 })
+    .then(() => true)
+    .catch(() => false);
   const titles = [];
   for (let k = 0; k < 4; k++) {
     const before = await title();
