@@ -13,11 +13,14 @@ import { openSmiles } from '../SmilesDialog';
 import { RESULT_SAMPLES, openResultSample } from '../samples';
 import { choose, press, showSample, showSideTab, visible, waitFor } from './tourStore';
 
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 /**
  * The tutorial, step by step. Each step points at one thing on the screen (`target`, a CSS selector), explains it,
  * and may ask for one action (`task`, finished when `done()` is true) that **Do it for me** can also do (`doIt`).
  *
- * Keep it up to date: a new feature gets a step (or a line in a step) in the chapter where a newcomer meets it.
+ * Keep it up to date: a new feature gets a step (or a line in a step), and the step goes into a lesson in lessons.ts
+ * (a lesson of its own for a feature of its own).
  * Text: paragraphs split by a blank line, "• " starts a list item, **bold**, `code`.
  */
 export interface TourStep {
@@ -42,12 +45,11 @@ export interface TourStep {
 export interface TourChapter {
   id: string;
   title: string;
-  /** One line for the chapter list. */
+  /** One line about the section. */
   about: string;
 }
 
 export const CHAPTERS: TourChapter[] = [
-  { id: 'start', title: 'Welcome', about: 'How this tutorial works' },
   { id: 'build', title: 'Build a molecule', about: 'An empty sheet, the builder, a benzene ring, looking around' },
   { id: 'clean', title: 'Clean it up', about: 'The broom: a quick force-field tidy-up before the real optimization, and the conformers a flexible molecule folds into' },
   { id: 'calc', title: 'Set up a calculation', about: 'The Gaussian input, the calculation guide, methods and basis sets' },
@@ -78,13 +80,6 @@ const closeDialog = () => {
 };
 
 export const STEPS: TourStep[] = [
-  // ---------- welcome ----------
-  {
-    id: 'welcome',
-    chapter: 'start',
-    title: 'Welcome to Clausto',
-    text: 'This tutorial walks through a whole computational chemistry project: **build** a molecule, **tidy** it, **set up** a Gaussian calculation, **read** the results and **animate** them. No experience needed.\n\nWhat to press is lit up in orange. Press it yourself, or use **Do it for me**. **Next** and **Back** move between steps, and **Chapters** jumps to any part, so skip what you know.\n\nLeave at any time with ✕; **Tutorial** in the top bar (or File › Tutorial) brings you back where you were.',
-  },
   // ---------- build ----------
   {
     id: 'new-tab',
@@ -117,7 +112,22 @@ export const STEPS: TourStep[] = [
     side: 'right',
     task: 'Choose Benzene',
     done: () => ed().addType === 'frag:Benzene',
-    doIt: { label: 'Pick it for me', run: () => ed().setAddType('frag:Benzene') },
+    doIt: {
+      label: 'Pick it for me',
+      // the way a user would (Fragments, Rings, Benzene), so the builder closes and the view is free again
+      run: async () => {
+        const pop = visible('[aria-label="Builder: elements, geometries and fragments"]');
+        if (!pop) return ed().setAddType('frag:Benzene');
+        const tab = [...pop.querySelectorAll('[role="tab"]')].find((t) => t.textContent?.includes('Fragments'));
+        if (tab?.getAttribute('aria-selected') !== 'true') tab?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+        await pause(400);
+        [...pop.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim() === 'Rings')?.click();
+        await pause(400);
+        const card = pop.querySelector<HTMLElement>('button[title^="Benzene:"]');
+        if (card) card.click();
+        else ed().setAddType('frag:Benzene');
+      },
+    },
   },
   {
     id: 'place-benzene',
@@ -164,7 +174,7 @@ export const STEPS: TourStep[] = [
     id: 'build-panel',
     chapter: 'build',
     title: 'The Build panel',
-    text: 'On the right, **Build** shows what you made:\n• **Outliner**: molecules, groups and atoms. The eye hides one, and Ctrl+G groups the selected atoms.\n• **Selection**: click a bond, or Shift+click three or four atoms, to read and type a bond length, angle or dihedral, and pick which side moves.\n• **Gaussian job**: what Gaussian will compute. That is chapter 3.',
+    text: 'On the right, **Build** shows what you made:\n• **Outliner**: molecules, groups and atoms. The eye hides one, and Ctrl+G groups the selected atoms.\n• **Selection**: click a bond, or Shift+click three or four atoms, to read and type a bond length, angle or dihedral, and pick which side moves.\n• **Gaussian job**: what Gaussian will compute. The tutorial *Write a Gaussian input* is about it.',
     target: '[data-tour="side-panel"]',
     side: 'left',
     enter: () => showSideTab('build'),
@@ -179,14 +189,27 @@ export const STEPS: TourStep[] = [
     enter: () => {
       if (!visible('#smiles-body')) openSmiles();
     },
-    leave: () => closeDialog(),
+    leave: () => {
+      if (visible('#smiles-body')) closeDialog();
+    },
+    task: 'Build aspirin from its SMILES',
+    done: () => !visible('#smiles-body') && formulaIs(ed().mol, { C: 9, H: 8, O: 4 }),
+    doIt: {
+      label: 'Build it for me',
+      run: async () => {
+        openSmiles('CC(=O)Oc1ccccc1C(=O)O');
+        await waitFor(() => (visible('#smiles-input') as HTMLInputElement | null)?.value === 'CC(=O)Oc1ccccc1C(=O)O' && !!visible('#smiles-build:not([disabled])'), 3000);
+        press('#smiles-build');
+        await waitFor(() => !visible('#smiles-body'), 20000);
+      },
+    },
   },
   // ---------- clean ----------
   {
     id: 'broom',
     chapter: 'clean',
     title: 'The broom: a quick clean-up',
-    text: 'Structures built by hand have uneven bonds and angles. The **broom** runs a fast **force field** (MMFF94s, or UFF for atoms it does not know) that pulls everything into a sensible shape in about a second.\n\nThis is not a quantum-chemical optimization. It gives Gaussian a good starting guess, so the real optimization (with DFT, next chapter) needs fewer steps and is less likely to wander off.',
+    text: 'Structures built by hand have uneven bonds and angles. The **broom** runs a fast **force field** (MMFF94s, or UFF for atoms it does not know) that pulls everything into a sensible shape in about a second.\n\nThis is not a quantum-chemical optimization. It gives Gaussian a good starting guess, so the real optimization (with DFT: the tutorial *Write a Gaussian input*) needs fewer steps and is less likely to wander off.',
     target: 'button[aria-label="Clean (broom)"]',
     side: 'right',
     enter: () => {
@@ -827,7 +850,7 @@ export const STEPS: TourStep[] = [
     id: 'protein-panel',
     chapter: 'protein',
     title: 'The Protein panel',
-    text: 'This panel appears by itself for a protein or nucleic acid; an ordinary molecule gets the lighter **Region** panel instead (its own chapter further on).\n\nAt the top: the chains and their first and last residue, how many residues are in helices and sheets, and the **charge at pH 7** (Asp and Glu negative, Lys and Arg positive, His neutral, plus the chain ends).\n\n**Show** switches whole classes on and off: the crystal **waters** (hidden to start with, because they are usually in the way), the **ligands**, the **ions**.',
+    text: 'This panel appears by itself for a protein or nucleic acid; an ordinary molecule gets the lighter **Region** panel instead (it has a tutorial of its own).\n\nAt the top: the chains and their first and last residue, how many residues are in helices and sheets, and the **charge at pH 7** (Asp and Glu negative, Lys and Arg positive, His neutral, plus the chain ends).\n\n**Show** switches whole classes on and off: the crystal **waters** (hidden to start with, because they are usually in the way), the **ligands**, the **ions**.',
     target: '#bio-panel',
     side: 'left',
     enter: () => showSideTab('build'),
@@ -1015,14 +1038,6 @@ export const STEPS: TourStep[] = [
     text: 'Drag the left edge of this panel to make it wider (bigger graphs and tables), or hide it with this button; the **Panel** tab on the right edge of the view brings it back.',
     target: '#hide-panel',
     side: 'left',
-  },
-  {
-    id: 'finish',
-    chapter: 'more',
-    title: 'That\'s the tour',
-    text: 'You built a molecule, set up a calculation and read optimizations, transition states, profiles, charges, spectra and orbitals.\n\n• **Tutorial** in the top bar (or File › Tutorial) opens this again; **Chapters** jumps to any part.\n• **?** lists every keyboard shortcut.\n• **Ctrl+F** searches every command, fragment and atom.',
-    target: '[data-tour="tutorial-button"]',
-    side: 'bottom',
   },
 ];
 

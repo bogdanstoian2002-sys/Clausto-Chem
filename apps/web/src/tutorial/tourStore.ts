@@ -4,34 +4,50 @@ import { RESULT_SAMPLES, openResultSample } from '../samples';
 import { useSidePanel } from '../sidePanel';
 import { readJson, writeJson } from '../drag';
 
-/** Where the tutorial is: open or not, and the step shown (kept between visits). */
+/**
+ * Where the tutorial is: the Tutorials window open or not, the lesson being played and its step (kept between
+ * visits), and the steps finished at least once.
+ */
 interface TourState {
+  /** The lesson's card is up. */
   open: boolean;
+  /** The Tutorials window (every lesson, with its clip) is up. */
+  gallery: boolean;
+  /** The lesson being played (a lesson id of lessons.ts). */
+  lesson: string | null;
+  /** The step of that lesson. */
   index: number;
-  /** Steps finished at least once (by id), for the ticks in the chapter list. */
+  /** Steps finished at least once (by id), for the ticks on the lessons. */
   seen: string[];
-  set: (p: Partial<Pick<TourState, 'open' | 'index' | 'seen'>>) => void;
+  set: (p: Partial<Pick<TourState, 'open' | 'gallery' | 'lesson' | 'index' | 'seen'>>) => void;
 }
 
 const KEY = 'clausto.tutorial';
 
 export const useTour = create<TourState>((set, get) => {
-  const saved = readJson<{ index?: number; seen?: string[] }>(KEY);
+  const saved = readJson<{ lesson?: string; index?: number; seen?: string[] }>(KEY);
   return {
     open: false,
+    gallery: false,
+    lesson: typeof saved?.lesson === 'string' ? saved.lesson : null,
     index: typeof saved?.index === 'number' && saved.index >= 0 ? saved.index : 0,
     seen: Array.isArray(saved?.seen) ? saved.seen.filter((x) => typeof x === 'string') : [],
     set: (p) => {
       set(p);
-      const { index, seen } = get();
-      writeJson(KEY, { index, seen });
+      const { lesson, index, seen } = get();
+      writeJson(KEY, { lesson, index, seen });
     },
   };
 });
 
-/** Open the tutorial at a step (index), or where it was left. */
-export function startTutorial(index?: number) {
-  useTour.getState().set({ open: true, ...(index !== undefined ? { index } : {}) });
+/** Show the Tutorials window: every lesson as a card with its clip. */
+export function startTutorial() {
+  useTour.getState().set({ gallery: true });
+}
+
+/** Play one lesson from its first step (or from a step of it). */
+export function startLesson(id: string, index = 0) {
+  useTour.getState().set({ gallery: false, open: true, lesson: id, index });
 }
 
 /** Wait until `test` is true (checked every 100 ms), at most `ms`; resolves with whether it became true. */

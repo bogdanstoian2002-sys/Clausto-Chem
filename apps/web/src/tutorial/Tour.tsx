@@ -1,8 +1,9 @@
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, GraduationCapIcon, ListIcon, SparklesIcon, XIcon } from 'lucide-react';
-import { CHAPTERS, STEPS, type TourStep } from './steps';
-import { useTour, visible } from './tourStore';
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, GraduationCapIcon, LayoutGridIcon, SparklesIcon, XIcon } from 'lucide-react';
+import { STEPS, type TourStep } from './steps';
+import { LESSONS } from './lessons';
+import { startLesson, useTour, visible } from './tourStore';
 
 /** **bold** and `code` inside a line. */
 function inline(text: string): ReactNode[] {
@@ -14,7 +15,7 @@ function inline(text: string): ReactNode[] {
 }
 
 /** Paragraphs (blank line between) and "• " list items. */
-function Rich({ text }: { text: string }) {
+export function Rich({ text }: { text: string }) {
   return (
     <>
       {text.split(/\n\n+/).map((para, k) => {
@@ -75,29 +76,45 @@ function placeCard(t: Box | null, side: TourStep['side'], w: number, h: number, 
   return { left: vw - w - m, top: vh - h - m };
 }
 
+const STEP_BY_ID = new Map(STEPS.map((s) => [s.id, s]));
+
+/** The steps of a lesson, in order. */
+export const lessonSteps = (id: string | null) => (LESSONS.find((l) => l.id === id) ?? LESSONS[0]).steps.map((k) => STEP_BY_ID.get(k)).filter((s): s is TourStep => !!s);
+
 /**
- * The tutorial: a card that explains one thing at a time and a highlight around what it is about. Nothing is blocked:
- * the user can press the highlighted control (or anything else) while the card is up.
+ * A lesson of the tutorial: a card that explains one thing at a time and a highlight around what it is about. Nothing
+ * is blocked: the user can press the highlighted control (or anything else) while the card is up.
  */
 export function Tour() {
-  const { open, index, seen, set } = useTour();
-  const step = STEPS[Math.min(index, STEPS.length - 1)];
+  const { open, lesson: lessonId, index, seen, set } = useTour();
+  const lesson = LESSONS.find((l) => l.id === lessonId) ?? LESSONS[0];
+  const steps = lessonSteps(lesson.id);
+  const at = Math.min(index, steps.length - 1);
+  const step = steps[at];
   const [target, setTarget] = useState<Box | null>(null);
   const [cardSize, setCardSize] = useState({ w: 360, h: 260 });
   const [view, setView] = useState({ w: typeof window === 'undefined' ? 1280 : window.innerWidth, h: typeof window === 'undefined' ? 800 : window.innerHeight });
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const [chapters, setChapters] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   const auto = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The lesson whose setup already ran while the card is up (going back to its first step does not run it again). */
+  const prepared = useRef<string | null>(null);
 
-  // enter the step: set the app up for it
   useEffect(() => {
-    if (!open) return;
+    if (!open) prepared.current = null;
+  }, [open]);
+
+  // enter the step: get the app ready for the lesson, then for the step
+  useEffect(() => {
+    if (!open || !step) return;
     let alive = true;
     setDone(false);
-    setChapters(false);
-    const r = step.enter?.();
+    const setup = prepared.current !== lesson.id ? lesson.setup : undefined;
+    prepared.current = lesson.id;
+    const first = setup?.();
+    const enter = () => (alive ? step.enter?.() : undefined);
+    const r = first && typeof (first as Promise<unknown>).then === 'function' ? (first as Promise<unknown>).then(enter) : enter();
     if (r && typeof (r as Promise<unknown>).then === 'function') {
       setBusy(true);
       void (r as Promise<unknown>).finally(() => alive && setBusy(false));
@@ -107,11 +124,11 @@ export function Tour() {
       step.leave?.();
       if (auto.current) clearTimeout(auto.current);
     };
-  }, [open, step]);
+  }, [open, step, lesson]);
 
   // follow the target on screen, and watch for the task being done
   useEffect(() => {
-    if (!open) return;
+    if (!open || !step) return;
     let raf = 0;
     let last: Box | null = null;
     let wasDone = false;
@@ -133,10 +150,12 @@ export function Tour() {
         if (ok) {
           wasDone = true;
           setDone(true);
-          // move on by itself after a moment, so the tick is seen
+          // move on by itself after a moment, so the tick is seen (the last step stays, with Finish)
           auto.current = setTimeout(() => {
             const s = useTour.getState();
-            if (s.open && STEPS[s.index]?.id === step.id && s.index < STEPS.length - 1) s.set({ index: s.index + 1, seen: [...new Set([...s.seen, step.id])] });
+            if (!s.open || s.lesson !== lesson.id || lessonSteps(lesson.id)[s.index]?.id !== step.id) return;
+            const seenNow = [...new Set([...s.seen, step.id])];
+            s.set(s.index < lessonSteps(lesson.id).length - 1 ? { index: s.index + 1, seen: seenNow } : { seen: seenNow });
           }, 900);
         }
       }
@@ -149,7 +168,7 @@ export function Tour() {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
     };
-  }, [open, step]);
+  }, [open, step, lesson]);
 
   useLayoutEffect(() => {
     const c = card.current;
@@ -159,17 +178,22 @@ export function Tour() {
     if (Math.abs(w - cardSize.w) > 1 || Math.abs(h - cardSize.h) > 1) setCardSize({ w, h });
   });
 
-  if (!open) return null;
-  const chapterIndex = CHAPTERS.findIndex((c) => c.id === step.chapter);
-  const chapter = CHAPTERS[chapterIndex];
-  const inChapter = STEPS.filter((s) => s.chapter === step.chapter);
-  const at = inChapter.findIndex((s) => s.id === step.id);
+  if (!open || !step) return null;
   const go = (i: number) => {
     const s = useTour.getState();
-    set({ index: Math.max(0, Math.min(STEPS.length - 1, i)), seen: i > s.index ? [...new Set([...s.seen, step.id])] : s.seen });
+    set({ index: Math.max(0, Math.min(steps.length - 1, i)), seen: i > s.index ? [...new Set([...s.seen, step.id])] : s.seen });
   };
-  const nextChapter = STEPS.findIndex((s, i) => i > index && s.chapter !== step.chapter);
-  const last = index === STEPS.length - 1;
+  /** Run something for the user (Do it for me, Show it again), showing "Getting it ready…" while it takes time. */
+  const run = (f: () => unknown) => {
+    const r = f();
+    if (r && typeof (r as Promise<unknown>).then === 'function') {
+      setBusy(true);
+      void (r as Promise<unknown>).finally(() => setBusy(false));
+    }
+  };
+  const last = at === steps.length - 1;
+  const next = LESSONS[LESSONS.findIndex((l) => l.id === lesson.id) + 1];
+  const finish = () => set({ open: false, index: 0, seen: [...new Set([...seen, ...steps.map((s) => s.id)])] });
   const narrow = view.w < 640;
   const pos = narrow ? { left: 8, top: view.h - cardSize.h - 8 } : placeCard(target, step.side, cardSize.w, cardSize.h, view.w, view.h);
   const pad = 6;
@@ -191,99 +215,104 @@ export function Tour() {
         aria-labelledby="tour-title"
         id="tour-card"
         data-tour-card=""
+        data-lesson={lesson.id}
         style={{ left: pos.left, top: Math.max(8, pos.top), width: narrow ? view.w - 16 : undefined }}
       >
         <div className="tour-head">
           <GraduationCapIcon className="size-4 text-primary" aria-hidden />
           <span className="tour-chapter">
-            {chapterIndex}. {chapter?.title}
-            <span className="muted"> · {at + 1} of {inChapter.length}</span>
+            {lesson.title}
+            {steps.length > 1 && (
+              <span className="muted">
+                {' '}
+                · {at + 1} of {steps.length}
+              </span>
+            )}
           </span>
-          <button type="button" className="tour-icon" onClick={() => setChapters(!chapters)} aria-expanded={chapters} aria-label="Chapters" title="Jump to a chapter">
-            <ListIcon className="size-4" />
+          <button
+            type="button"
+            className="tour-icon"
+            id="tour-all"
+            onClick={() => set({ open: false, gallery: true })}
+            aria-label="All tutorials"
+            title="All tutorials: pick another one"
+          >
+            <LayoutGridIcon className="size-4" />
           </button>
-          <button type="button" className="tour-icon" id="tour-close" onClick={() => set({ open: false })} aria-label="Leave the tutorial" title="Leave the tutorial (Tutorial in the top bar brings you back here)">
+          <button type="button" className="tour-icon" id="tour-close" onClick={() => set({ open: false })} aria-label="Leave the tutorial" title="Leave the tutorial (Tutorial in the top bar brings you back)">
             <XIcon className="size-4" />
           </button>
         </div>
-        {chapters ? (
-          <ol className="tour-chapters" aria-label="Chapters">
-            {CHAPTERS.map((c, k) => {
-              const first = STEPS.findIndex((s) => s.chapter === c.id);
-              const all = STEPS.filter((s) => s.chapter === c.id);
-              const finished = all.every((s) => seen.includes(s.id));
-              return (
-                <li key={c.id}>
-                  <button type="button" className={c.id === step.chapter ? 'on' : ''} onClick={() => go(first)}>
-                    <span className="tour-num">{finished ? <CheckIcon className="size-3.5" /> : k}</span>
-                    <span>
-                      <b>{c.title}</b>
-                      <span className="muted">{c.about}</span>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        ) : (
-          <>
-            <h2 id="tour-title">{step.title}</h2>
-            <div className="tour-text">
-              <Rich text={step.text} />
-            </div>
-            {step.target && !target && !busy && <p className="tour-missing muted">Its part of the screen is not showing right now; Next moves on.</p>}
-            {(step.task || step.doIt) && (
-              <div className={`tour-task${done ? ' done' : ''}`}>
-                {step.task && (
-                  <span className="tour-task-text">
-                    {done ? <CheckIcon className="size-4" /> : <span className="tour-dot" />}
-                    {done ? 'Done' : step.task}
-                  </span>
-                )}
-                {step.doIt && !done && (
-                  <button
-                    type="button"
-                    className="tour-doit"
-                    id="tour-doit"
-                    disabled={busy}
-                    onClick={() => {
-                      const r = step.doIt!.run();
-                      if (r && typeof (r as Promise<unknown>).then === 'function') {
-                        setBusy(true);
-                        void (r as Promise<unknown>).finally(() => setBusy(false));
-                      }
-                    }}
-                  >
-                    <SparklesIcon className="size-3.5" /> {step.doIt.label}
-                  </button>
-                )}
-              </div>
+        <h2 id="tour-title">{step.title}</h2>
+        <div className="tour-text">
+          <Rich text={step.text} />
+        </div>
+        {step.target && !target && !busy && (
+          <p className="tour-missing muted">
+            {step.enter ? (
+              <>
+                Its part of the screen is not showing right now.{' '}
+                <button type="button" className="tour-show" id="tour-show" onClick={() => run(step.enter!)}>
+                  Show it again
+                </button>
+              </>
+            ) : (
+              'Its part of the screen is not showing right now; Next moves on.'
             )}
-            {busy && <p className="tour-missing muted">Getting it ready…</p>}
-          </>
+          </p>
         )}
+        {(step.task || step.doIt) && (
+          <div className={`tour-task${done ? ' done' : ''}`}>
+            {step.task && (
+              <span className="tour-task-text">
+                {done ? <CheckIcon className="size-4" /> : <span className="tour-dot" />}
+                {done ? 'Done' : step.task}
+              </span>
+            )}
+            {step.doIt && !done && (
+              <button
+                type="button"
+                className="tour-doit"
+                id="tour-doit"
+                disabled={busy}
+                onClick={() => run(step.doIt!.run)}
+              >
+                <SparklesIcon className="size-3.5" /> {step.doIt.label}
+              </button>
+            )}
+          </div>
+        )}
+        {busy && <p className="tour-missing muted">Getting it ready…</p>}
         <div className="tour-nav">
-          <button type="button" onClick={() => go(index - 1)} disabled={index === 0} id="tour-back">
+          <button type="button" onClick={() => go(at - 1)} disabled={at === 0} id="tour-back">
             <ChevronLeftIcon className="size-4" /> Back
           </button>
-          <span className="tour-progress" aria-label={`Step ${index + 1} of ${STEPS.length}`}>
-            <span style={{ width: `${((index + 1) / STEPS.length) * 100}%` }} />
+          <span className="tour-progress" aria-label={`Step ${at + 1} of ${steps.length}`}>
+            <span style={{ width: `${((at + 1) / steps.length) * 100}%` }} />
           </span>
-          {nextChapter > 0 && !last && (
-            <button type="button" className="tour-skip" onClick={() => go(nextChapter)} title="Skip the rest of this chapter">
-              Skip
-            </button>
-          )}
           {last ? (
-            <button type="button" className="tour-next" id="tour-next" onClick={() => set({ open: false, index: 0, seen: [...new Set([...seen, step.id])] })}>
+            <button type="button" className="tour-next" id="tour-next" onClick={finish}>
               Finish
             </button>
           ) : (
-            <button type="button" className={`tour-next${done ? ' pulse' : ''}`} id="tour-next" onClick={() => go(index + 1)}>
+            <button type="button" className={`tour-next${done ? ' pulse' : ''}`} id="tour-next" onClick={() => go(at + 1)}>
               Next <ChevronRightIcon className="size-4" />
             </button>
           )}
         </div>
+        {last && next && (
+          <button
+            type="button"
+            className="tour-after"
+            id="tour-next-lesson"
+            onClick={() => {
+              finish();
+              startLesson(next.id);
+            }}
+          >
+            Next tutorial: <b>{next.title}</b> <ChevronRightIcon className="size-3.5" />
+          </button>
+        )}
       </div>
     </div>,
     document.body,

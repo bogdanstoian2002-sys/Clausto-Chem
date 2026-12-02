@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const dist = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 const outDir = process.argv[2];
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.mp4': 'video/mp4' };
 const server = createServer(async (req, res) => {
   try {
     const path = decodeURIComponent(req.url.split('?')[0]);
@@ -2638,7 +2638,7 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
 }
-// the tutorial: a card with a highlight on what to press, tasks that tick by themselves, chapters, skip, leave and come back
+// the tutorials: a window with one card per feature and a few seconds of it; a card plays that lesson alone
 {
   const tp = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const tErrors = [];
@@ -2646,17 +2646,39 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   await tp.goto(`http://localhost:${port}/`);
   await tp.waitForFunction(() => window.clausto?.getState().mol.atoms.length > 0);
   await tp.locator('[data-tour="tutorial-button"]').click();
-  await tp.waitForSelector('#tour-card');
+  await tp.waitForSelector('.tutorials .lesson-card');
+  const gallery = await tp.evaluate(() => ({
+    cards: document.querySelectorAll('.lesson-card').length,
+    videos: document.querySelectorAll('.lesson-card video').length,
+    sections: document.querySelectorAll('.tutorials-body section').length,
+  }));
+  // the first clip loads (its first frame and length), and none fell back to the placeholder
+  const clipOk = await tp
+    .waitForFunction(() => { const v = document.querySelector('.lesson-card video'); return v && v.readyState >= 1 && v.duration >= 2 && v.duration <= 6; }, null, { timeout: 10000 })
+    .then(() => true)
+    .catch(() => false);
+  const clipLength = await tp.evaluate(() => document.querySelector('.lesson-card video')?.duration ?? 0);
+  const placeholders = await tp.locator('.lesson-clip-none').count();
+  await tp.fill('#tutorials-search', 'hydrogen');
+  const found = await tp.$$eval('.lesson-card', (els) => els.map((e) => e.dataset.lesson));
+  await tp.fill('#tutorials-search', '');
+  check(
+    'tutorials: the button opens a window of short lessons, each with a clip of the app doing it, and a search',
+    gallery.cards >= 40 && gallery.videos === gallery.cards && gallery.sections >= 12 && clipOk && placeholders === 0 && found.includes('protein-hbonds') && found.length < gallery.cards,
+    `${gallery.cards} lessons in ${gallery.sections} sections, ${gallery.videos} clips, first ${clipLength.toFixed(1)} s, ${placeholders} placeholders · "hydrogen" finds ${found.join(', ')}`,
+  );
+  // a card plays its lesson: the first step lights up the + for an empty tab, and Do it for me builds benzene
+  await tp.click('.lesson-card[data-lesson="build-benzene"]');
+  await tp.waitForSelector('#tour-card[data-lesson="build-benzene"]');
   const title = () => tp.locator('#tour-title').textContent();
-  const first = await title();
-  await tp.click('#tour-next');
+  const galleryClosed = (await tp.locator('.tutorials').count()) === 0;
+  const head = await tp.locator('.tour-chapter').innerText();
   const emptyStep = await title();
   const spotOnPlus = await tp.evaluate(() => {
     const s = document.querySelector('.tour-spot')?.getBoundingClientRect();
     const t = document.querySelector('button[aria-label="New tab"]')?.getBoundingClientRect();
     return !!s && !!t && s.left <= t.left && s.right >= t.right && s.top <= t.top && s.bottom >= t.bottom;
   });
-  // three tasks done with "Do it for me": each ticks and moves on by itself
   const titles = [];
   for (let k = 0; k < 4; k++) {
     const before = await title();
@@ -2665,20 +2687,25 @@ check('installable: manifest with icons and an active service worker', pwa.name 
     titles.push(await title());
   }
   const built = await tp.evaluate(() => { const s = window.clausto.getState(); return `${s.tabs.length} tabs, ${s.mol.atoms.filter((a) => a.element === 'C').length} C ${s.mol.atoms.filter((a) => a.element === 'H').length} H`; });
+  // picking benzene for you goes through the builder the way a user would, so the builder closes and the view is free
+  const builderOpen = await tp.evaluate(() => [...document.querySelectorAll('[aria-label="Builder: elements, geometries and fragments"]')].some((e) => e.getBoundingClientRect().width > 0));
   check(
-    'tutorial: opens from the top bar, highlights the + for an empty tab, and Do it for me builds benzene step by step',
-    first === 'Welcome to Clausto' && emptyStep === 'Start with an empty sheet' && spotOnPlus && titles.join('|') === 'Open the builder|Pick the benzene ring|Put it in the view|Look at it from every side' && built === '2 tabs, 6 C 6 H',
-    `${first} → ${emptyStep}, spot on + ${spotOnPlus}, ${titles.join(' → ')}, ${built}`,
+    'tutorials: a card plays just its lesson, lighting up the + for an empty tab, and Do it for me builds benzene step by step',
+    galleryClosed && /^Build a molecule · 1 of 6$/i.test(head.trim()) && emptyStep === 'Start with an empty sheet' && spotOnPlus && titles.join('|') === 'Open the builder|Pick the benzene ring|Put it in the view|Look at it from every side' && built === '2 tabs, 6 C 6 H' && !builderOpen,
+    `${head.trim()}: ${emptyStep}, spot on + ${spotOnPlus}, ${titles.join(' → ')}, ${built}, builder ${builderOpen ? 'still open' : 'closed'}`,
   );
-  // Skip goes to the next chapter; the chapter list jumps anywhere; leaving and coming back resumes there
-  await tp.click('.tour-skip');
-  const afterSkip = await tp.locator('.tour-chapter').innerText();
-  await tp.click('#tour-card button[aria-label="Chapters"]');
-  const chapterCount = await tp.locator('.tour-chapters li').count();
-  const chapterNames = await tp.locator('.tour-chapters li').allInnerTexts();
-  // Welcome was read; Build was skipped before its last two steps, so only Welcome has a tick
-  const ticks = [await tp.locator('.tour-chapters li').nth(0).locator('svg').count(), await tp.locator('.tour-chapters li').nth(1).locator('svg').count()].join('');
-  await tp.locator('.tour-chapters button', { hasText: 'Animate' }).click();
+  // the last step offers the next tutorial; the grid button brings the window back, with a tick on the lesson gone through
+  await tp.click('#tour-next');
+  const lastLabel = (await tp.locator('#tour-next').innerText()).trim();
+  const nextLesson = (await tp.locator('#tour-next-lesson').innerText().catch(() => '')).trim();
+  await tp.click('#tour-next-lesson');
+  await tp.waitForSelector('#tour-card[data-lesson="build-panel"]', { timeout: 5000 }).catch(() => {});
+  const nowLesson = await tp.evaluate(() => document.querySelector('#tour-card')?.dataset.lesson ?? '');
+  await tp.click('#tour-all');
+  await tp.waitForSelector('.tutorials .lesson-card');
+  const ticked = await tp.$$eval('.lesson-card:has(.lesson-done)', (els) => els.map((e) => e.dataset.lesson));
+  // a lesson about results opens its sample and plays from there
+  await tp.click('.lesson-card[data-lesson="anim-opt"]');
   await tp.waitForFunction(() => document.querySelector('#tour-title')?.textContent === 'Animate an optimization');
   await tp.waitForFunction(() => window.clausto.getState().fileName === 'n-methylaniline-opt-freq.log', null, { timeout: 15000 }).catch(() => {});
   await tp.waitForSelector('#tour-doit:not([disabled])', { timeout: 15000 }).catch(() => {});
@@ -2689,12 +2716,19 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   await tp.click('#tour-close');
   const closed = (await tp.locator('#tour-card').count()) === 0;
   await tp.locator('[data-tour="tutorial-button"]').click();
-  await tp.waitForSelector('#tour-card');
-  const resumed = await title();
+  const reopened = await tp.waitForSelector('.tutorials .lesson-card', { timeout: 5000 }).then(() => true).catch(() => false);
+  // a lesson about a window: closing the window offers to show it again
+  await tp.click('.lesson-card[data-lesson="orca"]');
+  await tp.waitForSelector('#orca-body', { timeout: 10000 }).catch(() => {});
+  await tp.keyboard.press('Escape');
+  const offered = await tp.waitForSelector('#tour-show', { timeout: 3000 }).then(() => true).catch(() => false);
+  if (offered) await tp.click('#tour-show');
+  const shownAgain = await tp.waitForSelector('#orca-body', { timeout: 5000 }).then(() => true).catch(() => false);
+  await tp.click('#tour-close');
   check(
-    'tutorial: Skip moves to the next chapter, the chapter list ticks read ones and jumps to Animate, which opens a sample and plays its steps; closing and reopening resumes',
-    /^2\. Clean it up/i.test(afterSkip) && chapterCount >= 12 && /Proteins from the PDB/i.test(chapterNames.join(' ')) && /A region of any structure/i.test(chapterNames.join(' ')) && /A job that failed/i.test(chapterNames.join(' ')) && ticks === '10' && animTitle !== 'Animate an optimization' && /Animate optimisation$/.test(panelTab) && closed && resumed === animTitle && tErrors.length === 0,
-    `${afterSkip} | ${chapterCount} chapters (protein chapter ${/Proteins from the PDB/i.test(chapterNames.join(' '))}, region chapter ${/A region of any structure/i.test(chapterNames.join(' '))}, failed chapter ${/A job that failed/i.test(chapterNames.join(' '))}), ticks ${ticks} | ${animTitle} on ${panelTab} | closed ${closed}, resumed at ${resumed} | ${tErrors.join(' ')}`,
+    'tutorials: the last step offers the next tutorial, the window ticks the lesson gone through, a results lesson opens its sample and plays, and a closed window can be shown again',
+    lastLabel === 'Finish' && /The Build panel/.test(nextLesson) && nowLesson === 'build-panel' && ticked.join(',') === 'build-benzene' && animTitle !== 'Animate an optimization' && /Animate optimisation$/.test(panelTab) && closed && reopened && offered && shownAgain && tErrors.length === 0,
+    `${lastLabel} + ${nextLesson} → ${nowLesson} | ticked ${ticked.join(',')} | ${animTitle} on ${panelTab} | closed ${closed}, window again ${reopened} | ORCA window closed: Show it again ${offered}, back ${shownAgain} | ${tErrors.join(' ')}`,
   );
   await tp.close();
 }

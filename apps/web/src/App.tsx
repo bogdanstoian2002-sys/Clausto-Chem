@@ -147,6 +147,7 @@ import { FocusBar, PartOffer, workOnPart } from './PartFocus';
 import { StepCounter, arrowStep } from './StepCounter';
 import { SplitMenuItems, SplitPane } from './SplitView';
 import { Tour } from './tutorial/Tour';
+import { Tutorials } from './tutorial/Tutorials';
 import { startTutorial } from './tutorial/tourStore';
 import { HidePanelButton, ShowPanelTab, SideResizeHandle, sideColumn, useSidePanel } from './sidePanel';
 import { watchVolumes } from './cube';
@@ -241,7 +242,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
           <DropdownMenuItem onSelect={() => startTutorial()}>
-            <GraduationCapIcon /> Tutorial: learn Clausto step by step
+            <GraduationCapIcon /> Tutorials: one feature at a time
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => requestCloseTab()}>
             <XIcon /> <span className="truncate">Close tab ({s.fileName})</span>
@@ -336,7 +337,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
             </Button>
           </Tip>
         )}
-        <Tip label="Tutorial: build, calculate, read the results and animate, step by step" side="bottom">
+        <Tip label="Tutorials: one feature at a time, each with a short clip" side="bottom">
           <Button variant="ghost" size="sm" className="text-[13px] max-sm:px-2" onClick={() => startTutorial()} data-tour="tutorial-button" aria-label="Tutorial">
             <GraduationCapIcon /> <span className="max-lg:hidden">Tutorial</span>
           </Button>
@@ -695,7 +696,7 @@ function EmptyState() {
           </Button>
         </div>
         <button type="button" className="mt-3 inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-primary hover:underline" onClick={() => startTutorial()} id="empty-tutorial">
-          <GraduationCapIcon className="size-3.5" /> New here? Take the tutorial
+          <GraduationCapIcon className="size-3.5" /> New here? Pick a tutorial
         </button>
         <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <span>Or try</span>
@@ -1449,6 +1450,7 @@ function FullApp() {
         <CrystalDialog />
         <SmilesDialog />
         <Tour />
+        <Tutorials />
         <main className="stage relative flex min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
           <div className="stage-main relative h-full min-w-0 flex-1">
             <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} />
@@ -1511,8 +1513,8 @@ function FullApp() {
             >
               <GraduationCapIcon className="size-4 shrink-0" />
               <span>
-                <b>Tutorial</b>
-                <span className="block text-xs text-muted-foreground">Build a molecule, set up a calculation, read the results and animate them, step by step.</span>
+                <b>Tutorials</b>
+                <span className="block text-xs text-muted-foreground">One feature each, with a few seconds of it in action: building, calculations, results, proteins, animation.</span>
               </span>
             </button>
             <div className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm" aria-label="How to">
