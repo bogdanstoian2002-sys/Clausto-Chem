@@ -455,10 +455,11 @@ export function PesWindow() {
               </label>
               <div className="ml-auto flex gap-1">
                 <Button size="sm" variant="ghost" id="pes-copy" onClick={() => copy(surfaceTable(s, unit, atoms), s.dims === 2 ? 'the energy grid (paste into Excel or Origin)' : 'the scan (paste into Excel)')} title="The energies as a table: one row per value of the second coordinate, one column per value of the first">
-                  <CopyIcon /> Copy data
+                  {/* icons alone on a phone, so the buttons share a row with the view and the unit */}
+                  <CopyIcon /> <span className="max-sm:sr-only">Copy data</span>
                 </Button>
                 <Button size="sm" variant="ghost" id="pes-png" onClick={() => void savePicture()} title="The map or the curve as a picture">
-                  <ImageIcon /> PNG
+                  <ImageIcon /> <span className="max-sm:sr-only">PNG</span>
                 </Button>
               </div>
             </div>

@@ -646,3 +646,8 @@ body[data-resizing] canvas { pointer-events: none; }
 .pes-3d { height: min(420px, 48dvh); border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); overflow: hidden; display: flex; flex-direction: column; }
 .pes-3d > div:first-child { flex: 1; min-height: 0; }
 .pes-3d .pes-readout { padding: 2px 8px 4px; margin: 0; }
+/* on a phone the energy surface is a sheet over the lower part of the screen: the 3D view shrinks to the part above
+   it, so the geometry a click shows is not drawn behind the sheet (the sheet is 44dvh tall and covers the 1.75rem
+   status line too) */
+@media (width < 40rem) { html:has(#pes-window) main.stage { padding-bottom: calc(44dvh - 1.75rem); } }
+html[data-phone]:has(#pes-window) main.stage { padding-bottom: calc(44dvh - 1.75rem); }
