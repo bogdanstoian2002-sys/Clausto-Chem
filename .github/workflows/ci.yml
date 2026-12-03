@@ -1,8 +1,14 @@
 name: CI
+# The repository is public, so GitHub-hosted runners cost nothing. A newer push cancels the older run of the
+# same branch.
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main]
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
     runs-on: ubuntu-latest

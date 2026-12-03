@@ -27,4 +27,12 @@ describe('search', () => {
     expect(editDistance('kitten', 'sitting')).toBe(3);
     expect(similarity('broom', 'Clean (broom)')).toBe(1);
   });
+  it('ranks a match in the visible name above one only in the keywords', () => {
+    const items = [
+      { label: 'Atom H14', keywords: 'Hydrogen' },
+      { label: 'Remove hydrogens', keywords: 'delete strip h hydrogen' },
+    ];
+    const r = search(items, 'hyd', (i) => `${i.label} ${i.keywords}`, 10, (i) => i.label);
+    expect(r.matches[0].item.label).toBe('Remove hydrogens');
+  });
 });

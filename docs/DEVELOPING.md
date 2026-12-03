@@ -16,9 +16,12 @@ pnpm e2e          # browser smoke test against the build (first time: npx playwr
 | Path | What it holds |
 | --- | --- |
 | `packages/core` | Molecule model, element data, geometry, transforms, undo/redo. No React or Three.js. |
-| `packages/io` | `.xyz` and Gaussian `.gjf`/`.com` readers and writers. |
+| `packages/io` | `.xyz`, MOL/SDF and Gaussian `.gjf`/`.com`/`.log` readers and writers. |
+| `packages/chem` | The broom: force-field clean-up (OpenChemLib MMFF94s, UFF for metals and frozen atoms). |
 | `packages/viewport` | React Three Fiber scene, editor store, mouse and keyboard controller (Blender-style transforms). |
-| `apps/web` | The web app: toolbar, side panel, file open/save. |
+| `packages/ai` | The tools Claude can call in Clausto and the guide it reads (shared by the connector and the app). |
+| `apps/web` | The web app: toolbar, side panel, file open/save, exports, the Claude panel. |
+| `apps/mcp` | The Clausto connector for the Claude app: an MCP server that relays tool calls to Clausto over a local WebSocket. |
 | `apps/desktop/src-tauri` | The desktop app (Tauri): native window, file associations, saving to Downloads, running ClaustoAPI scripts. |
 | `python` | ClaustoAPI: batch scripts over folders of Gaussian outputs. |
 
@@ -57,7 +60,9 @@ The service worker only registers in production builds on a top-level page, neve
 
 `apps/desktop/src-tauri` wraps the same web build in a native window (Windows, macOS, Linux). The Rust side is
 small: it hands the page any file the app was opened with (double-clicking a `.gjf`, `.log`, `.xyz`, `.mol` or `.sdf`
-once Clausto is the handler) and saves exports straight into the Downloads folder without overwriting anything. The
+once Clausto is the handler) and saves exports straight into the Downloads folder without overwriting anything (the
+save toast has *Show in folder*). It also asks before closing a window with unsaved edits (the page reports them
+with `set_document`, which also sets the window title) and reopens the window where it was left. The
 page talks to it through `window.__TAURI__` (see `apps/web/src/desktop.ts`); in a browser that code does nothing.
 
 **Python scripts:** in the desktop app, *Open folder* uses the system dialog, so the folder panel knows the real

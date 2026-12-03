@@ -1,4 +1,16 @@
 export * from './store';
 export { Viewport } from './Viewport';
+export { MoleculePreview } from './Preview';
 export { atomRadius, atomColor, bondSegments } from './MoleculeView';
-export { buildSkinnedScene, exportGlb, exportStill, type GlbOptions } from './glb';
+export { buildSkinnedScene, exportGlb, exportStill, type GlbOptions, type SurfaceMesh } from './glb';
+export { surfaceMeshes } from './VolumeView';
+export * from './display';
+export { defaultAtomColor } from './appearance';
+export { useMoveOptions } from './moveOptions';
+export { useAnnotations, divergingColor, type AtomAnnotations } from './annotations';
+export { useVolumes, useShownVolume, useShownWave, type VolumeEntry, type WaveEntry } from './volume';
+export { rainbow, rampRange } from './ramp';
+export { isosurface, sampleGrid } from './isosurface';
+export { useStage, applyStage, resetStage } from './stage';
+export { useZone, zoneAtoms, zoneMode, regionAtoms, atomLooks, withBioDefaults, broomPlan, ligandsOf, partsOf, cartoonOn, BROOM_WHOLE_LIMIT, type Zone, type Grain, type BroomPlan } from './bio';
+export { selectedPart, usePartOffer, useFocus, selectionIsFocus, focusActive, type SelectedPart, type PartOffer, type Focus } from './focus';

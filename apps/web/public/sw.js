@@ -16,6 +16,8 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  // the tutorial clips are fetched in ranges by the video player and are not needed offline
+  if (url.pathname.includes('/tutorials/')) return;
   if (req.mode === 'navigate') {
     // network first, so a new version shows up as soon as you're online
     e.respondWith(

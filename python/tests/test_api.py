@@ -229,3 +229,62 @@ def test_hpmodes_precision():
     log = parse_log(text)
     assert len(log.modes) == 1
     assert log.modes[0].displacements == [(0.0, 0.0, 0.70711), (0.0, 0.0, -0.70711)]
+
+
+def test_log_from_another_program_in_the_gaussian_layout():
+    # same expectations as the matching test in packages/io/src/gaussian-log.test.ts
+    text = "\n".join([" -----", " #p SP B3LYP/6-31G(d) pop=npa", " -----", " -------", " A title", " -------",
+                      " Charge =  0 Multiplicity = 1", " Normal termination of PySCF (Clausto sample, not a Gaussian run)."])
+    t = parse_log(text)
+    assert t.title == "A title"
+    assert t.terminations == [True]
+
+
+SAMPLES = Path(__file__).resolve().parents[2] / "apps" / "web" / "src" / "sample-files"
+
+
+@pytest.mark.parametrize(
+    ("name", "opts", "want"),
+    [
+        # GoodVibes 4.4.0 on the same files (the web app's apps/web/src/thermo.test.ts checks the same numbers)
+        ("n-methylaniline-opt-freq.log", {}, {"enthalpy": -326.514489, "ts": 0.039668, "qh_ts": 0.039535, "gibbs": -326.554157, "qh_gibbs": -326.554024}),
+        ("proline-aminoxylation-ts.log", {}, {"zpe": 0.304487, "enthalpy": -879.082686, "gibbs": -879.145547, "qh_gibbs": -879.14335}),
+        ("n-methylaniline-opt-freq.log", {"temperature": 350}, {"enthalpy": -326.511754, "gibbs": -326.561275, "qh_gibbs": -326.561065}),
+        ("proline-aminoxylation-ts.log", {"temperature": 350, "qh_enthalpy": True, "concentration": 1.0, "scale": 0.98},
+         {"zpe": 0.298397, "enthalpy": -879.082278, "qh_enthalpy": -879.085081, "gibbs": -879.159735, "qh_gibbs": -879.159482}),
+    ],
+)
+def test_thermochemistry_matches_goodvibes(name, opts, want):
+    r = read_log(SAMPLES / name).thermochemistry(**opts)
+    for k, v in want.items():
+        assert getattr(r, k) == pytest.approx(v, abs=1.5e-6), k
+
+
+def test_qh_gibbs_and_boltzmann(log):
+    from clausto_api import boltzmann
+
+    assert read_log(SAMPLES / "nitrosobenzene.log").qh_gibbs == pytest.approx(-361.467818, abs=1.5e-6)
+    assert parse_log(" #p B3LYP/6-31G(d) opt").thermochemistry() is None
+    a, b = boltzmann([-1.0, -1.0 + 1 / 627.509541])
+    assert a == pytest.approx(0.844, abs=1e-3) and a + b == pytest.approx(1)
+    assert boltzmann([None, -2.0]) == [None, 1.0]
+
+
+def test_rmsd_and_duplicates_in_the_energies_report(tmp_path):
+    from clausto_api import rmsd
+
+    mol = read_log(SAMPLES / "proline-enamine.log").molecule()
+    turned = [(-y + 3, x - 1, z + 2) for (x, y, z) in (a.position for a in mol.atoms)]  # 90 degrees about z, moved
+    assert rmsd([a.position for a in mol.atoms], turned) < 1e-6
+    mirror = [(-x, y, z) for (x, y, z) in (a.position for a in mol.atoms)]
+    assert rmsd([a.position for a in mol.atoms], mirror) > 0.1
+    # the same output twice: the copy is a duplicate and the population stays with the first
+    for name in ("proline-enamine.log", "nitrosobenzene.log"):
+        shutil.copy(SAMPLES / name, tmp_path / name)
+    shutil.copy(SAMPLES / "proline-enamine.log", tmp_path / "proline-enamine-again.log")
+    report, _ = run_script("energies", tmp_path, out=tmp_path / "e.csv")
+    by = {r["file"]: r for r in report.rows}
+    pair = {by["proline-enamine"]["duplicate of"], by["proline-enamine-again"]["duplicate of"]}
+    assert pair in ({None, "proline-enamine"}, {None, "proline-enamine-again"})  # same energy: either one is kept
+    assert by["nitrosobenzene"]["duplicate of"] is None
+    assert by["proline-enamine"]["ΔG qh (kcal/mol)"] is not None

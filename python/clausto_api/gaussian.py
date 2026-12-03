@@ -69,6 +69,14 @@ class Thermo:
     e_plus_thermal: float | None = None
     enthalpy: float | None = None  # sum of electronic and thermal enthalpies
     gibbs: float | None = None  # sum of electronic and thermal free energies
+    # conditions and molecular data, for recomputing (clausto_api.thermo)
+    temperature: float | None = None  # K
+    pressure: float | None = None  # atm
+    molecular_mass: float | None = None  # amu
+    atom_masses: list[float] = field(default_factory=list)  # amu, isotopes as Gaussian used them
+    symmetry_number: int | None = None
+    rotational_temperatures: list[float] = field(default_factory=list)  # K
+    linear: bool = False
 
 
 @dataclass
@@ -145,6 +153,21 @@ class GaussianLog:
     @property
     def gibbs(self) -> float | None:
         return self.thermo.gibbs
+
+    def thermochemistry(self, temperature: float = 298.15, scale: float = 1.0, concentration: float | None = None, qh_enthalpy: bool = False):
+        """H, T·S and G recomputed like GoodVibes, harmonic and quasi-harmonic (None without a freq job).
+
+        concentration: mol/L for the standard state (1.0 for solution); None is 1 atm gas, as Gaussian prints.
+        """
+        from .thermo import thermochemistry
+
+        return thermochemistry(self, temperature=temperature, scale=scale, concentration=concentration, qh_enthalpy=qh_enthalpy)
+
+    @property
+    def qh_gibbs(self) -> float | None:
+        """Quasi-harmonic G (Grimme entropy) at 298.15 K and 1 atm, as GoodVibes' qh-G(T)."""
+        r = self.thermochemistry()
+        return r.qh_gibbs if r else None
 
     @property
     def frequencies(self) -> list[float]:
@@ -464,8 +487,31 @@ def parse_log(text: str, path: Path | None = None) -> GaussianLog:
             t = rx.match(line)
             if t:
                 setattr(log.thermo, attr, _num(t.group(1)))
+        if line.startswith((" Temperature ", " Atom ", " Molecular mass", " Rotational ", " Full point group")):
+            th = log.thermo
+            t = re.match(r"^ Temperature\s+(\S+) Kelvin\.\s+Pressure\s+(\S+) Atm\.", line)
+            if t:  # a new thermochemistry section: its masses replace the earlier ones
+                th.temperature, th.pressure, th.atom_masses = _num(t.group(1)), _num(t.group(2)), []
+            elif t := re.match(r"^ Atom\s+\d+ has atomic number\s+\d+ and mass\s+(\S+)", line):
+                th.atom_masses.append(_num(t.group(1)))
+            elif t := re.match(r"^ Molecular mass:\s+(\S+) amu", line):
+                th.molecular_mass = _num(t.group(1))
+            elif t := re.match(r"^ Rotational symmetry number\s+(\d+)", line):
+                th.symmetry_number = int(t.group(1))
+            elif t := re.match(r"^ Rotational temperatures? \(Kelvin\)\s+(.*)$", line):
+                vals = []
+                for x in t.group(1).split():
+                    try:
+                        vals.append(float(x))
+                    except ValueError:
+                        pass  # asterisks for the missing axis of a linear molecule
+                if vals:
+                    th.rotational_temperatures = vals
+                th.linear = len(vals) < 3
+            elif t := re.match(r"^ Full point group\s+(\S+)", line):
+                th.linear = t.group(1).upper() in ("D*H", "C*V")
 
-        if line.startswith(" Normal termination of Gaussian"):
+        if line.startswith((" Normal termination of Gaussian", " Normal termination of PySCF")):
             log.terminations.append(True)
         if line.startswith(" Error termination"):
             log.terminations.append(False)
@@ -482,14 +528,17 @@ def parse_log(text: str, path: Path | None = None) -> GaussianLog:
     if irc_raw:
         _build_irc(log, irc_raw, irc_job, irc_first, chk_energy, irc_summary)
 
-    # title: text between the first pair of dashed lines after the link summary ("1/18=...")
-    for k, ln in enumerate(lines):
-        if re.match(r"^ 1/\d", ln):
-            for j in range(k, min(n - 2, k + 40)):
-                if _DASHES.match(lines[j]) and _DASHES.match(lines[j + 2]):
-                    log.title = lines[j + 1].strip()
-                    break
-            break
+    # title: text between the first pair of dashed lines after the link summary ("1/18=..."); a file written by
+    # another program in this layout may have no link summary, so then look after the route
+    start = next((k for k, ln in enumerate(lines) if re.match(r"^ 1/\d", ln)), None)
+    if start is None:
+        route = next((k for k, ln in enumerate(lines) if ln.startswith(" #")), None)
+        start = None if route is None else route + 2
+    if start is not None:
+        for j in range(start, min(n - 2, start + 40)):
+            if _DASHES.match(lines[j]) and _DASHES.match(lines[j + 2]):
+                log.title = lines[j + 1].strip()
+                break
     return log
 
 

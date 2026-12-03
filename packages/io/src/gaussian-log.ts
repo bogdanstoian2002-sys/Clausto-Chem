@@ -1,3 +1,4 @@
+import { parseNboInteractions, type NboInteraction } from './nbo';
 import { type Atom, type Molecule, type Vec3, element, moleculeFromAtoms } from '@clausto/core';
 
 export const HARTREE_TO_KCAL = 627.5094740631;
@@ -31,9 +32,24 @@ export interface VibrationalMode {
   reducedMass?: number;
   forceConstant?: number;
   irIntensity?: number;
+  /** Raman scattering activity in Å⁴/amu, from `freq=raman`. */
+  ramanActivity?: number;
+  /** VCD rotatory strength in 10⁻⁴⁴ esu²·cm², from `freq=vcd`; its sign is what VCD is about. */
+  rotatoryStrength?: number;
   /** Cartesian displacement per atom (normalised as printed). */
   displacements: Vec3[];
 }
+
+/** The `Xxx -- a b c` rows under a frequency block, by the field each fills. */
+const MODE_FIELD: Record<string, 'reducedMass' | 'forceConstant' | 'irIntensity' | 'ramanActivity' | 'rotatoryStrength'> = {
+  'Red. masses': 'reducedMass',
+  'Frc consts': 'forceConstant',
+  'IR Inten': 'irIntensity',
+  'Raman Activ': 'ramanActivity',
+  'Rot. str.': 'rotatoryStrength',
+};
+
+type NumberKey<T> = { [K in keyof T]-?: T[K] extends number | undefined ? K : never }[keyof T];
 
 export interface Thermochemistry {
   zeroPointCorrection?: number;
@@ -44,6 +60,18 @@ export interface Thermochemistry {
   electronicPlusThermalEnergy?: number;
   electronicPlusEnthalpy?: number;
   electronicPlusGibbs?: number;
+  /** The conditions and molecular data Gaussian used, for recomputing the corrections (see thermo.ts). */
+  temperature?: number;
+  /** atm */
+  pressure?: number;
+  /** amu */
+  molecularMass?: number;
+  /** Mass of each atom (amu) as Gaussian used it, isotopes included. */
+  atomMasses?: number[];
+  symmetryNumber?: number;
+  /** Kelvin: three for a non-linear molecule, one for a linear one. */
+  rotationalTemperatures?: number[];
+  linear?: boolean;
 }
 
 /** One point on an IRC reaction path. */
@@ -55,7 +83,60 @@ export interface IrcPoint {
   energy?: number;
 }
 
+/** One orbital excitation inside an excited state: orbitals numbered from 1, as Gaussian prints them. */
+export interface OrbitalTransition {
+  from: number;
+  to: number;
+  /** CI coefficient; its square ×2 (closed shell) is the share of this excitation. */
+  coefficient: number;
+  /** Beta-spin orbitals (open-shell "5B -> 6B"). */
+  beta?: boolean;
+  /** A de-excitation line ("6 <- 5"). */
+  back?: boolean;
+}
+
+/** An excited state from a TD-DFT / CIS / TDA job ("Excited State 1: Singlet-A 4.12 eV 300.6 nm f=0.0123"). */
+export interface ExcitedState {
+  state: number;
+  /** "Singlet-A", "Triplet-B2"… */
+  label: string;
+  energyEv: number;
+  wavelengthNm: number;
+  /** Oscillator strength. */
+  f: number;
+  s2?: number;
+  /** ECD rotatory strength in 10⁻⁴⁰ cgs, length (preferred) and velocity gauge; the sign is what ECD is about. */
+  rotatoryLength?: number;
+  rotatoryVelocity?: number;
+  transitions: OrbitalTransition[];
+}
+
+/** Isotropic NMR shielding of one atom (ppm), from an NMR job. */
+export interface NmrShielding {
+  /** Atom index from 0. */
+  atom: number;
+  element: string;
+  isotropic: number;
+  anisotropy?: number;
+}
+
+/** A scanned coordinate from the ModRedundant input ("B 1 2 S 10 0.1"): atoms from 0. */
+export interface ScanCoordinate {
+  kind: 'B' | 'A' | 'D';
+  atoms: number[];
+  steps: number;
+  stepSize: number;
+}
+
+export type ChargeScheme = 'Mulliken' | 'APT' | 'ESP' | 'Hirshfeld' | 'CM5' | 'NBO';
+
 export interface GaussianLog {
+  /**
+   * Where these frames came from. A `trajectory` is an XYZ file's frames dressed as a log so that the step
+   * slider and the geometry list work on them: it has geometries and perhaps energies, and nothing else,
+   * because an XYZ file holds nothing else. Absent means a real Gaussian output.
+   */
+  kind?: 'trajectory';
   routes: string[];
   title: string;
   charge: number;
@@ -73,6 +154,68 @@ export interface GaussianLog {
    * holds these same geometries (one per point) instead of every intermediate step in the file.
    */
   irc?: IrcPoint[];
+  /** Excited states of the last TD-DFT / CIS block. */
+  excited: ExcitedState[];
+  /** NMR shieldings of the last NMR block, one per atom. */
+  nmr: NmrShielding[];
+  /** Atomic charges by scheme (the last table of each), one per atom in file order. */
+  charges: Partial<Record<ChargeScheme, number[]>>;
+  /** Coordinates scanned by opt=modredundant (relaxed scan), in input order. */
+  scans: ScanCoordinate[];
+  /** How long the run took, when the file says (a finished job prints it at the end of each step). */
+  timing?: RunTiming;
+  /** NBO's donor → acceptor interactions (second-order E(2) table) of the last NBO analysis, when pop=nbo ran. */
+  nbo?: NboInteraction[];
+  /**
+   * The lines that say why a run stopped or what it complained about, in the order Gaussian printed them, kept so the
+   * diagnosis (see `diagnose`) can read them without the whole file. At most {@link MAX_CLUES}.
+   */
+  clues: string[];
+  /** ⟨S²⟩ of the last SCF of an unrestricted calculation, for the spin-contamination check. */
+  spinSquared?: number;
+}
+
+/** How many diagnostic lines {@link parseGaussianLog} keeps (a crashing job can repeat one thousands of times). */
+export const MAX_CLUES = 60;
+
+/**
+ * The lines worth keeping for the diagnosis: how a run stopped, and the complaints Gaussian makes on the way. Kept
+ * deliberately narrow, because the parser runs over every line of a file that can be hundreds of megabytes.
+ */
+const CLUE_PATTERNS: RegExp[] = [
+  /^ Error termination/,
+  /Convergence failure -- run terminated|Convergence criterion not met/,
+  /^ *Optimization stopped|Number of steps exceeded|Maximum number of steps|Wrong number of Negative eigenvalues/,
+  /FormBX had a problem|New curvilinear step not converged|Problem with the distance matrix|Linear angle in (Bend|Tors)/,
+  /^ Small interatomic distances found|Atoms? too close/,
+  /combination of multiplicity .* electrons is impossible/i,
+  /Atomic number out of range|not available for|basis sets? .*(unavailable|not found)|Unrecognized basis/i,
+  /galloc|could not allocate memory|Out-of-memory|Not enough memory|insufficient memory/i,
+  /Erroneous write|No space left|Disk quota|File lengths? .*exceed/i,
+  /NtrErr|FileIO|End of file in|Operation on file out of range/,
+  /The SCF is confused|Inaccurate quadrature|Density matrix breaking symmetry/,
+  /^ *Charge and multiplicity card|Unrecognized layer|QPErr|^ Unknown (center|element|keyword)/i,
+  /^ *Warning[!: ]/,
+];
+
+const clueKey = (line: string) => line.trim().replace(/\d+(\.\d+)?/g, 'N').slice(0, 120);
+
+/** Run time and resources, from "Job cpu time", "Elapsed time", %nprocshared and the basis set size. */
+export interface RunTiming {
+  /** "Job cpu time" added up over the job's steps: every core's time together. */
+  cpuSeconds: number;
+  /** "Elapsed time" (wall clock, Gaussian 16 and later), added up over the steps. */
+  wallSeconds?: number;
+  /** Cores used (%nprocshared, or "Will use up to N processors"). */
+  nproc?: number;
+  /** Basis functions of the first step. */
+  basisFunctions?: number;
+}
+
+/** "0 days  1 hours 23 minutes 4.5 seconds." → seconds. */
+function duration(text: string): number | undefined {
+  const m = /(\d+)\s+days?\s+(\d+)\s+hours?\s+(\d+)\s+minutes?\s+([\d.]+)\s+seconds?/i.exec(text);
+  return m ? +m[1] * 86400 + +m[2] * 3600 + +m[3] * 60 + +m[4] : undefined;
 }
 
 function sameGeometry(a: Atom[], b: Atom[]): boolean {
@@ -97,7 +240,13 @@ export function parseGaussianLog(text: string): GaussianLog {
     thermo: {},
     terminations: [],
     errors: [],
+    excited: [],
+    nmr: [],
+    charges: {},
+    scans: [],
+    clues: [],
   };
+  const clueSeen = new Set<string>();
   let job = 1;
   let sawStandard = false;
   // IRC bookkeeping
@@ -109,7 +258,7 @@ export function parseGaussianLog(text: string): GaussianLog {
   // freq=HPModes: 5-decimal displacements printed before the usual 2-decimal table
   const hpModes: { frequency: number; displacements: Vec3[] }[] = [];
   let lastOrientation: 'input' | 'standard' | null = null;
-  const thermoKeys: [RegExp, keyof Thermochemistry][] = [
+  const thermoKeys: [RegExp, NumberKey<Thermochemistry>][] = [
     [/^ Zero-point correction=\s+(\S+)/, 'zeroPointCorrection'],
     [/^ Thermal correction to Energy=\s+(\S+)/, 'thermalEnergyCorrection'],
     [/^ Thermal correction to Enthalpy=\s+(\S+)/, 'enthalpyCorrection'],
@@ -120,8 +269,27 @@ export function parseGaussianLog(text: string): GaussianLog {
     [/^ Sum of electronic and thermal Free Energies=\s+(\S+)/, 'electronicPlusGibbs'],
   ];
 
+  const timing: RunTiming = { cpuSeconds: 0 };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+
+    // run time and resources (several steps, e.g. opt then freq, each print their own)
+    if (/^ (Job cpu time|Elapsed time):/.test(line)) {
+      const t = duration(line);
+      if (t !== undefined) {
+        if (line.startsWith(' Job')) timing.cpuSeconds += t;
+        else timing.wallSeconds = (timing.wallSeconds ?? 0) + t;
+      }
+      continue;
+    }
+    if (timing.nproc === undefined) {
+      const p = /^ %nproc(?:shared)?=\s*(\d+)/i.exec(line) ?? /^ Will use up to\s+(\d+) processors/.exec(line);
+      if (p) timing.nproc = +p[1];
+    }
+    if (timing.basisFunctions === undefined) {
+      const b = /^\s+(\d+) basis functions,/.exec(line);
+      if (b) timing.basisFunctions = +b[1];
+    }
 
     // route section: " #..." between dashed lines, possibly wrapped over several lines
     if (/^ #/.test(line) && /^ -+\s*$/.test(lines[i - 1] ?? '')) {
@@ -313,10 +481,10 @@ export function parseGaussianLog(text: string): GaussianLog {
       let k = i + 1;
       for (; k < lines.length; k++) {
         const l = lines[k];
-        const kv = /^ (Red\. masses|Frc consts|IR Inten)\s+--(.*)$/.exec(l);
+        const kv = /^ (Red\. masses|Frc consts|IR Inten|Raman Activ|Rot\. str\.)\s+--(.*)$/.exec(l);
         if (kv) {
           const vals = kv[2].trim().split(/\s+/).map(num);
-          const field = kv[1] === 'Red. masses' ? 'reducedMass' : kv[1] === 'Frc consts' ? 'forceConstant' : 'irIntensity';
+          const field = MODE_FIELD[kv[1]];
           vals.forEach((v, c) => block[c] && (block[c][field] = v));
           continue;
         }
@@ -328,9 +496,126 @@ export function parseGaussianLog(text: string): GaussianLog {
           }
           break;
         }
-        if (/^\s*$/.test(l) || /^ Frequencies --/.test(l)) break;
+        // a truncated file can stop inside the block: end it at the termination line too, so how it ended is still read
+        if (/^\s*$/.test(l) || /^ Frequencies --/.test(l) || /^ (Normal|Error) termination/.test(l)) break;
       }
       log.modes.push(...block);
+      i = k - 1;
+      continue;
+    }
+
+    // relaxed scan: "B 1 2 S 10 0.1000", "D 1 2 3 4 S 36 10.0" in the echoed ModRedundant input
+    if (/^ The following ModRedundant input section has been read:/.test(line)) {
+      let k = i + 1;
+      for (; k < lines.length; k++) {
+        const r = /^\s*([BAD])\s+((?:\d+\s+){2,4})S\s+(\d+)\s+(-?\d*\.?\d+)/.exec(lines[k]);
+        if (r) {
+          const atoms = r[2].trim().split(/\s+/).map((x) => +x - 1);
+          const kind = r[1] as ScanCoordinate['kind'];
+          if (atoms.length === { B: 2, A: 3, D: 4 }[kind]) log.scans.push({ kind, atoms, steps: +r[3], stepSize: num(r[4]) });
+          continue;
+        }
+        if (!/^\s*[BADLXF]\s+[\d\s*]+[A-Z]*/.test(lines[k]) || /^\s*$/.test(lines[k])) break;
+      }
+      i = k - 1;
+      continue;
+    }
+
+    // TD-DFT / CIS: a new block replaces the previous one (e.g. one per optimisation step)
+    if (/^ Excitation energies and oscillator strengths:/.test(line)) {
+      log.excited = [];
+      continue;
+    }
+    m = /^ Excited State\s+(\d+):\s+(\S+)\s+(-?\d+\.\d+) eV\s+(-?\d+\.\d+) nm\s+f=\s*(-?\d+\.\d+)(?:\s+<S\*\*2>=\s*(-?\d+\.\d+))?/.exec(line);
+    if (m) {
+      const st: ExcitedState = { state: +m[1], label: m[2], energyEv: num(m[3]), wavelengthNm: num(m[4]), f: num(m[5]), transitions: [] };
+      if (m[6] !== undefined) st.s2 = num(m[6]);
+      let k = i + 1;
+      for (; k < lines.length; k++) {
+        const t = /^\s+(\d+)([AB]?)\s*(->|<-)\s*(\d+)([AB]?)\s+(-?\d+\.\d+)\s*$/.exec(lines[k]);
+        if (!t) break;
+        const tr: OrbitalTransition = { from: +t[1], to: +t[4], coefficient: num(t[6]) };
+        if (t[2] === 'B') tr.beta = true;
+        if (t[3] === '<-') tr.back = true;
+        st.transitions.push(tr);
+      }
+      log.excited.push(st);
+      i = k - 1;
+      continue;
+    }
+
+    // ECD: the rotatory strength tables that follow the excited states, in both gauges. The header names the gauge
+    // and the rows are "state XX YY ZZ R" (the velocity table adds an E-M angle), so R is always the fifth number.
+    if (/\bstate\b/i.test(line) && /R\((length|velocity)\)/.test(line) && log.excited?.length) {
+      const field = /R\(length\)/.test(line) ? 'rotatoryLength' : 'rotatoryVelocity';
+      let k = i + 1;
+      for (; k < lines.length; k++) {
+        const p = lines[k].trim().split(/\s+/);
+        if (p.length < 5 || !/^\d+$/.test(p[0]) || !p.slice(1, 5).every((v) => /^-?\d*\.?\d+(?:[eED][-+]?\d+)?$/.test(v))) break;
+        const st = log.excited.find((x) => x.state === +p[0]);
+        if (st) st[field] = num(p[4]);
+      }
+      i = k - 1;
+      continue;
+    }
+
+    // NMR: "  1  C    Isotropic =   50.1234   Anisotropy =   30.1234"
+    if (/Magnetic shielding tensor \(ppm\):/.test(line)) {
+      log.nmr = [];
+      continue;
+    }
+    m = /^\s+(\d+)\s+([A-Z][a-z]?|X|Bq)\s+Isotropic =\s+(-?\d+\.\d+)(?:\s+Anisotropy =\s+(-?\d+\.\d+))?/.exec(line);
+    if (m) {
+      const sh: NmrShielding = { atom: +m[1] - 1, element: m[2], isotropic: num(m[3]) };
+      if (m[4] !== undefined) sh.anisotropy = num(m[4]);
+      log.nmr.push(sh);
+      continue;
+    }
+
+    // atomic charges: Mulliken / APT / ESP tables ("  1  O   -0.834567"), Hirshfeld + CM5, NBO summary
+    m = /^ (Mulliken|APT|ESP) (?:atomic )?charges(?: and spin densities)?:\s*$/.exec(line);
+    if (m) {
+      const values: number[] = [];
+      let k = i + 1;
+      if (/^\s+\d+(\s+\d+)?\s*$/.test(lines[k] ?? '')) k++; // the column-number header
+      for (; k < lines.length; k++) {
+        const c = /^\s+\d+\s+(?:[A-Z][a-z]?|X|Bq)\s+(-?\d+\.\d+)/.exec(lines[k]);
+        if (!c) break;
+        values.push(num(c[1]));
+      }
+      if (values.length) log.charges[m[1] as ChargeScheme] = values;
+      i = k - 1;
+      continue;
+    }
+    if (/^ Hirshfeld charges, spin densities, dipoles, and CM5 charges/.test(line)) {
+      const hirsh: number[] = [];
+      const cm5: number[] = [];
+      let k = i + 1;
+      if (/Q-H/.test(lines[k] ?? '')) k++;
+      for (; k < lines.length; k++) {
+        const c = /^\s+\d+\s+(?:[A-Z][a-z]?|X|Bq)((?:\s+-?\d+\.\d+){6})\s*$/.exec(lines[k]);
+        if (!c) break;
+        const v = c[1].trim().split(/\s+/).map(num);
+        hirsh.push(v[0]);
+        cm5.push(v[5]);
+      }
+      if (hirsh.length) {
+        log.charges.Hirshfeld = hirsh;
+        log.charges.CM5 = cm5;
+      }
+      i = k - 1;
+      continue;
+    }
+    if (/^ Summary of Natural Population Analysis:/.test(line)) {
+      const values: number[] = [];
+      let k = i + 1;
+      while (k < lines.length && k < i + 8 && !/^ -{20,}/.test(lines[k])) k++;
+      for (k = k + 1; k < lines.length; k++) {
+        const c = /^\s+(?:[A-Z][a-z]?|X|Bq)\s+\d+\s+(-?\d+\.\d+)/.exec(lines[k]);
+        if (!c) break;
+        values.push(num(c[1]));
+      }
+      if (values.length) log.charges.NBO = values;
       i = k - 1;
       continue;
     }
@@ -339,8 +624,39 @@ export function parseGaussianLog(text: string): GaussianLog {
       const t = re.exec(line);
       if (t) log.thermo[key] = num(t[1]);
     }
+    if (line.startsWith(' Temperature ') || line.startsWith(' Atom ') || line.startsWith(' Molecular mass') || line.startsWith(' Rotational ') || line.startsWith(' Full point group')) {
+      const th = log.thermo;
+      let t = /^ Temperature\s+(\S+) Kelvin\.\s+Pressure\s+(\S+) Atm\./.exec(line);
+      if (t) {
+        // a new thermochemistry section: its masses replace the earlier ones
+        th.temperature = num(t[1]);
+        th.pressure = num(t[2]);
+        th.atomMasses = [];
+      } else if ((t = /^ Atom\s+\d+ has atomic number\s+\d+ and mass\s+(\S+)/.exec(line))) (th.atomMasses ??= []).push(num(t[1]));
+      else if ((t = /^ Molecular mass:\s+(\S+) amu/.exec(line))) th.molecularMass = num(t[1]);
+      else if ((t = /^ Rotational symmetry number\s+(\d+)/.exec(line))) th.symmetryNumber = Number(t[1]);
+      else if ((t = /^ Rotational temperatures? \(Kelvin\)\s+(.*)$/.exec(line))) {
+        const v = t[1].trim().split(/\s+/).map(Number).filter((x) => Number.isFinite(x));
+        if (v.length) th.rotationalTemperatures = v;
+        // a linear molecule has one ("Rotational temperature"), or prints asterisks for the missing axis
+        th.linear = v.length < 3 || undefined;
+      } else if ((t = /^ Full point group\s+(\S+)/.exec(line))) th.linear = /^(D\*H|C\*V)$/i.test(t[1]) || undefined;
+    }
 
-    if (/^ Normal termination of Gaussian/.test(line)) log.terminations.push(true);
+    // the lines the diagnosis reads: the first of each kind, so a loop that fails ten thousand times costs nothing
+    if (log.clues.length < MAX_CLUES && CLUE_PATTERNS.some((re) => re.test(line))) {
+      const key = clueKey(line);
+      if (!clueSeen.has(key)) {
+        clueSeen.add(key);
+        log.clues.push(line.trim());
+      }
+    }
+    // ⟨S²⟩ of the last unrestricted SCF: "<Sx>= 0.0000 <Sy>= 0.0000 <Sz>= 0.5000 <S**2>= 0.7598 S= 0.5064"
+    const s2 = /<S\*\*2>=\s*(-?[\d.]+)/.exec(line);
+    if (s2) log.spinSquared = Number(s2[1]);
+
+    // Clausto's samples computed with PySCF end with their own line
+    if (/^ Normal termination of (Gaussian|PySCF)/.test(line)) log.terminations.push(true);
     if (/^ Error termination/.test(line)) {
       log.terminations.push(false);
       log.errors.push((lines[i - 1] ?? '').trim() || line.trim());
@@ -354,8 +670,13 @@ export function parseGaussianLog(text: string): GaussianLog {
 
   if (ircRaw.length) buildIrc(log, ircRaw, ircJob, ircFirstFrame, chkEnergy, ircSummary);
 
-  // title: the text between the first pair of dashed lines after the link summary ("1/18=...")
-  const linkIdx = lines.findIndex((l) => /^ 1\/\d/.test(l));
+  // title: the text between the first pair of dashed lines after the link summary ("1/18=..."); a file written
+  // by another program in this layout may have no link summary, so then look after the route
+  let linkIdx = lines.findIndex((l) => /^ 1\/\d/.test(l));
+  if (linkIdx < 0) {
+    const route = lines.findIndex((l) => /^ #/.test(l));
+    if (route >= 0) linkIdx = route + 2;
+  }
   if (linkIdx >= 0) {
     for (let k = linkIdx; k < Math.min(lines.length - 2, linkIdx + 40); k++) {
       if (/^ -+\s*$/.test(lines[k]) && /^ -+\s*$/.test(lines[k + 2] ?? '')) {
@@ -364,6 +685,9 @@ export function parseGaussianLog(text: string): GaussianLog {
       }
     }
   }
+  if (timing.cpuSeconds > 0) log.timing = timing;
+  const nbo = parseNboInteractions(lines);
+  if (nbo.length) log.nbo = nbo;
   return log;
 }
 

@@ -7,7 +7,7 @@
     "build": "pnpm --filter @clausto/web build",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "e2e": "node apps/web/e2e/smoke.mjs"
+    "e2e": "node apps/web/e2e/smoke.mjs && node apps/mcp/e2e/claude-e2e.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

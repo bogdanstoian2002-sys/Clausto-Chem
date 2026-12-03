@@ -1,7 +1,8 @@
-import { useEditor } from '@clausto/viewport';
+import { applyStage, resetStage, useDisplay, useEditor } from '@clausto/viewport';
 import { animationDuration, poseAt, type AtomAnimation } from '@clausto/core';
 import { encodeGif, type GifFrame } from './gif';
 import { muxMp4, type Mp4Sample } from './mp4';
+import { nextFrame } from './frames';
 
 /** Seconds the preview player holds at the end of each loop (kept in step with AnimationPlayer). */
 const LOOP_HOLD = 0.4;
@@ -44,6 +45,7 @@ export async function recordAnimation(anim: AtomAnimation, opts: { loops?: numbe
   stream.getTracks().forEach((t) => t.stop());
   useEditor.setState({ recording: false });
   useEditor.getState().play(null);
+  resetStage();
   const raw = new Uint8Array(await new Blob(chunks).arrayBuffer());
   return new Blob([withWebmDuration(raw, ms) as BlobPart], { type: 'video/webm' });
 }
@@ -133,15 +135,32 @@ export function withWebmDuration(input: Uint8Array, durationMs: number): Uint8Ar
   return input;
 }
 
-const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+
+/** Render the viewport at enough pixels for `width` (temporarily raising the pixel ratio), then put it back. */
+async function atResolution<T>(width: number | undefined, job: (canvas: HTMLCanvasElement) => Promise<T>): Promise<T> {
+  const canvas = document.querySelector<HTMLCanvasElement>('.stage canvas');
+  if (!canvas) throw new Error('No viewport to record');
+  const css = canvas.clientWidth || canvas.width;
+  const need = width ? Math.min(4, Math.max(1, width / css)) : null;
+  if (!need || canvas.width >= (width ?? 0)) return job(canvas);
+  useDisplay.setState({ renderDpr: need });
+  try {
+    for (let k = 0; k < 4; k++) await nextFrame();
+    return await job(canvas);
+  } finally {
+    useDisplay.setState({ renderDpr: null });
+  }
+}
 
 /**
  * Render the animation frame by frame (not real time) into an animated GIF.
  * Frames are sampled at `fps`; non-looping animations hold the last pose for half a second.
  */
-export async function renderGif(anim: AtomAnimation, opts: { width?: number; fps?: number; onProgress?: (f: number) => void } = {}): Promise<Uint8Array> {
-  const canvas = document.querySelector<HTMLCanvasElement>('.stage canvas');
-  if (!canvas) throw new Error('No viewport to record');
+export function renderGif(anim: AtomAnimation, opts: { width?: number; fps?: number; onProgress?: (f: number) => void } = {}): Promise<Uint8Array> {
+  return atResolution(opts.width, (canvas) => gifFrom(canvas, anim, opts));
+}
+
+async function gifFrom(canvas: HTMLCanvasElement, anim: AtomAnimation, opts: { width?: number; fps?: number; onProgress?: (f: number) => void }): Promise<Uint8Array> {
   const fps = opts.fps ?? 20;
   const scale = Math.min(1, (opts.width ?? 560) / canvas.width);
   const w = Math.max(16, Math.round(canvas.width * scale));
@@ -160,6 +179,7 @@ export async function renderGif(anim: AtomAnimation, opts: { width?: number; fps
   try {
     for (let k = 0; k < n; k++) {
       useEditor.setState({ mol: poseAt(base, anim, anim.times[0] + k / fps) });
+      applyStage(anim, anim.times[0] + k / fps);
       await nextFrame();
       await nextFrame();
       ctx.drawImage(canvas, 0, 0, w, h);
@@ -170,6 +190,7 @@ export async function renderGif(anim: AtomAnimation, opts: { width?: number; fps
   } finally {
     useEditor.setState({ recording: false });
     useEditor.getState().play(null);
+    resetStage();
   }
   return encodeGif(frames, w, h, Math.round(100 / fps));
 }
@@ -178,7 +199,7 @@ export async function renderGif(anim: AtomAnimation, opts: { width?: number; fps
 // PowerPoint, Keynote and Google Slides all play H.264 MP4. WebCodecs encodes it in Chrome, Edge (also inside the
 // Windows desktop app) and Safari; frames are rendered one by one, so the result is smooth whatever the machine.
 
-const H264 = ['avc1.420028', 'avc1.42001f']; // Baseline (no B-frames), level 4.0 then 3.1
+const H264 = ['avc1.420028', 'avc1.42001f', 'avc1.420032', 'avc1.420033', 'avc1.420034']; // Baseline: level 4.0, 3.1, then 5.0-5.2 for 1440p/4K
 
 async function h264Config(width: number, height: number, fps: number): Promise<VideoEncoderConfig | null> {
   if (typeof VideoEncoder === 'undefined') return null;
@@ -204,9 +225,11 @@ export function canSaveMp4(): Promise<boolean> {
  * Render the animation frame by frame into an H.264 .mp4. Vibrations repeat `loops` times (they loop
  * seamlessly); other animations play once and hold the last frame for half a second.
  */
-export async function renderMp4(anim: AtomAnimation, opts: { width?: number; fps?: number; loops?: number; onProgress?: (f: number) => void } = {}): Promise<Uint8Array> {
-  const canvas = document.querySelector<HTMLCanvasElement>('.stage canvas');
-  if (!canvas) throw new Error('No viewport to record');
+export function renderMp4(anim: AtomAnimation, opts: { width?: number; fps?: number; loops?: number; onProgress?: (f: number) => void } = {}): Promise<Uint8Array> {
+  return atResolution(opts.width, (canvas) => mp4From(canvas, anim, opts));
+}
+
+async function mp4From(canvas: HTMLCanvasElement, anim: AtomAnimation, opts: { width?: number; fps?: number; loops?: number; onProgress?: (f: number) => void }): Promise<Uint8Array> {
   const fps = opts.fps ?? 30;
   const scale = Math.min(1, (opts.width ?? 1280) / canvas.width);
   const even = (v: number) => Math.max(16, 2 * Math.round((v * scale) / 2));
@@ -246,6 +269,7 @@ export async function renderMp4(anim: AtomAnimation, opts: { width?: number; fps
       if (failure) throw failure;
       const t = loops > 1 ? (k / fps) % span : Math.min(span, k / fps);
       useEditor.setState({ mol: poseAt(base, anim, anim.times[0] + t) });
+      applyStage(anim, anim.times[0] + t);
       await nextFrame();
       await nextFrame();
       ctx.drawImage(canvas, 0, 0, w, h);
@@ -262,7 +286,29 @@ export async function renderMp4(anim: AtomAnimation, opts: { width?: number; fps
     if (encoder.state !== 'closed') encoder.close();
     useEditor.setState({ recording: false });
     useEditor.getState().play(null);
+    resetStage();
   }
   if (!avcC) throw new Error('The video encoder gave no H.264 settings');
   return muxMp4({ width: w, height: h, fps, avcC, samples });
+}
+
+/**
+ * A still picture of the view as PNG, `width` pixels wide (rendered at that size, not scaled up),
+ * optionally with a transparent background for slides and papers. Selection halos and the gizmo are left out.
+ */
+export async function renderPicture(opts: { width?: number; transparent?: boolean } = {}): Promise<Blob> {
+  useEditor.setState({ recording: true });
+  if (opts.transparent) useDisplay.setState({ transparent: true });
+  try {
+    return await atResolution(opts.width ?? 2560, async (canvas) => {
+      await nextFrame();
+      await nextFrame();
+      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+      if (!blob) throw new Error('The browser could not make a PNG');
+      return blob;
+    });
+  } finally {
+    useDisplay.setState({ transparent: false });
+    useEditor.setState({ recording: false });
+  }
 }

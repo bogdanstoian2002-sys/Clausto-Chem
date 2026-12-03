@@ -1,0 +1,21 @@
+{
+  "name": "@clausto/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Clausto connector for Claude: lets the Claude app build, animate and export molecules in Clausto",
+  "scripts": {
+    "bundle": "node scripts/bundle.mjs",
+    "start": "node dist/clausto-connector/server/index.js"
+  },
+  "dependencies": {
+    "@clausto/ai": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ws": "^8.23.0"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "^2.1.2",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2"
+  }
+}
