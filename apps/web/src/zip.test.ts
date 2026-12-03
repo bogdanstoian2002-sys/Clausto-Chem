@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { zipFiles, zipOne } from './save';
+import { zipFiles, zipOne, cannotSaveHere } from './save';
 
 /**
  * The .zip is written by hand, so the only test worth having is whether a real unzip reads it. A zip with a
@@ -55,5 +55,15 @@ describe('the .zip Clausto writes by hand', () => {
     const { out } = unzip(zipFiles([{ name: 'big.txt', data }]), ['-v']);
     expect(out).toMatch(/Stored/);
     expect(out).toMatch(/\b0%/);
+  });
+});
+
+describe('saving from a preview that cannot save', () => {
+  it('tells a phone app that cannot save to update or use the browser, and names the file', () => {
+    const said = cannotSaveHere('formaldehyde-orbital-show.gif', 'host_unavailable');
+    expect(said).toContain('formaldehyde-orbital-show.gif');
+    expect(said).toMatch(/update the Claude app/);
+    expect(said).toMatch(/browser/);
+    expect(cannotSaveHere('a.gif', undefined)).toMatch(/\(unavailable\).*browser/);
   });
 });

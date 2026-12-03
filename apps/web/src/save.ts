@@ -116,6 +116,20 @@ export async function saveZip(name: string, entries: { name: string; text: strin
   return said.startsWith('Saved') ? `${said} \u2014 ${entries.length} files` : said;
 }
 
+/** Running inside a claude.ai preview (the viewer offers capabilities to the page). */
+const inPreview = () => !!(window as unknown as { claude?: ClaudeHost }).claude?.use;
+
+/**
+ * Why a preview could not save, and what to do about it. Some Claude phone apps cannot save files from a
+ * preview at all (`host_unavailable`); a newer app, or the same preview opened in the phone's browser, can.
+ */
+export function cannotSaveHere(name: string, code: string | undefined): string {
+  if (code === 'host_unavailable') return `This Claude app can't save files from a preview. To save ${name}, update the Claude app, or open this preview's link in your phone's browser (paste it into the address bar).`;
+  if (code === 'too_large') return `${name} is too big to save here. Try a smaller size.`;
+  if (code === 'rate_limited') return `A save is already waiting for you to confirm. Try ${name} again in a moment.`;
+  return `Could not save ${name} here (${code ?? 'unavailable'}). Open this preview's link in a browser to save files.`;
+}
+
 /** Save a file; returns a short note for the status bar. */
 export async function saveFile(name: string, data: string | ArrayBuffer): Promise<string> {
   const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data);
@@ -137,7 +151,7 @@ export async function saveFile(name: string, data: string | ArrayBuffer): Promis
     } catch (e) {
       const code = (e as { code?: string }).code;
       if (code === 'declined') return 'Save cancelled';
-      return `Could not save here (${code ?? 'unavailable'}). Run Clausto locally to save files.`;
+      return cannotSaveHere(name, code);
     }
   }
   const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
@@ -146,6 +160,8 @@ export async function saveFile(name: string, data: string | ArrayBuffer): Promis
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+  // a claude.ai preview that offers no saving may drop the link without a word, so don't promise it worked
+  if (inPreview()) return `Tried to save ${name}. If nothing was saved, open this preview's link in a browser to save files.`;
   return `Saved ${name}`;
 }
 
