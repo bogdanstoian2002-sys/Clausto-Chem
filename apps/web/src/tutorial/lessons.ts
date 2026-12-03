@@ -102,6 +102,7 @@ export const LESSONS: Lesson[] = [
   { id: 'failed', chapter: 'failed', title: 'Why a job failed', about: 'Gaussian’s error in plain words, and the fixed input written for you', steps: ['failed-open', 'diagnosis', 'write-the-fix'] },
   // ---------- profile ----------
   { id: 'profile', chapter: 'profile', title: 'Reaction profile and rate', about: 'The barrier ΔG‡ on an energy diagram, then the rate and half-life', steps: ['profile-open', 'profile-chart', 'profile-rate'], clip: ['profile-open', 'profile-chart'] },
+  { id: 'energy-surface', chapter: 'profile', title: 'Potential energy surface', about: 'A scan as a map or a landscape: the minima, the saddle points and the lowest path between them', steps: ['pes-open', 'pes-map'], clip: ['pes-map'] },
   // ---------- charges, UV-Vis, orbitals ----------
   { id: 'charges', chapter: 'charges', title: 'Atomic charges', about: 'Natural and Mulliken charges, coloured on the atoms', steps: ['charges'] },
   { id: 'uv', chapter: 'uv', title: 'UV-Vis spectrum', about: 'Excited states, the strong band, and the orbitals behind it', steps: ['uv-spectrum', 'uv-pick', 'uv-orbitals'] },

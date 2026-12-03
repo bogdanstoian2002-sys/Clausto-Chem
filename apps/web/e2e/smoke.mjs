@@ -2638,6 +2638,45 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
 }
+// the potential energy surface: a 2D Gaussian scan as a map, its saddle point, the lowest path, a TS input from it
+{
+  const pp = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const pErrors = [];
+  pp.on('pageerror', (e) => pErrors.push(e.message));
+  await pp.goto(`http://localhost:${port}/`);
+  await pp.waitForFunction(() => window.clausto?.getState().mol.atoms.length > 0);
+  const scan2d = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'io', 'fixtures', 'scan2d-h3-synthetic.log'));
+  await pp.setInputFiles('input[type=file]:not([webkitdirectory])', { name: 'h3-scan2d.log', mimeType: 'text/plain', buffer: scan2d });
+  await pp.waitForFunction(() => window.clausto.getState().fileName === 'h3-scan2d.log');
+  await tab(pp, 'Results');
+  await pp.waitForSelector('#pes-entry');
+  const entry = (await pp.locator('#pes-entry').innerText()).replace(/\s+/g, ' ');
+  await pp.click('#pes-open');
+  await pp.waitForSelector('#pes-window .pes-chart');
+  const rows = await pp.$$eval('#pes-points tr', (rs) => rs.map((r) => `${r.dataset.label}:${r.dataset.kind}`));
+  const barrier = await pp.locator('#pes-barrier').innerText();
+  // clicking the map shows that step's geometry
+  const box = await pp.locator('#pes-map-chart').boundingBox();
+  await pp.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.45);
+  const picked = await pp.evaluate(() => window.clausto.getState().frame);
+  check(
+    'a 2D scan opens as an energy map: two minima, the saddle point between them, the lowest path and its barrier; a click shows that step',
+    /A 2D scan: 9 × 9 points/.test(entry) && rows.filter((r) => r.endsWith(':minimum')).length === 2 && rows.includes('TS1:saddle') && /From A to B the path climbs/.test(barrier) && picked > 0,
+    `${entry} | ${rows.join(' ')} | ${barrier.slice(0, 90)} | frame ${picked}`,
+  );
+  await pp.click('#pes-view-3d');
+  const has3d = await pp.waitForSelector('#pes-3d canvas', { timeout: 15000 }).then(() => true).catch(() => false);
+  await pp.click('#pes-view-map');
+  await pp.click('#pes-points tr[data-kind="saddle"] button[data-action="input"]');
+  await pp.waitForFunction(() => /-ts1\.gjf$/.test(window.clausto.getState().fileName), null, { timeout: 5000 }).catch(() => {});
+  const ts = await pp.evaluate(() => {
+    const s = window.clausto.getState();
+    return `${s.fileName} | ${s.mol.job.route} | ${s.mol.atoms.length} atoms, multiplicity ${s.mol.job.multiplicity}`;
+  });
+  check("the 3D landscape draws, and the saddle point becomes a TS search with the scan's method", has3d && /opt=\(ts,calcfc,noeigentest\) freq hf\/sto-3g/i.test(ts) && /3 atoms, multiplicity 2/.test(ts), `3D ${has3d} | ${ts}`);
+  check('energy surface: no page errors', pErrors.length === 0, pErrors.join(' | '));
+  await pp.close();
+}
 // the tutorials: a window with one card per feature and a few seconds of it; a card plays that lesson alone
 {
   const tp = await browser.newPage({ viewport: { width: 1280, height: 800 } });

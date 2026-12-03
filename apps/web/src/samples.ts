@@ -2,6 +2,7 @@ import { useEditor } from '@clausto/viewport';
 import { openText } from './install';
 import { parseGaussianLog } from '@clausto/io';
 import { openProfile, presetProfile } from './ProfileDialog';
+import { openPes } from './pes/surface';
 
 // Sample structures, pre-optimised with MMFF94s (OpenChemLib) and centred at the origin.
 export const SAMPLES: { name: string; xyz: string }[] = [
@@ -29,6 +30,8 @@ export interface ResultSample {
   what: string;
   credit: string;
   load: () => Promise<string>;
+  /** What to show once it has opened (the window the sample is there for). */
+  then?: () => void;
   /** A sample made of several files: opens them all (instead of `load`). */
   open?: () => Promise<void>;
   /** Its checkpoint (.fchk), loaded on request: the orbitals behind its excited states. */
@@ -40,6 +43,7 @@ export const RESULT_SAMPLES: ResultSample[] = [
   { name: 'Ethylene orbitals', file: 'ethylene.fchk', group: 'orbitals', what: 'The simplest π and π* pair', credit: PYSCF, load: () => import('./sample-files/ethylene.fchk?raw').then((m) => m.default) },
   { name: 'Butadiene orbitals', file: 'butadiene.fchk', group: 'orbitals', what: 'Conjugated π orbitals spread over four carbons', credit: PYSCF, load: () => import('./sample-files/butadiene.fchk?raw').then((m) => m.default) },
   { name: 'Benzene orbitals', file: 'benzene.fchk', group: 'orbitals', what: 'Two π orbitals with the same energy (HOMO and HOMO−1)', credit: PYSCF, load: () => import('./sample-files/benzene.fchk?raw').then((m) => m.default) },
+  { name: 'H + H₂ → H₂ + H: energy surface', file: 'h-h2-surface.xyz', group: 'results', what: 'A 2D scan of the two H–H distances: two valleys and the pass between them', credit: 'Computed with PySCF for Clausto (CCSD(T)/cc-pVTZ, 1,369 points), written as an .xyz scan with the energy on each comment line.', load: () => import('./sample-files/h-h2-surface.xyz?raw').then((m) => m.default), then: openPes },
   { name: 'N-Methylaniline: optimization + frequencies', file: 'n-methylaniline-opt-freq.log', group: 'results', what: 'Real Gaussian 09 run: energy of every step, IR spectrum, vibrations, free energy', credit: GOODVIBES, load: () => import('./sample-files/n-methylaniline-opt-freq.log?raw').then((m) => m.default) },
   { name: 'Transition state: proline aminoxylation', file: 'proline-aminoxylation-ts.log', group: 'results', what: 'Real Gaussian 16 run: one imaginary frequency to animate, 14 days of CPU time', credit: GOODVIBES, load: () => import('./sample-files/proline-aminoxylation-ts.log?raw').then((m) => m.default) },
   {
@@ -136,6 +140,7 @@ export function openResultSample(x: ResultSample) {
       // keep the "Opened …" line and add where the sample comes from
       const st = useEditor.getState();
       st.say(/^Opened /.test(st.message) ? `${st.message}. ${x.credit}` : x.credit);
+      x.then?.();
     },
     (e: Error) => useEditor.getState().say(`Could not open the ${x.name} sample: ${e.message}`),
   );

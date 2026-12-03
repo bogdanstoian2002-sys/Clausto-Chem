@@ -182,6 +182,18 @@ const DEMOS = {
     await sleep(300);
     return () => escape(page);
   },
+  'pes-map': async (ui, page) => {
+    // the pointer runs across the map reading the energy, then the same surface turns up as a landscape in 3D
+    const r = await page.locator('#pes-map-chart').boundingBox();
+    if (r) {
+      await ui.to(r.x + r.width * 0.25, r.y + r.height * 0.3, 450);
+      await glide(page, 1200, (k) => ({ x: r.x + r.width * (0.25 + 0.4 * k), y: r.y + r.height * (0.3 + 0.4 * k) }));
+    }
+    await ui.click('#pes-view-3d');
+    await sleep(1600);
+    await ui.click('#pes-view-map');
+    await sleep(500);
+  },
   'retro-route': async (ui) => {
     await sleep(500);
     await ui.click('#retro-view-retro');

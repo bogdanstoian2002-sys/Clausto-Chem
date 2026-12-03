@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { surfaceOf } from './pes/surface';
 import { logFromTrajectory, looksLikeCrystalCif, looksLikeOrcaOutput, parseByName, parseGaussianLog, readCrystal, readTrajectory } from '@clausto/io';
 import { useEditor } from '@clausto/viewport';
 import { isDesktop, receiveOpenedFiles } from './desktop';
@@ -37,7 +38,7 @@ export function openText(name: string, text: string): boolean {
     if (/\.(log|out)$/i.test(name)) st.loadLog(parseGaussianLog(text), name);
     else if (/\.cub(e)?$/i.test(name)) openCube(name, text);
     else if (/\.fch(k)?$/i.test(name)) openFchk(name, text);
-    else if (/\.(xyz|trj)$/i.test(name)) openXyz(name, text);
+    else if (/\.(xyz|trj|allxyz)$/i.test(name)) openXyz(name, text);
     else if (/\.(cif|mmcif)$/i.test(name) && looksLikeCrystalCif(text)) openCrystalFile(name, text);
     else st.load(parseByName(name, text), name);
     return true;
@@ -59,7 +60,14 @@ function openXyz(name: string, text: string): void {
     return;
   }
   // opened as a path straight away, so nothing waits on an answer; the dialog offers the other reading
-  st.loadLog(logFromTrajectory(traj, name.replace(/\.[^.]+$/, '')), name);
+  const log = logFromTrajectory(traj, name.replace(/\.[^.]+$/, ''));
+  st.loadLog(log, name);
+  // a scan is one molecule by construction, and a thousand tabs is no reading of it: say what it is instead of asking
+  const surface = surfaceOf(log);
+  if (surface) {
+    st.say(`${name}: a ${surface.dims === 2 ? `2D scan, ${surface.xs.length} × ${surface.ys.length} points` : `scan of ${surface.points.length} points`} with an energy on each. Results › Energy surface shows it as ${surface.dims === 2 ? 'a map' : 'a curve'}.`);
+    return;
+  }
   st.say(`${name}: ${traj.frames.length} geometries on the step slider. ${traj.samePath ? 'Same atoms in every frame, so this is one molecule moving.' : 'The frames do not all hold the same atoms, so they may be separate structures.'}`);
   window.dispatchEvent(new CustomEvent('clausto:trajectory', { detail: { name, text } }));
 }

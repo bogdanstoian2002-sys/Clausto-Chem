@@ -16,6 +16,7 @@ import { openBatch } from './BatchDialog';
 import { showRoute } from './retro/engine';
 import { EXAMPLE_ROUTE } from './retro/example';
 import { useRetro } from './retro/retroStore';
+import { openPes, surfaceOf } from './pes/surface';
 import { openCounterpoise } from './CounterpoiseDialog';
 import { openZMatrix } from './ZMatrixDialog';
 import { haveCrystal, openCrystal } from './CrystalDialog';
@@ -120,6 +121,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   if (s.tabs.length > 1) cmd('Guess a transition state (QST2)', 'Build', openTsGuess, 'transition state ts saddle point qst2 qst3 reactant product barrier reaction path interpolate guess imaginary frequency atom order');
   if (s.mol.atoms.length) cmd('Run this in ORCA instead', 'Command', openOrca, 'orca inp input free academic licence non-gaussian translate convert keywords cpcm smd maxcore pal nprocs port export');
   if (s.mol.atoms.length) cmd('Submit it to a cluster', 'Command', openJobScript, 'submit cluster slurm sbatch pbs qsub torque sge uge batch script queue partition walltime cores memory scheduler module scratch hpc supercomputer');
+  if (surfaceOf(s.log)) cmd('Show the energy surface of this scan', 'Command', openPes, 'potential energy surface pes scan relaxed modredundant 2d map contour landscape saddle point transition state minimum energy path barrier reaction coordinate');
   cmd('Show an example synthesis route', 'Command', () => void showRoute(EXAMPLE_ROUTE, useRetro.getState().options), 'retrosynthesis synthesis route scheme reaction scheme claude disconnection steps reagents conditions lidocaine example article figure xyz zip');
   if (s.tabs.length > 1) cmd('Run this job on all open structures', 'Command', openBatch, 'batch array job all tabs every structure conformers many multiple submit sbatch qsub series chk checkpoint jobs.txt zip queue scan analogues');
   if (s.mol.atoms.length) cmd('Measure an interaction energy (counterpoise)', 'Command', openCounterpoise, 'counterpoise bsse basis set superposition error interaction binding energy complexation dimer fragment hydrogen bond stacking non-covalent ghost');

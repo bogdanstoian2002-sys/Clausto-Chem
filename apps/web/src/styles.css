@@ -619,3 +619,30 @@ body[data-resizing] canvas { pointer-events: none; }
 /* The NCI colour scale runs the other way from the potential: blue binds, green is contact, red is a clash. */
 .esp-bar.nci { background: linear-gradient(to right, hsl(240 85% 50%), hsl(180 85% 50%), hsl(120 85% 50%), hsl(60 85% 50%), hsl(0 85% 50%)); }
 .nci-key { margin: 0; line-height: 1.35; }
+
+/* the potential energy surface window */
+.pes-entry { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; margin: 6px 0; border: 1px solid color-mix(in oklab, var(--primary) 40%, var(--line)); border-radius: 8px; background: color-mix(in oklab, var(--primary) 7%, transparent); font-size: 12px; }
+.pes-entry button { align-self: center; }
+.pes-chart { display: block; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); user-select: none; cursor: crosshair; touch-action: manipulation; }
+.pes-chart .label { fill: var(--foreground); font-size: 11px; }
+.pes-chart .axis { stroke: var(--muted-foreground); stroke-width: 1; opacity: .6; }
+.pes-chart .pes-empty { fill: color-mix(in oklab, var(--muted-foreground) 12%, transparent); }
+.pes-chart .pes-frame { fill: none; stroke: var(--line); }
+.pes-chart .pes-plot-bg { fill: none; }
+.pes-chart .pes-bar { stroke: var(--line); }
+.pes-chart .pes-path { fill: none; stroke: #f47230; stroke-width: 2.5; stroke-linejoin: round; }
+.pes-chart .pes-path-ring { fill: none; stroke: #ffffff; stroke-width: 5; stroke-linejoin: round; opacity: .85; }
+.pes-chart .pes-mark circle, .pes-chart .pes-mark rect { fill: #ffffff; stroke: #191919; stroke-width: 1.5; }
+.pes-chart .pes-mark.saddle rect, .pes-chart .pes-mark.maximum rect { fill: #f47230; }
+.pes-chart .pes-mark.edge circle { stroke-dasharray: 2 2; }
+.pes-chart .pes-label { fill: var(--foreground); font-weight: 600; font-size: 11px; }
+.pes-chart .pes-shown { fill: none; stroke: #191919; stroke-width: 2; }
+.pes-chart .pes-hover { fill: none; stroke: #ffffff; stroke-width: 1.5; }
+.pes-chart .cursor.hover { stroke-dasharray: 2 2; }
+.pes-readout { min-height: 1.4em; margin-top: 4px; }
+.pes-table td { padding: 2px 4px; white-space: nowrap; }
+.pes-table tr.on td { background: color-mix(in oklab, var(--primary) 14%, transparent); }
+.pes-table td:nth-child(3) { white-space: normal; }
+.pes-3d { height: min(420px, 48dvh); border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); overflow: hidden; display: flex; flex-direction: column; }
+.pes-3d > div:first-child { flex: 1; min-height: 0; }
+.pes-3d .pes-readout { padding: 2px 8px 4px; margin: 0; }

@@ -10,6 +10,8 @@ import { ChargesSection, NboSection, NmrSection, ScanSection, UvVisSection } fro
 import { ThermoSection } from './ThermoSection';
 import { EnergyChart } from './EnergyChart';
 import { FollowPanel } from './FollowPanel';
+import { PesEntry } from './pes/PesEntry';
+import { surfaceOf } from './pes/surface';
 import { formatDuration } from './calc/calcData';
 import { ircInput, isTsSearch, pushedInput } from './modeTools';
 import { openInputs } from './newInputs';
@@ -476,8 +478,10 @@ export function Results() {
             <input id="step-slider" type="range" min={0} max={log.frames.length - 1} value={frame} onChange={(e) => setFrame(+e.target.value)} />
             <button onClick={() => setFrame(log.frames.length - 1)} title={log.irc ? 'Last point' : 'Final geometry'} aria-label={log.irc ? 'Last point' : 'Final geometry'}><SkipForwardIcon className="size-3.5" /></button>
           </div>
-          <ScanSection log={log} frame={frame} onPick={setFrame} />
-          <EnergyChart log={log} frame={frame} onPick={setFrame} />
+          <PesEntry log={log} />
+          {log.scans.length < 2 && <ScanSection log={log} frame={frame} onPick={setFrame} />}
+          {/* the steps of a 2D scan run row after row, so energy against step is a saw that says nothing the map does not */}
+          {surfaceOf(log)?.dims !== 2 && <EnergyChart log={log} frame={frame} onPick={setFrame} />}
           <FollowPanel log={log} frame={frame} onPick={setFrame} />
           {crit && (
             <div className="crit">

@@ -12,6 +12,7 @@ status line says where it comes from.
 | proline-enamine.log, nitrosobenzene.log | With the transition state above, the "Reaction profile" sample: enamine + nitrosobenzene → TS, the barrier ΔG‡ in the energy diagram | Real Gaussian 16 outputs (same level as the TS), GoodVibes examples `gconf_ee_boltz/aminox_cat_conf280_R.log` and `aminox_subs_conf713.log` |
 | p-nitroaniline-charges.log | Natural population analysis (natural atomic orbitals) and Mulliken charges, dipole | PySCF, B3LYP/6-31G(d), `make_samples.py` |
 | p-nitroaniline-uv-vis.log, p-nitroaniline-uv-vis.fchk | 10 excited states, the UV-Vis spectrum, the orbitals behind each band | PySCF, TD-DFT CAM-B3LYP/6-31+G(d,p), `make_samples.py` |
+| h-h2-surface.xyz | The energy surface sample: H + H₂ → H₂ + H with the three atoms in a line, both H–H distances stepped from 0.50 to 2.30 Å (37 × 37 points). Two valleys, the saddle point between them 9.6 kcal/mol up, the lowest path | PySCF, CCSD(T)/cc-pVTZ on an ROHF reference, `make_pes.py` |
 | trypsin-1gbt.cif | A protein: one chain of 223 residues with helices and sheets, the catalytic triad His57/Asp102/Ser195, a substrate bonded to Ser195, a Ca²⁺ ion and 117 waters. Used for the cartoon view, residue search, the active site and the pocket calculations | Protein Data Bank entry 1GBT (wwPDB, CC0), by way of the Biopython 1.84 test files |
 | bromodomain-4cup.cif | The BAZ2B bromodomain (115 residues, all α-helix) with a small fragment (ZYB) in its pocket. Used for the pocket broom and the cluster model | Protein Data Bank entry 4CUP (wwPDB, CC0), by way of the Biopython 1.84 test files |
 
@@ -37,6 +38,7 @@ To make them again:
 pip install pyscf pyberny
 python docs/samples/make_fchk.py OUT_DIR      # writes NAME.fchk and NAME.ref.json (values to check a reader)
 python docs/samples/make_samples.py OUT_DIR   # writes the two p-nitroaniline .log files (about half an hour)
+python docs/samples/make_pes.py OUT.xyz       # writes the H + H2 energy surface (about 25 minutes on four cores)
 ```
 
 ## The real Gaussian samples

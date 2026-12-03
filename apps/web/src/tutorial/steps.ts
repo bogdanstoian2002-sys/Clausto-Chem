@@ -14,6 +14,7 @@ import { RESULT_SAMPLES, openResultSample } from '../samples';
 import { showRoute } from '../retro/engine';
 import { EXAMPLE_ROUTE } from '../retro/example';
 import { useRetro } from '../retro/retroStore';
+import { openPes, usePes } from '../pes/surface';
 import { choose, press, showSample, showSideTab, visible, waitFor } from './tourStore';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -639,6 +640,39 @@ export const STEPS: TourStep[] = [
     task: 'Open the reaction profile sample',
     done: () => !!visible('#profile-chart'),
     doIt: { label: 'Open it for me', run: () => openProfileSample() },
+  },
+  {
+    id: 'pes-open',
+    chapter: 'profile',
+    title: 'A potential energy surface',
+    text: 'A **scan** of one or two coordinates (a Gaussian relaxed scan, opt=modredundant, or an .xyz scan from ORCA or xtb with the energy on each comment line) opens with an **Energy surface** button in Results. Open the sample **H + H₂ → H₂ + H: energy surface**: the two H–H distances of three hydrogens in a line, 37 × 37 points.',
+    target: '[data-tour="file-menu"]',
+    side: 'bottom',
+    enter: () => ed().setMode(null),
+    task: 'Open the energy surface sample',
+    done: () => !!visible('#pes-window .pes-chart'),
+    doIt: {
+      label: 'Open it for me',
+      run: async () => {
+        await showSample('h-h2-surface.xyz');
+        openPes();
+        return waitFor(() => !!visible('#pes-window .pes-chart'), 15000);
+      },
+    },
+  },
+  {
+    id: 'pes-map',
+    chapter: 'profile',
+    title: 'Valleys, passes and the path between',
+    text: 'The colour is the energy above the lowest point, light in the valleys and dark up the walls, with a contour line every few kcal/mol.\n\n• **A** and **B** are the two valleys: H₂ with the third H far away, on either side. **TS1** is the saddle point between them, the transition state, placed between the grid points by fitting the points around it.\n• The orange line is the **lowest path** from A to B; below it, the energy along it and the barrier.\n• **Click** any point to see that geometry in the 3D view, or **Play along it**. **3D** shows the same surface as a landscape you can turn.\n• **TS search** writes a new input from the saddle point: opt=(ts,calcfc,noeigentest) freq, with the method the scan used.',
+    target: '#pes-map-chart',
+    side: 'left',
+    enter: async () => {
+      if (!(await showSample('h-h2-surface.xyz'))) return false;
+      if (!usePes.getState().open) openPes();
+      usePes.getState().set({ view: 'map' });
+      return waitFor(() => !!visible('#pes-map-chart'), 15000);
+    },
   },
   {
     id: 'profile-chart',

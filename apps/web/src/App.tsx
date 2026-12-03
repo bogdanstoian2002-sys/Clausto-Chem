@@ -52,6 +52,7 @@ import { OrcaDialog, openOrca } from './OrcaDialog';
 import { JobScriptDialog, openJobScript } from './JobScriptDialog';
 import { BatchDialog, openBatch } from './BatchDialog';
 import { RetroWindow } from './retro/RetroWindow';
+import { PesWindow } from './pes/PesWindow';
 import { RetroQuestions } from './retro/RetroQuestions';
 import { TrajectoryDialog } from './TrajectoryDialog';
 import { CounterpoiseDialog, openCounterpoise } from './CounterpoiseDialog';
@@ -1416,7 +1417,7 @@ function FullApp() {
         <input
           ref={fileInput}
           type="file"
-          accept=".xyz,.trj,.gjf,.com,.mol,.sdf,.pdb,.ent,.cif,.log,.out,.cube,.cub,.fchk,.fch,.json"
+          accept=".xyz,.trj,.allxyz,.gjf,.com,.mol,.sdf,.pdb,.ent,.cif,.log,.out,.cube,.cub,.fchk,.fch,.json"
           hidden
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -1441,6 +1442,7 @@ function FullApp() {
         <CrystalDialog />
         <SmilesDialog />
         <RetroWindow />
+        <PesWindow />
         <RetroQuestions />
         <Tour />
         <Tutorials />

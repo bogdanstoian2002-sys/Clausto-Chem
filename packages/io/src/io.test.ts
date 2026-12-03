@@ -42,6 +42,12 @@ describe('xyz', () => {
   it('reads multiple frames', () => {
     expect(parseXyzFrames(WATER_XYZ + WATER_XYZ)).toHaveLength(2);
   });
+  it('reads an ORCA .allxyz, which puts a ">" line between the frames', () => {
+    const frames = parseXyzFrames(`${WATER_XYZ}>\n${WATER_XYZ}>\n${WATER_XYZ}`);
+    expect(frames).toHaveLength(3);
+    expect(frames.every((f) => f.atoms.length === 3)).toBe(true);
+    expect(parseByName('scan.allxyz', `${WATER_XYZ}>\n${WATER_XYZ}`).atoms).toHaveLength(3);
+  });
   it('accepts atomic numbers and labels', () => {
     const m = parseXyz('2\n\n6 0 0 0\nC2 1.5 0 0\n');
     expect(m.atoms.map((a) => a.element)).toEqual(['C', 'C']);
