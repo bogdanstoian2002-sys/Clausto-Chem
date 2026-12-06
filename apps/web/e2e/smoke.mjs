@@ -37,7 +37,8 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
-page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+// the Retrosynthesis check turns on the Claude link for a moment, with no connector running: its refused sockets are expected
+page.on('console', (m) => m.type() === 'error' && !/WebSocket connection to 'ws:\/\/127\.0\.0\.1:4783\d/.test(m.text()) && errors.push(m.text()));
 await page.goto(`http://localhost:${port}/`);
 await page.waitForFunction(() => window.clausto?.getState().mol.atoms.length > 0);
 await page.waitForTimeout(500);
@@ -2848,6 +2849,73 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   if (outDir) await page.screenshot({ path: join(outDir, 'retrosynthesis.png') });
   await page.keyboard.press('Escape');
   await page.locator('#retro-window').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+}
+// Retrosynthesis from the File menu, for whatever is open: the target's SMILES, the questions answered here, and a new
+// chat in the Claude app with the request written in
+{
+  await page.evaluate(() => {
+    window.__claudeLinks = [];
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.href.startsWith('claude:')) return void window.__claudeLinks.push(this.href);
+      return click.call(this);
+    };
+  });
+  await page.locator('[data-tour="file-menu"]').click();
+  await page.click('#file-retro');
+  await page.locator('#retro-start-smiles').waitFor({ timeout: 60000 });
+  const target = await page.locator('#retro-start-smiles').innerText();
+  await page.fill('#retro-start-name', 'my target');
+  await page.click('#retro-start-ask');
+  await page.locator('#retro-start-steps').waitFor();
+  const link = await page.evaluate(() => decodeURIComponent((window.__claudeLinks[0] ?? '').split('q=')[1] ?? ''));
+  const on = await page.evaluate(() => localStorage.getItem('clausto.claude.v1'));
+  check(
+    'File › Retrosynthesis: the open molecule as the target, and a new Claude chat with the request and the answers written in',
+    target.length > 2 && !target.includes('.') && link.includes(`my target, SMILES ${target}`) && /don't ask again/.test(link) && on === 'on',
+    `${target} | ${link.slice(0, 120)} | claude ${on}`,
+  );
+  await page.click('#retro-start-close');
+  // the connector is not running here: turn the link off again
+  await page.getByRole('button', { name: 'Claude', exact: true }).click();
+  await page.getByRole('switch', { name: 'Let Claude use Clausto' }).click();
+  await page.keyboard.press('Escape');
+}
+// The website has no connector: the request (coordinates included) goes to a claude.ai chat, and the answer is pasted back
+{
+  const web = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  web.on('pageerror', (e) => errors.push(`website: ${e.message}`));
+  await web.addInitScript(() => {
+    window.__opened = [];
+    window.open = (url) => (window.__opened.push(String(url)), null);
+  });
+  await web.goto(`http://localhost:${port}/?website`);
+  await web.waitForFunction(() => window.clausto?.getState().mol.atoms.length > 0);
+  const claudeButton = await web.getByRole('button', { name: 'Claude', exact: true }).count();
+  await web.click('#top-retro');
+  await web.locator('#retro-start-smiles').waitFor({ timeout: 60000 });
+  await web.click('#retro-start-ask');
+  await web.locator('#retro-start-reply').waitFor();
+  const opened = await web.evaluate(() => window.__opened[0] ?? '');
+  const request = await web.locator('#retro-start-prompt').textContent();
+  await web.fill('#retro-start-reply', 'Nothing useful here');
+  await web.click('#retro-start-show');
+  const err = await web.locator('#retro-start-reply-error').innerText();
+  const route = {
+    target: { smiles: 'CC(=O)Oc1ccccc1C(=O)O', name: 'aspirin' },
+    steps: [{ reactants: [{ smiles: 'Oc1ccccc1C(=O)O', name: 'salicylic acid' }, { smiles: 'CC(=O)OC(C)=O', name: 'acetic anhydride' }], products: [{ smiles: 'CC(=O)Oc1ccccc1C(=O)O' }, { smiles: 'CC(=O)O' }], reagents: 'H2SO4 (cat.)', conditions: '85 °C' }],
+  };
+  await web.fill('#retro-start-reply', `Here is the route.\n\n\`\`\`json\n${JSON.stringify(route, null, 2)}\n\`\`\`\nStep 1 is a Fischer-type acetylation.`);
+  await web.click('#retro-start-show');
+  await web.locator('#retro-scheme .retro-svg > svg').waitFor({ timeout: 30000 });
+  const title = await web.locator('#retro-window [role="heading"], #retro-window h2').first().innerText();
+  check(
+    'website: no Claude connector button; Retrosynthesis opens claude.ai with the structure, its coordinates and the answer format, and the pasted answer becomes the route',
+    claudeButton === 0 && opened.startsWith('https://claude.ai/new?q=') && /SMILES/.test(request) && /\.xyz/.test(request) && /```json/.test(request) && /No route found/.test(err) && /aspirin/.test(title),
+    `button ${claudeButton} | ${opened.slice(0, 40)} | ${err.slice(0, 40)} | ${title}`,
+  );
+  if (outDir) await web.screenshot({ path: join(outDir, 'retrosynthesis-website.png') });
+  await web.close();
 }
 // Embed mode for iframes
 const embedPage = await browser.newPage();

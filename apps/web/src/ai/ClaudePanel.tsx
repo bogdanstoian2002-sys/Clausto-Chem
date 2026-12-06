@@ -26,7 +26,7 @@ const DEFAULT_CJS = IS_WINDOWS ? '$HOME\\Downloads\\clausto-connector.cjs' : '~/
 const shellPath = (p: string) => (p.startsWith('~') && !/\s/.test(p) ? p : `"${p}"`);
 
 /** Fetch a file this copy of Clausto ships and save it (the desktop app returns where it went). */
-async function downloadAsset(file: string): Promise<string | undefined> {
+export async function downloadAsset(file: string): Promise<string | undefined> {
   const say = useEditor.getState().say;
   let bytes: ArrayBuffer;
   try {

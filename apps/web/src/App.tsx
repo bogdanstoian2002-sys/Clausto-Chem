@@ -54,6 +54,8 @@ import { BatchDialog, openBatch } from './BatchDialog';
 import { RetroWindow } from './retro/RetroWindow';
 import { PesWindow } from './pes/PesWindow';
 import { RetroQuestions } from './retro/RetroQuestions';
+import { RetroStart } from './retro/RetroStart';
+import { openRetrosynthesis } from './retro/start';
 import { TrajectoryDialog } from './TrajectoryDialog';
 import { CounterpoiseDialog, openCounterpoise } from './CounterpoiseDialog';
 import { ZMatrixDialog, openZMatrix } from './ZMatrixDialog';
@@ -65,7 +67,7 @@ import { SettingsButton } from './SettingsButton';
 import { useTheme } from './theme';
 import { usePhoneLayout } from './device';
 import { copy } from './clipboard';
-import { isDesktop, showInFolder } from './desktop';
+import { connectorOffered, isDesktop, showInFolder } from './desktop';
 import { FolderPanel, useFolder, useFolderPicker } from './Folder';
 import { fullAppUrl, parseEmbedOptions } from './embed';
 import { openText, useInstall } from './install';
@@ -123,6 +125,7 @@ import {
   CheckIcon,
   ShuffleIcon,
   CrosshairIcon,
+  WaypointsIcon,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
 import { Tip, TooltipProvider } from './components/ui/tooltip';
@@ -213,6 +216,12 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => openSmiles()} id="file-smiles">
             <TypeIcon /> Build from a SMILES…
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void openRetrosynthesis()} id="file-retro" className="flex-col items-start gap-0">
+            <span className="flex items-center gap-2">
+              <WaypointsIcon className="size-4 text-muted-foreground" /> Retrosynthesis: plan a route with Claude…
+            </span>
+            <span className="pl-6 text-[11px] text-muted-foreground">How to make the molecule in this tab</span>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onOpen}>
             <FileUpIcon /> Open file… <DropdownMenuShortcut>Ctrl O</DropdownMenuShortcut>
@@ -346,9 +355,14 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
             <GraduationCapIcon /> <span className="max-lg:hidden">Tutorial</span>
           </Button>
         </Tip>
-        {/* the connector runs beside the Claude desktop app, so phones don't get the button */}
+        {/* the connector runs beside the Claude desktop app, so phones don't get these buttons */}
         <div className="contents max-sm:hidden">
-          <ClaudeButton />
+          <Tip label="Retrosynthesis: Claude plans how to make the molecule in this tab" side="bottom">
+            <Button variant="ghost" size="sm" className="text-[13px]" onClick={() => void openRetrosynthesis()} id="top-retro" aria-label="Retrosynthesis">
+              <WaypointsIcon /> <span className="max-xl:hidden">Retrosynthesis</span>
+            </Button>
+          </Tip>
+          {connectorOffered() && <ClaudeButton />}
         </div>
         <SettingsButton />
         <Tip label="Keyboard shortcuts" shortcut="?" side="bottom">
@@ -728,7 +742,7 @@ function ViewOverlay() {
   return (
     <>
       <EmptyState />
-      <ClaudeActivityPill />
+      {connectorOffered() && <ClaudeActivityPill />}
       <div className="pointer-events-none absolute left-3 top-3 z-[4] flex flex-col items-start gap-2">
       <StepCounter />
       <FocusBar />
@@ -1444,6 +1458,7 @@ function FullApp() {
         <RetroWindow />
         <PesWindow />
         <RetroQuestions />
+        <RetroStart />
         <Tour />
         <Tutorials />
         <main className="stage relative flex min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">

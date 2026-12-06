@@ -68,3 +68,15 @@ export function folderFiles(f: NativeFolder): File[] {
     return file;
   });
 }
+
+/**
+ * Whether the Claude connector is offered: in the desktop app, and on this computer while developing (the tests
+ * drive it there). A browser cannot reliably reach the connector from a website (local network rules), so the
+ * website leaves it out and works with Claude through the chat instead. `?website` shows the website's way locally.
+ */
+export function connectorOffered(): boolean {
+  if (isDesktop()) return true;
+  if (typeof location === 'undefined') return false;
+  const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  return local && !new URLSearchParams(location.search).has('website');
+}

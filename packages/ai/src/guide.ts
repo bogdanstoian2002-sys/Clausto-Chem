@@ -56,6 +56,7 @@ export png (2560 px) or png_transparent saves a picture of the current view; vie
 
 ## Retrosynthesis
 When the user asks how to make a molecule (a retrosynthesis, a synthesis route):
+The request may come from Clausto's own Retrosynthesis window (File menu or top bar): it names the target's SMILES and what the user already chose there. Then skip step 2: their answers are in, and ask_retrosynthesis_options returns them at once.
 1. get_scene: the SMILES line is the molecule they drew. Check it is the one they mean (and its stereocentres).
 2. ask_retrosynthesis_options, unless they already said in the chat what they want: the window asks for the scheme, the XYZ files or both, and whether the files should be ready to run (program, method, solvent, cores, memory, transition-state searches). If the answer is not in yet, call it again.
 3. Plan the route as a chemist would: commercially available starting materials, well-precedented reactions, protecting groups where selectivity needs them, usually 2 to 6 steps. Prefer reactions you can name and cite; do not invent yields or references.

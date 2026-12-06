@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 import { BRIDGE_PORTS, BRIDGE_VERSION, TOOLS, type BridgeReply, type BridgeRequest } from '@clausto/ai';
 import { useEditor } from '@clausto/viewport';
-import { isDesktop } from '../desktop';
+import { connectorOffered, isDesktop } from '../desktop';
 import { runTool } from './tools';
 
 export type ClaudeStatus = 'off' | 'searching' | 'connected';
@@ -160,7 +160,7 @@ function stop() {
 
 /** Reconnect on page load when the user turned it on before. */
 export function initClaude() {
-  if (readEnabled()) useClaude.getState().setEnabled(true);
+  if (connectorOffered() && readEnabled()) useClaude.getState().setEnabled(true);
   document.addEventListener('visibilitychange', () => !document.hidden && retryNow());
   window.addEventListener('focus', retryNow);
 }
