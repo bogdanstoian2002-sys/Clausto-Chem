@@ -7,7 +7,7 @@ import { useEditor } from './store';
 import { Lights } from './Lights';
 import { QUALITY_DETAIL, useDisplay } from './display';
 
-export function Viewport({ background: forced, autoRotate = false, gizmo = true }: { background?: string; autoRotate?: boolean; gizmo?: boolean }) {
+export function Viewport({ background: forced, autoRotate = false, gizmo = true, zoom = true }: { background?: string; autoRotate?: boolean; gizmo?: boolean; zoom?: boolean }) {
   const recording = useEditor((s) => s.recording);
   const chosen = useDisplay((s) => s.background);
   const quality = useDisplay((s) => s.quality);
@@ -28,7 +28,7 @@ export function Viewport({ background: forced, autoRotate = false, gizmo = true 
       <Controller />
       <ModeAnimator />
       <AnimationPlayer />
-      <OrbitControls makeDefault enableDamping={false} autoRotate={autoRotate && !recording} autoRotateSpeed={1.2} />
+      <OrbitControls makeDefault enableDamping={false} enableZoom={zoom} autoRotate={autoRotate && !recording} autoRotateSpeed={1.2} />
       {gizmo && !recording && (
         <AxisGizmo />
       )}

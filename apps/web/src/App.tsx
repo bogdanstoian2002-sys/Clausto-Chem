@@ -158,6 +158,7 @@ import { watchVolumes } from './cube';
 import { cn, keys } from './lib/utils';
 
 const OPTIONS = parseEmbedOptions(typeof location === 'undefined' ? '' : location.search);
+import { listenToHost, useEmbedBackground } from './embedApi';
 import { RESULT_SAMPLES, SAMPLES, SAMPLE_GROUPS, openResultSample } from './samples';
 
 const QUICK_ELEMENTS = ['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', 'X'];
@@ -1163,10 +1164,11 @@ const SHORTCUTS: [string, string][] = [
 /** Compact viewer for iframes (?embed): rotate, zoom, pick a sample or style; no editing tools. */
 function EmbedApp() {
   const s = useEditor();
+  const hostBackground = useEmbedBackground((b) => b.color);
   return (
     <div className="embed">
-      <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} gizmo={false} />
-      <div className="embed-bar">
+      <Viewport background={hostBackground ?? OPTIONS.background} autoRotate={OPTIONS.spin} gizmo={false} zoom={!OPTIONS.bare} />
+      {!OPTIONS.bare && <div className="embed-bar">
         <select
           aria-label="Molecule"
           value={SAMPLES.find((x) => `${x.name.toLowerCase()}.gjf` === s.fileName)?.name ?? ''}
@@ -1189,7 +1191,7 @@ function EmbedApp() {
         <a className="embed-open" href={fullAppUrl(location.href)} target="_blank" rel="noopener">
           Open in Clausto ↗
         </a>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -1201,6 +1203,8 @@ export function App() {
 
 function EmbedShell() {
   useEffect(() => {
+    listenToHost();
+    if (OPTIONS.bare) return;
     const st = useEditor.getState();
     const wanted = OPTIONS.sample && SAMPLES.find((x) => x.name.toLowerCase() === OPTIONS.sample!.toLowerCase());
     const sm = wanted || SAMPLES[3];
