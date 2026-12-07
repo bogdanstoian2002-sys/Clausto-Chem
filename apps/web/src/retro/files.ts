@@ -77,7 +77,7 @@ export function describeOptions(o: RetroOptions): string {
       parts.push(o.ts ? 'with transition-state searches' : 'without transition-state searches');
     } else parts.push('coordinates only (no calculation lines)');
   }
-  if (o.open) parts.push('compounds opened in tabs');
+  if (o.open) parts.push('compounds and steps opened in tabs');
   return parts.join('; ');
 }
 

@@ -3,7 +3,7 @@ import { writeXyz } from '@clausto/io';
 import { connectorOffered, isDesktop, tauri } from '../desktop';
 import { useClaude } from '../ai/bridge';
 import { chatLink, chatPrompt, claudeLink, mainPiece, nameFromFile, retroPrompt, routeFromReply } from './request';
-import { showRoute } from './engine';
+import { openRouteCompounds, showRoute } from './engine';
 import { OPTIONS_KEY, useRetro, type StartTarget } from './retroStore';
 
 /**
@@ -100,5 +100,9 @@ export function requestText(start: StartTarget): string {
 /** Claude's answer pasted back: read the route out of it and open it in the route window. */
 export async function showPastedRoute(text: string): Promise<void> {
   const route = routeFromReply(text);
-  await showRoute(route, useRetro.getState().options);
+  const shown = await showRoute(route, useRetro.getState().options);
+  if (shown.options.open && shown.options.output !== 'scheme') {
+    const n = await openRouteCompounds(useRetro.getState().shown ?? shown);
+    useEditor.getState().say(`Opened ${n} tabs: every compound, and every step as reactants then product. Close the route window to see them.`);
+  }
 }

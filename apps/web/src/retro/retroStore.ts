@@ -59,6 +59,8 @@ interface RetroState {
   answered: RetroOptions | null;
   /** The route window. */
   shown: Shown | null;
+  /** What the files being written have got to, for the route window. */
+  progress: string | null;
   /** The window that starts a route for the open molecule (File › Plan a synthesis route). */
   start: StartTarget | null;
   /**
@@ -82,6 +84,7 @@ export const useRetro = create<RetroState>((set, get) => ({
   options: remembered(),
   answered: null,
   shown: null,
+  progress: null,
   start: null,
   requested: null,
   setOptions: (o) => set({ options: { ...get().options, ...o } }),

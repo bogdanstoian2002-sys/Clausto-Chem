@@ -17,6 +17,7 @@ import { changeRetroOptions, useRetro } from './retroStore';
 export function RetroWindow() {
   const shown = useRetro((s) => s.shown);
   const show = useRetro((s) => s.show);
+  const progress = useRetro((s) => s.progress);
   const [view, setView] = useState<'synthesis' | 'retro'>('synthesis');
   const [colour, setColour] = useState(false);
   const [names, setNames] = useState(true);
@@ -117,7 +118,7 @@ export function RetroWindow() {
               <ImageIcon /> PNG
             </Button>
             {options.output !== 'scheme' && (
-              <Button size="sm" variant="outline" id="retro-tabs" disabled={!!busy} onClick={() => void run('Opening the compounds…', async () => useEditor.getState().say(`Opened ${await openRouteCompounds(shown)} compounds, each in its own tab.`))} title="Every numbered compound in its own tab, in 3D">
+              <Button size="sm" variant="outline" id="retro-tabs" disabled={!!busy} onClick={() => void run('Opening the compounds…', async () => useEditor.getState().say(`Opened ${await openRouteCompounds(shown)} tabs: every compound, and every step as reactants then product. Close this window to see them.`))} title="Every numbered compound in its own tab, in 3D, and every step as one scene: reactants, then product">
                 <LayersIcon /> Open in tabs
               </Button>
             )}
@@ -132,7 +133,7 @@ export function RetroWindow() {
 
         <div className="min-h-0 flex-1 overflow-auto bg-white p-3" id="retro-scheme" ref={watch}>
           {svg ? (
-            <div className="retro-svg mx-auto [&>svg]:h-auto [&>svg]:w-full" style={{ maxWidth: Math.round(Math.max(Math.min(svg.width * 1.4, tall > 100 ? ((tall - 24) * svg.width) / svg.height : Infinity), Math.min(svg.width, room - 24))) }} dangerouslySetInnerHTML={{ __html: svg.svg }} />
+            <div className="retro-svg mx-auto cursor-default select-none [&>svg]:h-auto [&>svg]:w-full [&_text]:cursor-default" style={{ maxWidth: Math.round(Math.max(Math.min(svg.width * 1.4, tall > 100 ? ((tall - 24) * svg.width) / svg.height : Infinity), Math.min(svg.width, room - 24))) }} dangerouslySetInnerHTML={{ __html: svg.svg }} />
           ) : (
             <p className="p-6 text-center text-sm text-neutral-500">Drawing…</p>
           )}
@@ -156,7 +157,7 @@ export function RetroWindow() {
           <p id="retro-what">
             <span className="font-medium">You get:</span> {describeOptions(options)}.{' '}
             {busy ? (
-              <span className="text-muted-foreground">{busy}</span>
+              <span className="text-muted-foreground">{busy === 'Writing the files…' ? (progress ?? busy) : busy}</span>
             ) : (
               built && (
                 <span className="text-muted-foreground">

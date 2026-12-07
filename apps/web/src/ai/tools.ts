@@ -731,7 +731,7 @@ export const HANDLERS: Record<string, Handler> = {
       lines.push('', `Files: ${n('structures')} structures${n('inputs') ? `, ${n('inputs')} inputs` : ''}, ${((n) => (options.ready ? `${n} transition-state search${n === 1 ? '' : 'es'}` : `the two ends of ${n} step${n === 1 ? '' : 's'} for a transition-state search`))(built.ts.filter((t) => t.written).length)}, README${options.ready ? ', reaction_energies.py' : ''}, route.json.`);
       for (const t of built.ts) lines.push(`- Step ${t.step}: ${t.written ? `${options.ready ? 'TS search' : 'both ends for a TS search'} written (forms ${t.formed?.join(', ') || 'nothing'}; breaks ${t.broken?.join(', ') || 'nothing'}).${t.why ? ` ${t.why}` : ''}` : `no TS search: ${t.why}.`}`);
       lines.push(...built.notes.map((x) => `- ${x}`));
-      if (options.open) lines.push(`Opened ${await openRouteCompounds(useRetro.getState().shown ?? shown)} compounds in tabs.`);
+      if (options.open) lines.push(`Opened ${await openRouteCompounds(useRetro.getState().shown ?? shown)} tabs (every compound, then every step as reactants then product).`);
     }
     if (a.save === true) lines.push(await saveRouteZip(useRetro.getState().shown ?? shown));
     else lines.push('', 'The user saves the scheme (SVG, PNG) and everything (.zip) from the route window; it also shows the route backwards, as the retrosynthetic analysis.');

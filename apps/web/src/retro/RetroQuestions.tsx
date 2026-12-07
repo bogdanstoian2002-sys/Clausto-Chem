@@ -117,7 +117,7 @@ export function RetroChoices() {
       {files && (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" id="retro-open" checked={o.open} onChange={(e) => set({ open: e.target.checked })} />
-          Open every compound in its own tab
+          Open every compound and every step in its own tab
         </label>
       )}
     </>
