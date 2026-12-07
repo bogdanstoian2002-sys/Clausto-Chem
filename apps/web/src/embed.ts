@@ -10,6 +10,8 @@ export interface EmbedOptions {
   spin: boolean;
   /** Background colour (#rgb / #rrggbb) for the 3D view. */
   background?: string;
+  /** Driven by the page around it (see embedApi.ts): no sample, no bottom bar, the page sends the molecule. */
+  bare: boolean;
 }
 
 const STYLES: RenderStyle[] = ['ballstick', 'spacefill', 'tube', 'wireframe'];
@@ -26,12 +28,13 @@ export function parseEmbedOptions(search: string): EmbedOptions {
     style: STYLES.includes(style) ? style : undefined,
     spin: flag('spin'),
     background: /^([0-9a-f]{3}|[0-9a-f]{6})$/i.test(bg) ? `#${bg}` : undefined,
+    bare: flag('bare'),
   };
 }
 
 /** The same page without the embed flags, for "Open in Clausto". */
 export function fullAppUrl(href: string): string {
   const u = new URL(href);
-  for (const k of ['embed', 'spin', 'bg']) u.searchParams.delete(k);
+  for (const k of ['embed', 'spin', 'bg', 'bare']) u.searchParams.delete(k);
   return u.toString();
 }
