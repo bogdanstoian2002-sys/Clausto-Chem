@@ -1,0 +1,124 @@
+ *********************************************************************
+ Clausto sample: p-nitroaniline, TD-DFT CAM-B3LYP/6-31+G(d,p) with density fitting, 10 excited states, gas phase
+ Computed with PySCF 2.15.1 on 2026-11-28 by docs/samples/make_samples.py
+ and written in the layout of a Gaussian output so Clausto can open it.
+ It is not a Gaussian output: Gaussian would give slightly different numbers.
+ *********************************************************************
+ ---------------------------------------------------------------------
+ #p TD=(NStates=10) CAM-B3LYP/6-31+G(d,p)
+ ---------------------------------------------------------------------
+ ----------------------
+ p-Nitroaniline: UV-Vis
+ ----------------------
+ Charge =  0 Multiplicity = 1
+                         Standard orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          6           0        0.000000    1.216191    0.000000
+      2          6           0        1.216085    0.495472    0.000000
+      3          6           0        1.215590   -0.889166    0.000000
+      4          6           0        0.000000   -1.579225    0.000001
+      5          6           0       -1.215590   -0.889166    0.000000
+      6          6           0       -1.216085    0.495472    0.000000
+      7          7           0        0.000000    2.584347    0.000000
+      8          1           0        0.861845    3.105137    0.000000
+      9          1           0       -0.861845    3.105137    0.000000
+     10          7           0        0.000000   -3.033433    0.000001
+     11          8           0        1.091093   -3.611309   -0.000001
+     12          8           0       -1.091093   -3.611309   -0.000001
+     13          1           0        2.159044    1.036148    0.000000
+     14          1           0        2.142108   -1.450221    0.000000
+     15          1           0       -2.142108   -1.450221    0.000001
+     16          1           0       -2.159044    1.036148    0.000000
+ ---------------------------------------------------------------------
+   210 basis functions,   352 primitive gaussians,   220 cartesian basis functions
+ SCF Done:  E(RCAM-B3LYP) =  -491.905265682201     A.U. after   13 cycles
+ Alpha  occ. eigenvalues --  -19.25389 -19.25382 -14.64966 -14.45220 -10.34503
+ Alpha  occ. eigenvalues --  -10.31648 -10.29601 -10.29600 -10.28577 -10.28576
+ Alpha  occ. eigenvalues --   -1.30650  -1.12976  -1.04129  -0.96654  -0.87861
+ Alpha  occ. eigenvalues --   -0.86001  -0.77510  -0.72443  -0.67937  -0.63895
+ Alpha  occ. eigenvalues --   -0.62520  -0.61346  -0.60478  -0.57804  -0.53784
+ Alpha  occ. eigenvalues --   -0.52878  -0.51788  -0.49226  -0.48782  -0.43542
+ Alpha  occ. eigenvalues --   -0.41041  -0.37678  -0.37148  -0.35866  -0.33851
+ Alpha  occ. eigenvalues --   -0.28797
+ Alpha virt. eigenvalues --   -0.04351   0.01019   0.01189   0.03499   0.04092
+ Alpha virt. eigenvalues --    0.04902   0.06313   0.06759   0.08802   0.09030
+ Alpha virt. eigenvalues --    0.10278   0.10815   0.11463   0.12083   0.13712
+ Alpha virt. eigenvalues --    0.15098   0.15436   0.15855   0.16235   0.16260
+ Alpha virt. eigenvalues --    0.17354   0.19157   0.19456   0.19741   0.19758
+ Alpha virt. eigenvalues --    0.20300   0.20435   0.22830   0.23067   0.23593
+ Alpha virt. eigenvalues --    0.23679   0.24663   0.24881   0.25682   0.26749
+ Alpha virt. eigenvalues --    0.27053   0.27218   0.29094   0.29442   0.29616
+ Alpha virt. eigenvalues --    0.30965   0.31740   0.32194   0.34550   0.35477
+ Alpha virt. eigenvalues --    0.35585   0.35954   0.37306   0.38831   0.39990
+ Alpha virt. eigenvalues --    0.42044   0.43687   0.44075   0.45662   0.45870
+ Alpha virt. eigenvalues --    0.49053   0.51320   0.58446   0.64008   0.66172
+ Alpha virt. eigenvalues --    0.69123   0.69931   0.70793   0.75223   0.75308
+ Alpha virt. eigenvalues --    0.76205   0.78190   0.80125   0.83314   0.83487
+ Alpha virt. eigenvalues --    0.86370   0.89017   0.89858   0.93180   0.95271
+ Alpha virt. eigenvalues --    0.95835   0.98654   0.98802   1.01129   1.04803
+ Alpha virt. eigenvalues --    1.04829   1.08041   1.09292   1.12876   1.13069
+ Alpha virt. eigenvalues --    1.14267   1.16337   1.21686   1.23481   1.24818
+ Alpha virt. eigenvalues --    1.25114   1.26685   1.27969   1.30480   1.31328
+ Alpha virt. eigenvalues --    1.33939   1.36669   1.37174   1.38849   1.40600
+ Alpha virt. eigenvalues --    1.42215   1.43617   1.43632   1.44199   1.48714
+ Alpha virt. eigenvalues --    1.49533   1.50407   1.51928   1.53818   1.61273
+ Alpha virt. eigenvalues --    1.68387   1.77883   1.78460   1.81846   1.87861
+ Alpha virt. eigenvalues --    1.88211   1.90756   1.92364   1.93055   1.94607
+ Alpha virt. eigenvalues --    1.98262   1.99362   2.01864   2.02698   2.02747
+ Alpha virt. eigenvalues --    2.03438   2.04336   2.09566   2.14044   2.14979
+ Alpha virt. eigenvalues --    2.19422   2.19917   2.19920   2.24203   2.25789
+ Alpha virt. eigenvalues --    2.28593   2.29514   2.36490   2.43746   2.44559
+ Alpha virt. eigenvalues --    2.45714   2.48288   2.49064   2.49650   2.54966
+ Alpha virt. eigenvalues --    2.58202   2.59643   2.60833   2.62437   2.63901
+ Alpha virt. eigenvalues --    2.65833   2.66808   2.73439   2.76329   2.79697
+ Alpha virt. eigenvalues --    2.79781   2.85633   2.88874   2.89580   2.91137
+ Alpha virt. eigenvalues --    3.05940   3.09235   3.10296   3.13778   3.18063
+ Alpha virt. eigenvalues --    3.18612   3.26486   3.34773   3.40816   3.42129
+ Alpha virt. eigenvalues --    3.50673   3.60382   3.72040   3.92342
+ Excitation energies and oscillator strengths:
+
+ Excited State   1:      Singlet-A       3.9211 eV   316.20 nm  f=0.0000  <S**2>=0.000
+        34 -> 37         -0.67831
+        34 -> 42          0.18437
+
+ Excited State   2:      Singlet-A       4.2629 eV   290.85 nm  f=0.3969  <S**2>=0.000
+        36 -> 37         -0.69067
+
+ Excited State   3:      Singlet-A       4.4753 eV   277.04 nm  f=0.0004  <S**2>=0.000
+        32 -> 37          0.67917
+        32 -> 42         -0.17934
+
+ Excited State   4:      Singlet-A       4.7934 eV   258.66 nm  f=0.0039  <S**2>=0.000
+        35 -> 37          0.44264
+        35 -> 42          0.11016
+        36 -> 38          0.53180
+
+ Excited State   5:      Singlet-A       5.3936 eV   229.87 nm  f=0.0013  <S**2>=0.000
+        31 -> 39         -0.10554
+        36 -> 39         -0.68829
+
+ Excited State   6:      Singlet-A       5.5023 eV   225.33 nm  f=0.0701  <S**2>=0.000
+        33 -> 37         -0.10443
+        35 -> 37          0.54493
+        36 -> 38         -0.43279
+
+ Excited State   7:      Singlet-A       6.2086 eV   199.70 nm  f=0.0000  <S**2>=0.000
+        35 -> 39         -0.12318
+        36 -> 40          0.67307
+
+ Excited State   8:      Singlet-A       6.2203 eV   199.32 nm  f=0.0000  <S**2>=0.000
+        31 -> 37          0.15182
+        35 -> 38         -0.26858
+        36 -> 42          0.62356
+
+ Excited State   9:      Singlet-A       6.2963 eV   196.92 nm  f=0.1783  <S**2>=0.000
+        33 -> 37         -0.68003
+        36 -> 38          0.10333
+
+ Excited State  10:      Singlet-A       6.4560 eV   192.04 nm  f=0.0097  <S**2>=0.000
+        36 -> 41         -0.67901
+
+ Normal termination of PySCF (Clausto sample, not a Gaussian run).

@@ -1,0 +1,114 @@
+ *********************************************************************
+ Clausto sample: p-nitroaniline, B3LYP/6-31G(d) charges (natural population analysis, Mulliken)
+ Computed with PySCF 2.15.1 on 2026-11-28 by docs/samples/make_samples.py
+ and written in the layout of a Gaussian output so Clausto can open it.
+ It is not a Gaussian output: Gaussian would give slightly different numbers.
+ *********************************************************************
+ ---------------------------------------------------------------------
+ #p SP B3LYP/6-31G(d) pop=npa
+ ---------------------------------------------------------------------
+ ------------------------------
+ p-Nitroaniline: atomic charges
+ ------------------------------
+ Charge =  0 Multiplicity = 1
+                         Standard orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          6           0       -0.000000    1.216191    0.000000
+      2          6           0        1.216085    0.495472    0.000000
+      3          6           0        1.215590   -0.889166    0.000000
+      4          6           0        0.000000   -1.579225    0.000001
+      5          6           0       -1.215590   -0.889166    0.000000
+      6          6           0       -1.216085    0.495472    0.000000
+      7          7           0        0.000000    2.584347   -0.000000
+      8          1           0        0.861845    3.105137   -0.000000
+      9          1           0       -0.861845    3.105137   -0.000000
+     10          7           0        0.000000   -3.033433    0.000001
+     11          8           0        1.091093   -3.611309   -0.000001
+     12          8           0       -1.091093   -3.611309   -0.000001
+     13          1           0        2.159044    1.036148    0.000000
+     14          1           0        2.142108   -1.450221    0.000000
+     15          1           0       -2.142108   -1.450221    0.000001
+     16          1           0       -2.159044    1.036148    0.000000
+ ---------------------------------------------------------------------
+   152 basis functions,   294 primitive gaussians,   162 cartesian basis functions
+ SCF Done:  E(RB3LYP) =  -492.098514106115     A.U. after   12 cycles
+ Alpha  occ. eigenvalues --  -19.15606 -19.15599 -14.54874 -14.36594 -10.25720
+ Alpha  occ. eigenvalues --  -10.22709 -10.20626 -10.20626 -10.19952 -10.19952
+ Alpha  occ. eigenvalues --   -1.20234  -1.02871  -0.94961  -0.87003  -0.78476
+ Alpha  occ. eigenvalues --   -0.76764  -0.68624  -0.63837  -0.59422  -0.55374
+ Alpha  occ. eigenvalues --   -0.54801  -0.52794  -0.51231  -0.49051  -0.46111
+ Alpha  occ. eigenvalues --   -0.44979  -0.44148  -0.41591  -0.40566  -0.36368
+ Alpha  occ. eigenvalues --   -0.33344  -0.29077  -0.28973  -0.27123  -0.27068
+ Alpha  occ. eigenvalues --   -0.22431
+ Alpha virt. eigenvalues --   -0.06813  -0.01707   0.02597   0.05559   0.09133
+ Alpha virt. eigenvalues --    0.09814   0.15230   0.15739   0.15879   0.18912
+ Alpha virt. eigenvalues --    0.20635   0.23761   0.27861   0.28638   0.31485
+ Alpha virt. eigenvalues --    0.33017   0.34796   0.38648   0.48920   0.49639
+ Alpha virt. eigenvalues --    0.50335   0.52484   0.54947   0.56194   0.56940
+ Alpha virt. eigenvalues --    0.57132   0.58016   0.59181   0.61418   0.64252
+ Alpha virt. eigenvalues --    0.64547   0.65498   0.65901   0.72940   0.73128
+ Alpha virt. eigenvalues --    0.74416   0.79578   0.79796   0.81509   0.82677
+ Alpha virt. eigenvalues --    0.84560   0.85528   0.85760   0.87924   0.90039
+ Alpha virt. eigenvalues --    0.95048   0.95942   0.96481   0.97642   1.00600
+ Alpha virt. eigenvalues --    1.01255   1.01785   1.09009   1.09149   1.13816
+ Alpha virt. eigenvalues --    1.15771   1.20717   1.22265   1.26899   1.28501
+ Alpha virt. eigenvalues --    1.32727   1.36448   1.39867   1.41106   1.43220
+ Alpha virt. eigenvalues --    1.44847   1.45413   1.47724   1.48916   1.60722
+ Alpha virt. eigenvalues --    1.61704   1.63562   1.72975   1.73851   1.76084
+ Alpha virt. eigenvalues --    1.78390   1.81145   1.82629   1.84222   1.84513
+ Alpha virt. eigenvalues --    1.89121   1.92849   1.96235   1.96625   1.98164
+ Alpha virt. eigenvalues --    1.98688   2.04643   2.07362   2.11717   2.12939
+ Alpha virt. eigenvalues --    2.15193   2.16651   2.22056   2.23570   2.26222
+ Alpha virt. eigenvalues --    2.29567   2.34677   2.39505   2.42817   2.48290
+ Alpha virt. eigenvalues --    2.51432   2.54036   2.58937   2.61614   2.70449
+ Alpha virt. eigenvalues --    2.71795   2.71842   2.76106   2.83484   2.87138
+ Alpha virt. eigenvalues --    2.92213   2.92837   3.03267   3.08990   3.21640
+ Alpha virt. eigenvalues --    3.41976
+ Mulliken charges:
+               1
+     1  C     0.388574
+     2  C    -0.196890
+     3  C    -0.152788
+     4  C     0.240444
+     5  C    -0.152788
+     6  C    -0.196890
+     7  N    -0.808571
+     8  H     0.344156
+     9  H     0.344156
+    10  N     0.367851
+    11  O    -0.397473
+    12  O    -0.397474
+    13  H     0.131392
+    14  H     0.177454
+    15  H     0.177454
+    16  H     0.131392
+ Sum of Mulliken charges =    -0.00000
+ Summary of Natural Population Analysis:
+  (natural atomic orbitals from PySCF lo.nao)
+
+    Atom  No    Charge         Total
+ ----------------------------------------
+      C    1    0.24544       5.75456
+      C    2   -0.29119       6.29119
+      C    3   -0.19168       6.19168
+      C    4    0.03480       5.96520
+      C    5   -0.19168       6.19168
+      C    6   -0.29119       6.29119
+      N    7   -0.83389       7.83389
+      H    8    0.41247       0.58753
+      H    9    0.41247       0.58753
+      N   10    0.58772       6.41228
+      O   11   -0.44522       8.44522
+      O   12   -0.44522       8.44522
+      H   13    0.23269       0.76731
+      H   14    0.26589       0.73411
+      H   15    0.26589       0.73411
+      H   16    0.23269       0.76731
+ ========================================
+   * Total *   -0.00000      72.00000
+ Dipole moment (field-independent basis, Debye):
+    X=              0.0000    Y=              7.5831    Z=              0.0000  Tot=              7.5831
+ Normal termination of PySCF (Clausto sample, not a Gaussian run).

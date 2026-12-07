@@ -7,6 +7,14 @@ const text = readFileSync(join(__dirname, '..', 'fixtures', 'water-opt-freq.log'
 const log = parseGaussianLog(text);
 
 describe('Gaussian log parser', () => {
+  it('reads the run time, cores and basis size when the file has them', () => {
+    expect(log.timing).toBeUndefined();
+    const timed = parseGaussianLog(
+      [' %nprocshared=16', ' Will use up to   16 processors via shared memory.', text, '    96 basis functions,   180 primitive gaussians,   100 cartesian basis functions', ' Job cpu time:       1 days  2 hours  3 minutes  4.5 seconds.', ' Elapsed time:       0 days  1 hours 40 minutes 10.0 seconds.', ' Job cpu time:       0 days  0 hours 10 minutes  0.0 seconds.'].join('\n'),
+    );
+    expect(timed.timing).toEqual({ cpuSeconds: 86400 + 2 * 3600 + 3 * 60 + 4.5 + 600, wallSeconds: 3600 + 40 * 60 + 10, nproc: 16, basisFunctions: 96 });
+    expect(timed.frames).toHaveLength(4);
+  });
   it('reads routes, title, charge and multiplicity', () => {
     expect(log.routes[0]).toBe('#p B3LYP/6-31G(d) opt freq');
     expect(log.routes).toHaveLength(2);
@@ -220,5 +228,159 @@ describe('freq=HPModes', () => {
     expect(log.modes).toHaveLength(1);
     expect(log.modes[0].displacements).toEqual([[0, 0, 0.70711], [0, 0, -0.70711]]);
     expect(log.modes[0].reducedMass).toBe(1.0078);
+  });
+});
+
+describe('excited states, NMR and charges', () => {
+  const text = [
+    ' Excitation energies and oscillator strengths:',
+    '',
+    ' Excited State   1:      Singlet-A      9.9000 eV  125.24 nm  f=0.0000  <S**2>=0.000',
+    '       4 ->   6         0.10000',
+    ' Excitation energies and oscillator strengths:',
+    '',
+    ' Excited State   1:      Singlet-B1     7.3825 eV  167.94 nm  f=0.0190  <S**2>=0.000',
+    '       5 ->   6         0.70575',
+    ' This state for optimization and/or second-order correction.',
+    ' Excited State   2:   Triplet-A1     9.1234 eV  135.89 nm  f=0.0000',
+    '       4 ->   6         0.69876',
+    '       6 <-   4        -0.10500',
+    ' Excited State   3:  3.000-A      5.1000 eV  243.10 nm  f=0.1200  <S**2>=2.010',
+    '      5A ->   6A        0.65000',
+    '      5B ->   6B        0.30000',
+    '',
+    ' SCF GIAO Magnetic shielding tensor (ppm):',
+    '      1  O    Isotropic =   326.4567   Anisotropy =    48.1234',
+    '   XX=   300.0000   YX=     0.0000   ZX=     0.0000',
+    '      2  H    Isotropic =    30.9876   Anisotropy =    18.4321',
+    '      3  H    Isotropic =    30.9876   Anisotropy =    18.4321',
+    ' Mulliken charges:',
+    '               1',
+    '     1  O   -0.834567',
+    '     2  H    0.417283',
+    '     3  H    0.417284',
+    ' Sum of Mulliken charges =   0.00000',
+    ' Mulliken charges with hydrogens summed into heavy atoms:',
+    '               1',
+    '     1  O    0.000000',
+    ' ESP charges:',
+    '               1',
+    '     1  O   -0.700000',
+    '     2  H    0.350000',
+    '     3  H    0.350000',
+    ' Hirshfeld charges, spin densities, dipoles, and CM5 charges using IRadAn=      4:',
+    '              Q-H        S-H        Dx         Dy         Dz        Q-CM5',
+    '     1  O   -0.318446   0.000000   0.000000   0.000000  -0.087009  -0.645834',
+    '     2  H    0.159223   0.000000   0.000000   0.124123   0.051234   0.322917',
+    '     3  H    0.159223   0.000000   0.000000  -0.124123   0.051234   0.322917',
+    '       Tot   0.000000   0.000000   0.000000   0.000000   0.000000   0.000000',
+    ' Summary of Natural Population Analysis:',
+    '',
+    '                                       Natural Population',
+    '                Natural  -----------------------------------------------',
+    '    Atom No    Charge         Core      Valence    Rydberg      Total',
+    ' -----------------------------------------------------------------------',
+    '      O    1   -0.91728      1.99986     6.90884    0.00858     8.91728',
+    '      H    2    0.45864      0.00000     0.53970    0.00166     0.54136',
+    '      H    3    0.45864      0.00000     0.53970    0.00166     0.54136',
+    ' =======================================================================',
+  ].join('\n');
+  const log = parseGaussianLog(text);
+  it('reads the last block of excited states with their orbital excitations', () => {
+    expect(log.excited.map((s) => s.label)).toEqual(['Singlet-B1', 'Triplet-A1', '3.000-A']);
+    expect(log.excited[0]).toMatchObject({ state: 1, energyEv: 7.3825, wavelengthNm: 167.94, f: 0.019, s2: 0 });
+    expect(log.excited[0].transitions).toEqual([{ from: 5, to: 6, coefficient: 0.70575 }]);
+    expect(log.excited[1].s2).toBeUndefined();
+    expect(log.excited[1].transitions[1]).toEqual({ from: 6, to: 4, coefficient: -0.105, back: true });
+    expect(log.excited[2].transitions[1]).toEqual({ from: 5, to: 6, coefficient: 0.3, beta: true });
+  });
+  it('reads NMR shieldings per atom', () => {
+    expect(log.nmr).toEqual([
+      { atom: 0, element: 'O', isotropic: 326.4567, anisotropy: 48.1234 },
+      { atom: 1, element: 'H', isotropic: 30.9876, anisotropy: 18.4321 },
+      { atom: 2, element: 'H', isotropic: 30.9876, anisotropy: 18.4321 },
+    ]);
+  });
+  it('reads Mulliken, ESP, Hirshfeld, CM5 and NBO charges', () => {
+    expect(log.charges.Mulliken).toEqual([-0.834567, 0.417283, 0.417284]);
+    expect(log.charges.ESP).toEqual([-0.7, 0.35, 0.35]);
+    expect(log.charges.Hirshfeld).toEqual([-0.318446, 0.159223, 0.159223]);
+    expect(log.charges.CM5).toEqual([-0.645834, 0.322917, 0.322917]);
+    expect(log.charges.NBO).toEqual([-0.91728, 0.45864, 0.45864]);
+    expect(log.charges.APT).toBeUndefined();
+  });
+});
+
+describe('relaxed scans', () => {
+  const scan = parseGaussianLog(readFileSync(join(__dirname, '..', 'fixtures', 'scan-h2-synthetic.log'), 'utf8'));
+  it('reads the scanned coordinate and marks each optimised point', () => {
+    expect(scan.scans).toEqual([{ kind: 'B', atoms: [0, 1], steps: 3, stepSize: 0.1 }]);
+    expect(scan.frames).toHaveLength(8);
+    expect(scan.frames.filter((f) => f.optimized).map((f) => f.energy)).toEqual([-1.117, -1.115, -1.108, -1.098]);
+  });
+  it('reads dihedral and angle scans, skipping frozen lines', () => {
+    const t = parseGaussianLog([' The following ModRedundant input section has been read:', ' B       1       2 F', ' D       1       2       3       4 S  36 10.0000', ' A 1 2 3 S 5 -2.0', '', ' Charge =  0 Multiplicity = 1'].join('\n'));
+    expect(t.scans).toEqual([
+      { kind: 'D', atoms: [0, 1, 2, 3], steps: 36, stepSize: 10 },
+      { kind: 'A', atoms: [0, 1, 2], steps: 5, stepSize: -2 },
+    ]);
+  });
+});
+
+describe('files in the Gaussian layout from another program', () => {
+  it('reads the title after the route when there is no link summary, and a PySCF termination line', () => {
+    const t = parseGaussianLog([' -----', ' #p SP B3LYP/6-31G(d) pop=npa', ' -----', ' -------', ' A title', ' -------', ' Charge =  0 Multiplicity = 1', ' Normal termination of PySCF (Clausto sample, not a Gaussian run).'].join('\n'));
+    expect(t.title).toBe('A title');
+    expect(t.terminations).toEqual([true]);
+  });
+});
+
+describe('the other spectra a job prints', () => {
+  it('reads Raman activities and VCD rotatory strengths from the frequency block', () => {
+    const text = [
+      '                      1                      2',
+      '                      A                      A',
+      ' Frequencies --   1000.0000              1500.0000',
+      ' Red. masses --      1.0000                 2.0000',
+      ' Frc consts  --      0.5000                 1.0000',
+      ' IR Inten    --     30.0000                 2.0000',
+      ' Raman Activ --     12.3400                 0.5600',
+      ' Depolar (P) --      0.7500                 0.1000',
+      ' Rot. str.   --     -8.0000                24.0000',
+      '  Atom  AN      X      Y      Z        X      Y      Z',
+      '     1   1     0.00   0.00   0.71     0.00   0.71   0.00',
+      '',
+    ].join('\n');
+    const log = parseGaussianLog(text);
+    expect(log.modes.map((m) => [m.irIntensity, m.ramanActivity, m.rotatoryStrength])).toEqual([
+      [30, 12.34, -8],
+      [2, 0.56, 24],
+    ]);
+  });
+
+  it('reads the ECD rotatory strengths in both gauges and puts each on its own state', () => {
+    const text = [
+      ' Excitation energies and oscillator strengths:',
+      '',
+      ' Excited State   1:      Singlet-A      4.0000 eV  309.96 nm  f=0.3000  <S**2>=0.000',
+      '       5 ->   6         0.70000',
+      ' Excited State   2:      Singlet-A      5.0000 eV  247.97 nm  f=0.1000  <S**2>=0.000',
+      '       4 ->   6         0.68000',
+      ' <0|del|b> * <b|rxdel|0> + <0|del|b> * <b|r+rxdel|0>',
+      '      state          XX          YY          ZZ     R(velocity)    E-M Angle',
+      '         1         1.1000      2.2000      3.3000        28.5000      95.12',
+      '         2        -1.0000     -2.0000     -3.0000       -14.2000      88.40',
+      ' 1/2[<0|r|b>*<b|rxdel|0> + (<0|rxdel|b>*<b|r|0>)*]',
+      '      state          XX          YY          ZZ     R(length)',
+      '         1         1.0000      2.0000      3.0000        30.1000',
+      '         2        -1.1000     -2.1000     -3.1000       -15.4000',
+      ' 1/2[<0|r|b>*<b|r|0>]',
+      '',
+    ].join('\n');
+    const states = parseGaussianLog(text).excited!;
+    expect(states.map((s) => [s.rotatoryLength, s.rotatoryVelocity])).toEqual([
+      [30.1, 28.5],
+      [-15.4, -14.2],
+    ]);
   });
 });

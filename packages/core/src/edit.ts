@@ -75,6 +75,20 @@ export function createGroup(mol: Molecule, indices: number[], name?: string): Mo
   return { ...mol, groups };
 }
 
+/**
+ * Put atoms into group `groupIndex` (taking them out of any other group), or out of every group with -1.
+ * Groups left empty are removed.
+ */
+export function moveAtomsToGroup(mol: Molecule, indices: number[], groupIndex: number): Molecule {
+  const set = new Set(indices);
+  const target = mol.groups[groupIndex];
+  const groups = mol.groups
+    .map((g, i) => ({ ...g, atoms: i === groupIndex ? [...new Set([...g.atoms, ...indices])].sort((a, b) => a - b) : g.atoms.filter((j) => !set.has(j)) }))
+    .filter((g) => g.atoms.length > 0);
+  if (!target && groupIndex >= 0) return mol;
+  return { ...mol, groups };
+}
+
 export function removeGroup(mol: Molecule, groupIndex: number): Molecule {
   return { ...mol, groups: mol.groups.filter((_, i) => i !== groupIndex) };
 }

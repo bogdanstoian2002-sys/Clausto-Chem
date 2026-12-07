@@ -2,6 +2,12 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles.css';
+import { initTheme } from './theme';
+import { initDevice } from './device';
+
+initTheme();
+// phone or computer: before the first render, so a phone never flashes the computer layout
+initDevice();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

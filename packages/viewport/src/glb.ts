@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { isDummySymbol, type AtomAnimation, type Molecule, type Vec3 } from '@clausto/core';
+import { isDummySymbol, surfaceAnchors, type AtomAnimation, type Molecule, type Vec3 } from '@clausto/core';
 import { atomColor, atomRadius, bondSegments, showsBonds } from './appearance';
 import type { RenderStyle } from './store';
+import { MATERIAL_PBR, useDisplay, type Material } from './display';
 
 /**
  * Animated glTF for PowerPoint.
@@ -18,12 +19,31 @@ export interface GlbOptions {
   /** Include bonds (ball and stick only). */
   bonds?: boolean;
   /** Sphere detail; lower it for big systems to keep the file small. */
-  detail?: 'low' | 'medium' | 'high';
+  detail?: 'low' | 'medium' | 'high' | 'ultra';
   /** Move the molecule's centre to the origin (PowerPoint rotates models around the origin). */
   center?: boolean;
+  /** Element symbols to leave out of the file (e.g. show only the metal). */
+  exclude?: string[];
+  /** Surface look; PowerPoint reads roughness/metalness. Defaults to the display settings. */
+  material?: Material;
+  /** 0.1 to 1; below 1 the materials are exported as transparent (alpha blend). */
+  opacity?: number;
+  /** Orbital or density surfaces to put in the file too (in the molecule's coordinates, Å). */
+  surfaces?: SurfaceMesh[];
 }
 
-const DETAIL = { low: [12, 8, 8], medium: [20, 14, 12], high: [32, 22, 16] } as const;
+/** A surface as triangles, with one colour or a colour per vertex (a mapped potential). */
+export interface SurfaceMesh {
+  name: string;
+  positions: Float32Array;
+  indices: Uint32Array;
+  color: string;
+  /** rgb per vertex, linear, 0…1. */
+  colors?: Float32Array;
+  opacity: number;
+}
+
+const DETAIL = { low: [12, 8, 8], medium: [20, 14, 12], high: [32, 22, 16], ultra: [48, 32, 24] } as const;
 
 function skinned(geo: THREE.BufferGeometry, ends: (v: THREE.Vector3) => { joints: number[]; weights: number[] }) {
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
@@ -49,8 +69,10 @@ function skinned(geo: THREE.BufferGeometry, ends: (v: THREE.Vector3) => { joints
 export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opts: GlbOptions = {}): { scene: THREE.Scene; clip: THREE.AnimationClip | null } {
   const style = opts.style ?? 'ballstick';
   const detail = DETAIL[opts.detail ?? (mol.atoms.length > 150 ? 'low' : mol.atoms.length > 40 ? 'medium' : 'high')];
-  const real = mol.atoms.map((a, i) => (isDummySymbol(a.element) ? -1 : i)).filter((i) => i >= 0);
-  if (!real.length) throw new Error('Nothing to export: the molecule has no real atoms');
+  const skip = new Set(opts.exclude ?? []);
+  // hidden atoms (the outliner's eye) stay out of the file, like hidden elements
+  const real = mol.atoms.map((a, i) => (isDummySymbol(a.element) || skip.has(a.element) || a.hidden ? -1 : i)).filter((i) => i >= 0);
+  if (!real.length) throw new Error(skip.size || mol.atoms.some((a) => a.hidden) ? 'Nothing to export: every atom is hidden or unticked' : 'Nothing to export: the molecule has no real atoms');
   if (anim && anim.frames.some((f) => f.length !== mol.atoms.length)) throw new Error('The animation and the molecule have different atom counts');
 
   const first: Vec3[] = anim ? anim.frames[0] : mol.atoms.map((a) => a.position);
@@ -98,6 +120,19 @@ export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opt
     changing.set(j, bones.length);
     bones.push(bone);
   });
+  // an orbital show grows the surface out of the atoms: a bone per atom for the surface, scaled from 0 to 1
+  const stage = anim?.stage;
+  const surfaceBone = new Map<number, number>();
+  if (stage && opts.surfaces?.some((sf) => sf.indices.length)) {
+    for (const i of real) {
+      const b = new THREE.Bone();
+      b.name = `surface_${i + 1}`;
+      b.position.set(...at(first[i]));
+      root.add(b);
+      surfaceBone.set(i, bones.length);
+      bones.push(b);
+    }
+  }
   scene.updateMatrixWorld(true);
   // bind pose: every bond fully drawn; the rest pose below then matches the animation's first frame
   const skeleton = new THREE.Skeleton(bones);
@@ -182,7 +217,9 @@ export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opt
     const geo = mergeGeometries(geos, false);
     geos.forEach((g) => g.dispose());
     if (!geo) continue;
-    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness: 0.35, metalness: 0 });
+    const look = MATERIAL_PBR[opts.material ?? useDisplay.getState().material];
+    const opacity = opts.opacity ?? useDisplay.getState().opacity;
+    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness: look.roughness, metalness: look.metalness, transparent: opacity < 0.995, opacity });
     const mesh = new THREE.SkinnedMesh(geo, mat);
     const sym = mol.atoms.find((a) => atomColor(a.element) === color)?.element ?? 'part';
     mesh.name = sym;
@@ -191,15 +228,65 @@ export function buildSkinnedScene(mol: Molecule, anim: AtomAnimation | null, opt
     mesh.bind(skeleton, new THREE.Matrix4());
   }
 
+  // surfaces: plain meshes moved with the molecule's centring, or, in an orbital show, skinned to the surface bones
+  const anchorAtoms = real.map((i) => at(first[i]));
+  for (const sf of opts.surfaces ?? []) {
+    if (!sf.indices.length) continue;
+    const g = new THREE.BufferGeometry();
+    const pos = Float32Array.from(sf.positions, (v, k) => v + shift[k % 3]);
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setIndex(new THREE.BufferAttribute(sf.indices, 1));
+    if (sf.colors) g.setAttribute('color', new THREE.BufferAttribute(sf.colors, 3));
+    g.computeVertexNormals();
+    const skin = surfaceBone.size ? surfaceAnchors(pos, anchorAtoms) : null;
+    if (skin) {
+      const joints = Uint16Array.from(skin.joints, (j) => surfaceBone.get(real[j])!);
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(joints, 4));
+      g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skin.weights, 4));
+    }
+    const mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(sf.colors ? '#ffffff' : sf.color),
+      vertexColors: !!sf.colors,
+      roughness: 0.35,
+      metalness: 0.05,
+      side: THREE.DoubleSide,
+      transparent: sf.opacity < 0.995,
+      opacity: sf.opacity,
+    });
+    const mesh = skin ? new THREE.SkinnedMesh(g, mat) : new THREE.Mesh(g, mat);
+    mesh.name = sf.name;
+    scene.add(mesh);
+    if (mesh instanceof THREE.SkinnedMesh) {
+      mesh.frustumCulled = false;
+      mesh.bind(skeleton, new THREE.Matrix4());
+    }
+  }
+
   let clip: THREE.AnimationClip | null = null;
   if (anim && anim.frames.length > 1) {
     const t0 = anim.times[0];
     const times = anim.times.map((t) => t - t0);
-    const tracks: THREE.KeyframeTrack[] = real.map((i) => {
-      const values = new Float32Array(anim.frames.length * 3);
-      anim.frames.forEach((f, k) => values.set(at(f[i]), k * 3));
-      return new THREE.VectorKeyframeTrack(`${bones[boneOf.get(i)!].name}.position`, times, values);
-    });
+    // in an orbital show the atoms keep their places: the whole model turns and the surface grows
+    const still = anim.frames.every((f) => f === anim.frames[0]);
+    const tracks: THREE.KeyframeTrack[] = still
+      ? []
+      : real.map((i) => {
+          const values = new Float32Array(anim.frames.length * 3);
+          anim.frames.forEach((f, k) => values.set(at(f[i]), k * 3));
+          return new THREE.VectorKeyframeTrack(`${bones[boneOf.get(i)!].name}.position`, times, values);
+        });
+    if (stage) {
+      const Q = new Float32Array(times.length * 4);
+      stage.spin.forEach((a, k) => Q.set([0, Math.sin(a / 2), 0, Math.cos(a / 2)], k * 4));
+      // the same turn either way round: keep each key on the side of the one before
+      for (let k = 1; k < times.length; k++) {
+        if (Q[k * 4 + 1] * Q[k * 4 - 3] + Q[k * 4 + 3] * Q[k * 4 - 1] < 0) for (let c = 0; c < 4; c++) Q[k * 4 + c] = -Q[k * 4 + c];
+      }
+      tracks.push(new THREE.QuaternionKeyframeTrack(`${root.name}.quaternion`, times, Q));
+      const S = new Float32Array(times.length * 3);
+      stage.grow.forEach((w, k) => S.fill(Math.max(MIN, w), k * 3, k * 3 + 3));
+      for (const bi of surfaceBone.values()) tracks.push(new THREE.VectorKeyframeTrack(`${bones[bi].name}.scale`, times, S));
+    }
     clip = new THREE.AnimationClip(anim.name, times[times.length - 1], [...tracks, ...bondTracks]);
   }
   return { scene, clip };

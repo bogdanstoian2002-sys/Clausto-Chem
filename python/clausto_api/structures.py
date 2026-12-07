@@ -145,3 +145,67 @@ def read_gjf(path: str | Path) -> Molecule:
             mol.atoms.append(Atom(sym, (x, y, z), frozen))
         i += 1
     return mol
+
+
+def _eigenvalues_symmetric(m: list[list[float]]) -> list[float]:
+    """Eigenvalues of a small symmetric matrix (Jacobi rotations)."""
+    a = [row[:] for row in m]
+    n = len(a)
+    for _ in range(50):
+        off = sum(a[p][q] ** 2 for p in range(n) for q in range(p + 1, n))
+        if off < 1e-22:
+            break
+        for p in range(n):
+            for q in range(p + 1, n):
+                if abs(a[p][q]) < 1e-300:
+                    continue
+                theta = (a[q][q] - a[p][p]) / (2 * a[p][q])
+                t = (1.0 if theta >= 0 else -1.0) / (abs(theta) + math.sqrt(theta * theta + 1))
+                c = 1 / math.sqrt(t * t + 1)
+                s = t * c
+                for k in range(n):
+                    akp, akq = a[k][p], a[k][q]
+                    a[k][p], a[k][q] = c * akp - s * akq, s * akp + c * akq
+                for k in range(n):
+                    apk, aqk = a[p][k], a[q][k]
+                    a[p][k], a[q][k] = c * apk - s * aqk, s * apk + c * aqk
+    return [a[i][i] for i in range(n)]
+
+
+def rmsd(a: Molecule | list[Vec3], b: Molecule | list[Vec3], heavy_only: bool = False) -> float:
+    """RMSD (A) after the best superposition (no mirror image), atoms in the same order; as the web app's rmsd().
+
+    heavy_only=True leaves hydrogens out (a turned methyl group is the same conformer).
+    """
+    if isinstance(a, Molecule) and isinstance(b, Molecule):
+        idx = [i for i, at in enumerate(a.atoms) if not heavy_only or at.element != "H"]
+        if len(idx) < 2:
+            idx = list(range(len(a.atoms)))
+        pa = [a.atoms[i].position for i in idx]
+        pb = [b.atoms[i].position for i in idx] if len(b.atoms) == len(a.atoms) else []
+    else:
+        pa, pb = list(a), list(b)  # type: ignore[arg-type]
+    n = len(pa)
+    if not n or n != len(pb):
+        raise ValueError("rmsd needs two geometries with the same atoms in the same order")
+    ca = [sum(p[k] for p in pa) / n for k in range(3)]
+    cb = [sum(p[k] for p in pb) / n for k in range(3)]
+    ga = gb = 0.0
+    S = [[0.0] * 3 for _ in range(3)]
+    for p, q in zip(pa, pb):
+        x = [p[k] - ca[k] for k in range(3)]
+        y = [q[k] - cb[k] for k in range(3)]
+        ga += sum(v * v for v in x)
+        gb += sum(v * v for v in y)
+        for r in range(3):
+            for c in range(3):
+                S[r][c] += x[r] * y[c]
+    (xx, xy, xz), (yx, yy, yz), (zx, zy, zz) = S
+    K = [
+        [xx + yy + zz, yz - zy, zx - xz, xy - yx],
+        [yz - zy, xx - yy - zz, xy + yx, zx + xz],
+        [zx - xz, xy + yx, -xx + yy - zz, yz + zy],
+        [xy - yx, zx + xz, yz + zy, -xx - yy + zz],
+    ]
+    lam = max(_eigenvalues_symmetric(K))
+    return math.sqrt(max(0.0, (ga + gb - 2 * lam) / n))

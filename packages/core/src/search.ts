@@ -71,10 +71,19 @@ export interface Ranked<T> {
   score: number;
 }
 
-/** Rank items by fuzzy match; if nothing matches, return close spellings as suggestions instead. */
-export function search<T>(items: T[], query: string, label: (t: T) => string, limit = 12): { matches: Ranked<T>[]; suggestions: Ranked<T>[] } {
+/**
+ * Rank items by fuzzy match; if nothing matches, return close spellings as suggestions instead.
+ * `title` (optional) is the visible name: a match there beats one found only in the extra keywords.
+ */
+export function search<T>(items: T[], query: string, label: (t: T) => string, limit = 12, title?: (t: T) => string): { matches: Ranked<T>[]; suggestions: Ranked<T>[] } {
+  const scoreOf = (item: T) => {
+    const all = fuzzyScore(query, label(item));
+    if (all === null || !title) return all;
+    const own = fuzzyScore(query, title(item));
+    return own === null ? all : Math.max(all, own + 25);
+  };
   const matches = items
-    .map((item) => ({ item, score: fuzzyScore(query, label(item)) }))
+    .map((item) => ({ item, score: scoreOf(item) }))
     .filter((r): r is Ranked<T> => r.score !== null)
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);

@@ -1,4 +1,5 @@
 import { type Molecule, type Vec3, isDummySymbol, neighbors } from '@clausto/core';
+import { lbfgs } from './lbfgs';
 import { UFF } from './uff-params';
 
 /**
@@ -129,8 +130,11 @@ export function uffTypes(mol: Molecule): (string | undefined)[] {
   });
 }
 
-/** Build the UFF terms, or return null when some atom has no UFF type. */
-export function uffSetup(mol: Molecule): UffTerms | null {
+/**
+ * Build the UFF terms, or return null when some atom has no UFF type. `skipPair` leaves out van der Waals pairs
+ * (for pairs that another term handles, or that never move relative to each other).
+ */
+export function uffSetup(mol: Molecule, opts: { skipPair?: (i: number, j: number) => boolean } = {}): UffTerms | null {
   const n = mol.atoms.length;
   const typed = uffTypes(mol);
   const real = mol.atoms.map((a) => !isDummySymbol(a.element));
@@ -239,7 +243,7 @@ export function uffSetup(mol: Molecule): UffTerms | null {
   for (let i = 0; i < n; i++) {
     if (!real[i]) continue;
     for (let j = i + 1; j < n; j++) {
-      if (!real[j] || near.has(key(i, j))) continue;
+      if (!real[j] || near.has(key(i, j)) || opts.skipPair?.(i, j)) continue;
       pairs.push({ i, j, D: Math.sqrt(P(i)[D1] * P(j)[D1]), x: Math.sqrt(P(i)[X1] * P(j)[X1]) });
     }
   }
@@ -368,83 +372,9 @@ export function uffClean(mol: Molecule, fixed: Set<number>, maxIts = 2000) {
   const t = uffSetup(mol);
   if (!t) return null;
   const n = mol.atoms.length;
-  const N = 3 * n;
-  const free = new Uint8Array(N);
+  const free = new Uint8Array(3 * n);
   for (let i = 0; i < n; i++) if (!fixed.has(i) && !isDummySymbol(mol.atoms[i].element)) free.fill(1, 3 * i, 3 * i + 3);
-  let x = new Float64Array(mol.atoms.flatMap((a) => a.position));
-  let g = new Float64Array(N);
-  const project = (v: Float64Array) => {
-    for (let i = 0; i < N; i++) if (!free[i]) v[i] = 0;
-    return v;
-  };
-  let e = uffEnergy(t, x, g);
-  project(g);
-  const before = e;
-  const M = 8;
-  const S: Float64Array[] = [];
-  const Y: Float64Array[] = [];
-  const dotv = (a: Float64Array, b: Float64Array) => {
-    let s = 0;
-    for (let i = 0; i < N; i++) s += a[i] * b[i];
-    return s;
-  };
-  const gmax = (v: Float64Array) => v.reduce((m, q) => Math.max(m, Math.abs(q)), 0);
-  for (let it = 0; it < maxIts && gmax(g) > 1e-3; it++) {
-    // two-loop recursion
-    const q = Float64Array.from(g);
-    const alphas: number[] = [];
-    for (let m = S.length - 1; m >= 0; m--) {
-      const a = dotv(S[m], q) / dotv(Y[m], S[m]);
-      alphas[m] = a;
-      for (let i = 0; i < N; i++) q[i] -= a * Y[m][i];
-    }
-    const gamma = S.length ? dotv(S[S.length - 1], Y[S.length - 1]) / dotv(Y[Y.length - 1], Y[Y.length - 1]) : 1 / Math.max(1, gmax(g) * 10);
-    for (let i = 0; i < N; i++) q[i] *= gamma;
-    for (let m = 0; m < S.length; m++) {
-      const b = dotv(Y[m], q) / dotv(Y[m], S[m]);
-      for (let i = 0; i < N; i++) q[i] += S[m][i] * (alphas[m] - b);
-    }
-    const d = project(q.map((v) => -v));
-    let slope = dotv(d, g);
-    if (slope >= 0) {
-      // not a descent direction: restart along the gradient
-      S.length = Y.length = 0;
-      for (let i = 0; i < N; i++) d[i] = -g[i] / Math.max(1, gmax(g) * 10);
-      slope = dotv(d, g);
-    }
-    // never move an atom more than 0.3 Å in one step
-    let step = Math.min(1, 0.3 / Math.max(1e-12, gmax(d)));
-    const xn = new Float64Array(N);
-    const gn = new Float64Array(N);
-    let en = Infinity;
-    for (let tries = 0; tries < 30; tries++) {
-      for (let i = 0; i < N; i++) xn[i] = x[i] + step * d[i];
-      en = uffEnergy(t, xn, gn);
-      if (en <= e + 1e-4 * step * slope) break;
-      step *= 0.5;
-    }
-    project(gn);
-    if (!(en < e)) {
-      if (!S.length) break; // no progress even along the gradient
-      S.length = Y.length = 0;
-      continue;
-    }
-    const s = xn.map((v, i) => v - x[i]);
-    const y = gn.map((v, i) => v - g[i]);
-    if (dotv(s, y) > 1e-10) {
-      S.push(s);
-      Y.push(y);
-      if (S.length > M) {
-        S.shift();
-        Y.shift();
-      }
-    }
-    const converged = e - en < 1e-9 * Math.max(1, Math.abs(e));
-    x = xn;
-    g = gn;
-    e = en;
-    if (converged && gmax(g) < 0.05) break;
-  }
-  const positions: Vec3[] = mol.atoms.map((_, i) => [x[3 * i], x[3 * i + 1], x[3 * i + 2]]);
-  return { positions, energyBefore: before, energyAfter: e, types: t.types };
+  const r = lbfgs(new Float64Array(mol.atoms.flatMap((a) => a.position)), free, (x, g) => uffEnergy(t, x, g), { maxIts });
+  const positions: Vec3[] = mol.atoms.map((_, i) => [r.x[3 * i], r.x[3 * i + 1], r.x[3 * i + 2]]);
+  return { positions, energyBefore: r.energyBefore, energyAfter: r.energyAfter, types: t.types };
 }

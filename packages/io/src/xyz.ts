@@ -12,7 +12,8 @@ export function parseXyzFrames(text: string): XyzFrame[] {
   let i = 0;
   while (i < lines.length) {
     const head = lines[i].trim();
-    if (head === '') {
+    // ORCA's .allxyz (every step of a relaxed scan) puts a line holding only ">" between the frames
+    if (head === '' || head === '>') {
       i++;
       continue;
     }

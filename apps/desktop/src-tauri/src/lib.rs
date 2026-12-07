@@ -1,12 +1,26 @@
 //! Clausto desktop: the web app in a native window, plus a few commands the page calls through
 //! `window.__TAURI__`: files the app was opened with (double-click in Explorer/Finder), saving to Downloads,
-//! opening a real folder, and running ClaustoAPI Python scripts over it with the user's own Python.
+//! opening a real folder, running ClaustoAPI Python scripts over it with the user's own Python, and
+//! installing the Clausto connector in the Claude desktop app. It also asks before closing a window
+//! whose molecule has unsaved edits, and reopens the window where it was left.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use tauri::Manager;
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+/// The page has edits that are not saved to a file yet.
+#[derive(Default)]
+struct Unsaved(AtomicBool);
+
+/// The page reports its title (the open file) and whether it has unsaved edits.
+#[tauri::command]
+fn set_document(window: tauri::WebviewWindow, state: tauri::State<'_, Unsaved>, title: String, unsaved: bool) {
+    state.0.store(unsaved, Ordering::Relaxed);
+    let _ = window.set_title(&title);
+}
 
 /// Files waiting to be opened by the page (from the command line, or from Finder on macOS).
 #[derive(Default)]
@@ -18,7 +32,7 @@ struct OpenedFile {
     text: String,
 }
 
-const EXTENSIONS: &[&str] = &["gjf", "com", "log", "out", "xyz", "mol", "sdf", "mdl"];
+const EXTENSIONS: &[&str] = &["gjf", "com", "log", "out", "xyz", "mol", "sdf", "mdl", "cube", "cub", "fchk", "fch"];
 
 fn is_chemistry_file(p: &Path) -> bool {
     p.is_file()
@@ -74,6 +88,95 @@ fn save_file(app: tauri::AppHandle, name: String, data: Vec<u8>) -> Result<Strin
     let path = free_path(&dir, &safe_name(&name));
     std::fs::write(&path, data).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+#[derive(serde::Serialize)]
+struct Installed {
+    path: String,
+    /// false when no app opened it (the Claude desktop app is not installed)
+    opened: bool,
+}
+
+/// Save the Clausto connector for Claude (clausto.mcpb) to Downloads and open it: the Claude desktop app
+/// installs .mcpb extensions it is given. Only this one file name is ever opened, so the page cannot use
+/// this to run anything else.
+#[tauri::command]
+fn install_claude_connector(app: tauri::AppHandle, data: Vec<u8>) -> Result<Installed, String> {
+    let path = save_file(app, "clausto.mcpb".into(), data)?;
+    let opened = open_with_default_app(&path);
+    Ok(Installed { path, opened })
+}
+
+/// Open a new chat in the Claude desktop app with a request written in (`claude://claude.ai/new?q=...`), for
+/// File › Retrosynthesis. Only that one link, with an encoded prompt and nothing else, so the page cannot use this
+/// to open anything else. false when no app took it (the Claude desktop app is not installed).
+#[tauri::command]
+fn open_claude_link(url: String) -> bool {
+    const PREFIX: &str = "claude://claude.ai/new?q=";
+    let Some(q) = url.strip_prefix(PREFIX) else { return false };
+    // encodeURIComponent's alphabet: anything else (a space, &, ", a newline) is refused
+    let safe = |c: char| c.is_ascii_alphanumeric() || "-_.!~*'()%".contains(c);
+    if q.is_empty() || url.len() > 20_000 || !q.chars().all(safe) {
+        return false;
+    }
+    open_with_default_app(std::ffi::OsStr::new(&url))
+}
+
+/// Show a file Clausto saved in the system file manager (Explorer, Finder, ...), selected where possible.
+/// Only files directly in the Downloads folder, so the page cannot use this to open anything else.
+#[tauri::command]
+fn show_in_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let dir = app.path().download_dir().map_err(|e| format!("No Downloads folder: {e}"))?;
+    let dir = dir.canonicalize().map_err(|e| e.to_string())?;
+    let file = Path::new(&path).canonicalize().map_err(|_| format!("{path} is not there any more"))?;
+    if !file.is_file() || file.parent() != Some(dir.as_path()) {
+        return Err("Only files saved in Downloads can be shown".into());
+    }
+    #[cfg(target_os = "windows")]
+    let started = {
+        use std::os::windows::process::CommandExt;
+        // explorer wants /select,"C:\path" as one raw argument
+        let shown = file.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+        command("explorer").raw_arg(format!("/select,\"{shown}\"")).spawn().is_ok()
+    };
+    #[cfg(target_os = "macos")]
+    let started = command("open").arg("-R").arg(&file).spawn().is_ok();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let started = command("xdg-open").arg(&dir).spawn().is_ok();
+    if started {
+        Ok(())
+    } else {
+        Err("Could not open the file manager".into())
+    }
+}
+
+/// Hand a file (or a link) to the app the system uses for its type.
+fn open_with_default_app(p: impl AsRef<std::ffi::OsStr>) -> bool {
+    let p = p.as_ref();
+    #[cfg(target_os = "windows")]
+    let mut c = {
+        let mut c = command("explorer");
+        c.arg(p);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut c = {
+        let mut c = command("open");
+        c.arg(p);
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut c = {
+        let mut c = command("xdg-open");
+        c.arg(p);
+        c
+    };
+    // explorer.exe reports 1 even when it worked, so there only "could it start" counts
+    if cfg!(target_os = "windows") {
+        c.spawn().is_ok()
+    } else {
+        c.status().map(|s| s.success()).unwrap_or(false)
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -247,8 +350,40 @@ pub fn run() {
     let from_args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).filter(|p| is_chemistry_file(p)).collect();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // reopen the window where it was, at the same size (or maximized)
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         .manage(Opened(Mutex::new(from_args)))
-        .invoke_handler(tauri::generate_handler![take_opened_files, save_file, open_folder, reread_folder, pick_script, python_info, run_script])
+        .manage(Unsaved::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if !window.state::<Unsaved>().0.load(Ordering::Relaxed) {
+                    return;
+                }
+                api.prevent_close();
+                let w = window.clone();
+                window
+                    .dialog()
+                    .message("Some open molecules have changes that are not saved. Close Clausto anyway?")
+                    .title("Unsaved changes")
+                    .kind(MessageDialogKind::Warning)
+                    .buttons(MessageDialogButtons::OkCancelCustom("Close without saving".into(), "Cancel".into()))
+                    .parent(window)
+                    .show(move |close| {
+                        if close {
+                            let _ = w.destroy();
+                        }
+                    });
+            }
+        })
+        .invoke_handler(tauri::generate_handler![set_document, show_in_folder, take_opened_files, save_file, install_claude_connector, open_claude_link, open_folder, reread_folder, pick_script, python_info, run_script])
         .build(tauri::generate_context!())
         .expect("error while starting Clausto")
         .run(|_app, _event| {

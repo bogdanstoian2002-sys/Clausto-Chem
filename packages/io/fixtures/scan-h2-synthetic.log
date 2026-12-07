@@ -1,0 +1,91 @@
+ ----------------------------
+ #p opt=modredundant hf/sto-3g
+ ----------------------------
+
+ H2 scan
+
+ Charge =  0 Multiplicity = 1
+ The following ModRedundant input section has been read:
+ B       1       2 S   3 0.1000
+
+                          Input orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        0.704000    0.000000    0.000000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RHF) =  -1.116600000     A.U. after    5 cycles
+                          Input orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        0.700000    0.000000    0.000000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RHF) =  -1.117000000     A.U. after    5 cycles
+ Optimization completed.
+    -- Stationary point found.
+                          Input orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        0.804000    0.000000    0.000000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RHF) =  -1.114600000     A.U. after    5 cycles
+                          Input orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        0.800000    0.000000    0.000000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RHF) =  -1.115000000     A.U. after    5 cycles
+ Optimization completed.
+    -- Stationary point found.
+                          Input orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        0.904000    0.000000    0.000000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RHF) =  -1.107600000     A.U. after    5 cycles
+                          Input orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        0.900000    0.000000    0.000000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RHF) =  -1.108000000     A.U. after    5 cycles
+ Optimization completed.
+    -- Stationary point found.
+                          Input orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        1.004000    0.000000    0.000000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RHF) =  -1.097600000     A.U. after    5 cycles
+                          Input orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        1.000000    0.000000    0.000000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RHF) =  -1.098000000     A.U. after    5 cycles
+ Optimization completed.
+    -- Stationary point found.
+ Normal termination of Gaussian 16 at Thu Nov 26 12:00:00 2026.

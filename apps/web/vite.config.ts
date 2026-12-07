@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
@@ -9,7 +10,7 @@ const oclResources = join(dirname(require.resolve('openchemlib')), 'resources.js
 
 // base './' so the build works from any folder or iframe host
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   base: './',
   resolve: { alias: [{ find: /^ocl-resources\.json/, replacement: oclResources }] },
   build: { chunkSizeWarningLimit: 1600 },
