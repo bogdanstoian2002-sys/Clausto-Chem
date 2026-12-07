@@ -170,7 +170,7 @@ await page.click('#retro-output-both');
 await page.click('#retro-ready-yes');
 await page.click('#retro-go');
 r = await asking;
-check('ask_retrosynthesis_options asks in Clausto and hands back the answer', /^The user chose: Scheme and XYZ files; inputs ready to run for Gaussian/.test(r.text), r.text.split('\n')[0]);
+check('ask_retrosynthesis_options asks in Clausto and hands back the answer', /^The user chose: Scheme and XYZ files; every step checked against the literature; inputs ready to run for Gaussian/.test(r.text), r.text.split('\n')[0]);
 r = await call('show_retrosynthesis', {
   target: { smiles: 'CC(=O)NC', name: 'N-methylacetamide' },
   steps: [
