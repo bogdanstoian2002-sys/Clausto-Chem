@@ -3,6 +3,8 @@ import type { RetroRoute } from '@clausto/chem';
 /** A worked route to show the route window without Claude: lidocaine in three steps, the textbook way. */
 export const EXAMPLE_ROUTE: RetroRoute = {
   target: { smiles: 'CCN(CC)CC(=O)Nc1c(C)cccc1C', name: 'lidocaine' },
+  // the textbook route: shown without the quick-estimate caption, whatever the user picked
+  literature: 'checked',
   steps: [
     {
       reactants: [

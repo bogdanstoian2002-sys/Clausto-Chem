@@ -103,8 +103,23 @@ struct Installed {
 #[tauri::command]
 fn install_claude_connector(app: tauri::AppHandle, data: Vec<u8>) -> Result<Installed, String> {
     let path = save_file(app, "clausto.mcpb".into(), data)?;
-    let opened = open_with_default_app(Path::new(&path));
+    let opened = open_with_default_app(&path);
     Ok(Installed { path, opened })
+}
+
+/// Open a new chat in the Claude desktop app with a request written in (`claude://claude.ai/new?q=...`), for
+/// File › Retrosynthesis. Only that one link, with an encoded prompt and nothing else, so the page cannot use this
+/// to open anything else. false when no app took it (the Claude desktop app is not installed).
+#[tauri::command]
+fn open_claude_link(url: String) -> bool {
+    const PREFIX: &str = "claude://claude.ai/new?q=";
+    let Some(q) = url.strip_prefix(PREFIX) else { return false };
+    // encodeURIComponent's alphabet: anything else (a space, &, ", a newline) is refused
+    let safe = |c: char| c.is_ascii_alphanumeric() || "-_.!~*'()%".contains(c);
+    if q.is_empty() || url.len() > 20_000 || !q.chars().all(safe) {
+        return false;
+    }
+    open_with_default_app(std::ffi::OsStr::new(&url))
 }
 
 /// Show a file Clausto saved in the system file manager (Explorer, Finder, ...), selected where possible.
@@ -135,8 +150,9 @@ fn show_in_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
     }
 }
 
-/// Hand a file to the app the system uses for its type.
-fn open_with_default_app(p: &Path) -> bool {
+/// Hand a file (or a link) to the app the system uses for its type.
+fn open_with_default_app(p: impl AsRef<std::ffi::OsStr>) -> bool {
+    let p = p.as_ref();
     #[cfg(target_os = "windows")]
     let mut c = {
         let mut c = command("explorer");
@@ -367,7 +383,7 @@ pub fn run() {
                     });
             }
         })
-        .invoke_handler(tauri::generate_handler![set_document, show_in_folder, take_opened_files, save_file, install_claude_connector, open_folder, reread_folder, pick_script, python_info, run_script])
+        .invoke_handler(tauri::generate_handler![set_document, show_in_folder, take_opened_files, save_file, install_claude_connector, open_claude_link, open_folder, reread_folder, pick_script, python_info, run_script])
         .build(tauri::generate_context!())
         .expect("error while starting Clausto")
         .run(|_app, _event| {

@@ -46,7 +46,7 @@ import { SAMPLES } from '../samples';
 import { nextFrame } from '../frames';
 import { askRetroOptions, useRetro } from '../retro/retroStore';
 import { buildRouteFiles, drawScheme, openRouteCompounds, saveRouteZip, showRoute, svgToPng } from '../retro/engine';
-import { describeOptions, optionsFromArgs } from '../retro/files';
+import { describeOptions, literatureInstruction, optionsFromArgs } from '../retro/files';
 import type { RetroRoute } from '@clausto/chem';
 
 type Args = Record<string, unknown>;
@@ -707,7 +707,9 @@ export const HANDLERS: Record<string, Handler> = {
     if (r === 'waiting') return 'The user has not answered yet; the question is still open in Clausto. Call ask_retrosynthesis_options again to keep waiting, or ask them in the chat.';
     if (r.kind === 'cancelled') return 'The user closed the question without choosing. Ask in the chat what they need, or show the route with output "scheme".';
     const o = r.options;
-    return `The user chose: ${describeOptions(o)}.\nshow_retrosynthesis uses this unless you pass other values (as arguments: output "${o.output}", ready_to_run ${o.ready}, program "${o.program}", level "${o.level}", solvent "${o.solvent}", cores ${o.cores}, memory_gb ${o.memoryGB}, ts_guesses ${o.ts}, open_in_tabs ${o.open}).`;
+    const req = useRetro.getState().requested;
+    if (req && req.options === o) return `The user already chose this in Clausto when they asked for the route (File › Retrosynthesis): ${describeOptions(o)}. Target SMILES: ${req.smiles}. Do not ask again; go on to plan the route.\n${literatureInstruction(o.literature)}\nshow_retrosynthesis uses this unless you pass other values.`;
+    return `The user chose: ${describeOptions(o)}.\nshow_retrosynthesis uses this unless you pass other values (as arguments: output "${o.output}", ready_to_run ${o.ready}, program "${o.program}", level "${o.level}", solvent "${o.solvent}", cores ${o.cores}, memory_gb ${o.memoryGB}, ts_guesses ${o.ts}, open_in_tabs ${o.open}, check_literature ${o.literature}).\n${literatureInstruction(o.literature)}`;
   },
 
   show_retrosynthesis: async (a) => {
@@ -729,7 +731,7 @@ export const HANDLERS: Record<string, Handler> = {
       lines.push('', `Files: ${n('structures')} structures${n('inputs') ? `, ${n('inputs')} inputs` : ''}, ${((n) => (options.ready ? `${n} transition-state search${n === 1 ? '' : 'es'}` : `the two ends of ${n} step${n === 1 ? '' : 's'} for a transition-state search`))(built.ts.filter((t) => t.written).length)}, README${options.ready ? ', reaction_energies.py' : ''}, route.json.`);
       for (const t of built.ts) lines.push(`- Step ${t.step}: ${t.written ? `${options.ready ? 'TS search' : 'both ends for a TS search'} written (forms ${t.formed?.join(', ') || 'nothing'}; breaks ${t.broken?.join(', ') || 'nothing'}).${t.why ? ` ${t.why}` : ''}` : `no TS search: ${t.why}.`}`);
       lines.push(...built.notes.map((x) => `- ${x}`));
-      if (options.open) lines.push(`Opened ${await openRouteCompounds(useRetro.getState().shown ?? shown)} compounds in tabs.`);
+      if (options.open) lines.push(`Opened ${await openRouteCompounds(useRetro.getState().shown ?? shown)} tabs (every compound, then every step as reactants then product).`);
     }
     if (a.save === true) lines.push(await saveRouteZip(useRetro.getState().shown ?? shown));
     else lines.push('', 'The user saves the scheme (SVG, PNG) and everything (.zip) from the route window; it also shows the route backwards, as the retrosynthetic analysis.');

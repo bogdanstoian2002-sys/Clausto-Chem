@@ -180,3 +180,27 @@ describe('smilesOf', () => {
     }
   });
 });
+
+describe('the literature behind each step', () => {
+  it('marks a step with no precedent (†) and says so under the scheme', () => {
+    const route: RetroRoute = {
+      ...LIDOCAINE,
+      literature: 'checked',
+      steps: LIDOCAINE.steps.map((s, i) => ({ ...s, literature: i === 2 ? { found: false, note: 'nothing on this substrate' } : { found: true, reference: 'Org. Synth. example' } })),
+    };
+    const checked = checkRoute(OCL, route);
+    const svg = schemeSvg(OCL, checked).svg;
+    // the dagger follows the reagents over step 3's arrow, once, besides the caption's
+    expect(svg.match(/†/g)).toHaveLength(2);
+    expect(svg).toMatch(/†No literature precedent found for step 3/);
+    expect(describeRoute(checked)).toMatch(/Step 3 .*\[no literature precedent found\]/);
+    expect(describeRoute(checked)).toMatch(/Step 1 .*\[literature: Org\. Synth\. example\]/);
+  });
+
+  it('captions a quick estimate, and marks nothing', () => {
+    const checked = checkRoute(OCL, { ...LIDOCAINE, literature: 'not checked', steps: LIDOCAINE.steps.map((s) => ({ ...s, literature: { found: false } })) });
+    const svg = schemeSvg(OCL, checked).svg;
+    expect(svg).toMatch(/Quick estimate: the literature was not checked/);
+    expect(svg).not.toContain('†');
+  });
+});

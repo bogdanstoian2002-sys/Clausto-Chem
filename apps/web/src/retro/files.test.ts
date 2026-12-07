@@ -78,7 +78,9 @@ describe('the retrosynthesis files', () => {
     expect([o.output, o.ready, o.level, o.solvent, o.cores]).toEqual(['xyz', true, 'm062x', 'Water', 4]);
     expect(() => optionsFromArgs({ level: 'B3LYP/STO-3G' }, DEFAULT_RETRO_OPTIONS)).toThrow(/level must be one of/);
     expect(() => optionsFromArgs({ solvent: 'lava' }, DEFAULT_RETRO_OPTIONS)).toThrow(/solvent must be/);
-    expect(describeOptions({ ...DEFAULT_RETRO_OPTIONS, output: 'scheme' })).toBe('Reaction scheme only');
+    expect(describeOptions({ ...DEFAULT_RETRO_OPTIONS, output: 'scheme' })).toBe('Reaction scheme only; every step checked against the literature');
+    expect(describeOptions({ ...DEFAULT_RETRO_OPTIONS, output: 'scheme', literature: false })).toBe('Reaction scheme only; a quick estimate (literature not checked)');
+    expect(optionsFromArgs({ check_literature: false }, DEFAULT_RETRO_OPTIONS).literature).toBe(false);
   });
 
   it('names files safely and never twice the same', () => {

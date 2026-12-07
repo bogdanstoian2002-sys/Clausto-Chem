@@ -56,9 +56,11 @@ export png (2560 px) or png_transparent saves a picture of the current view; vie
 
 ## Retrosynthesis
 When the user asks how to make a molecule (a retrosynthesis, a synthesis route):
+The request may come from Clausto's own Retrosynthesis window (File menu or top bar): it names the target's SMILES and what the user already chose there. Then skip step 2: their answers are in, and ask_retrosynthesis_options returns them at once.
 1. get_scene: the SMILES line is the molecule they drew. Check it is the one they mean (and its stereocentres).
 2. ask_retrosynthesis_options, unless they already said in the chat what they want: the window asks for the scheme, the XYZ files or both, and whether the files should be ready to run (program, method, solvent, cores, memory, transition-state searches). If the answer is not in yet, call it again.
 3. Plan the route as a chemist would: commercially available starting materials, well-precedented reactions, protecting groups where selectivity needs them, usually 2 to 6 steps. Prefer reactions you can name and cite; do not invent yields or references.
+   - The user picks "check the literature" or "quick estimate". Checking: search the web for every step, pick the reaction with the best precedent on this or a close substrate, and give each step literature {found true, reference, note}; where nothing close turns up, still pick the best option and give it literature {found false, note}: the scheme marks it with † and the caption says no precedent was found. Quick estimate: no search, no literature field, no yields; the caption says the literature was not checked.
 4. show_retrosynthesis with:
    - steps in the order they are run, the last making the target, and the same SMILES for an intermediate in the step that makes it and the step that uses it (Clausto matches them by structure, so the numbering stays right either way);
    - every step balanced: by-products (H2O, HCl, MeOH, CO2, salts) as extra products, reagents that give atoms to the products as reactants (draw false to name them only over the arrow), count for stoichiometry. Catalysts, solvents and bases that do not end up in the products go only in the reagents text;
