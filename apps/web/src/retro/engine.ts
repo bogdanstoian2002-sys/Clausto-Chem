@@ -8,6 +8,8 @@ import { useRetro, type Shown } from './retroStore';
 /** Check a route and open it in the route window (loads the chemistry engine). Throws on SMILES that cannot be read. */
 export async function showRoute(route: RetroRoute, options: RetroOptions): Promise<Shown> {
   const { OCL, chem } = await chemistryModules();
+  // the route says whether its steps were checked against the literature, or the user's choice does
+  if (!route.literature) route = { ...route, literature: options.literature ? 'checked' : 'not checked' };
   const checked = chem.checkRoute(OCL, route);
   const shown: Shown = { route, checked, options, built: null };
   useRetro.getState().show(shown);

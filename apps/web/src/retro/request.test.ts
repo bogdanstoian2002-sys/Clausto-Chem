@@ -40,6 +40,9 @@ describe('the retrosynthesis request', () => {
     expect(p).toContain('H 0.96 0 0');
     expect(p).toMatch(/Balance every step/);
     expect(p).toContain('"mapped"');
+    expect(p).toMatch(/Check the literature: search the web/);
+    expect(p).toContain('"literature"');
+    expect(chatPrompt({ smiles: 'O', name: '' }, { ...DEFAULT_RETRO_OPTIONS, literature: false })).toMatch(/Quick estimate: do not search/);
     expect(p).toContain('```json');
     expect(chatLink(p).startsWith('https://claude.ai/new?q=')).toBe(true);
     expect(chatLink('x'.repeat(20_000))).toBe('https://claude.ai/new');

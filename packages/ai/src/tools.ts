@@ -340,7 +340,7 @@ export const TOOLS: ToolDef[] = [
     name: 'ask_retrosynthesis_options',
     title: 'Ask what the retrosynthesis should give',
     description:
-      'Before drawing a retrosynthesis: opens a window in Clausto asking the user what they need (the reaction scheme only, the XYZ files only, or both), whether the files should be ready to run (Link 0, route line, charge and multiplicity, for Gaussian or ORCA, with method, solvent, cores, memory and transition-state searches) and whether to open the compounds in tabs. Waits up to about 50 s; if the answer is not in yet, call it again to keep waiting (the window stays open). show_retrosynthesis then uses the answer.',
+      'Before drawing a retrosynthesis: opens a window in Clausto asking the user what they need (the reaction scheme only, the XYZ files only, or both), whether the files should be ready to run (Link 0, route line, charge and multiplicity, for Gaussian or ORCA, with method, solvent, cores, memory and transition-state searches), whether to check every step against the literature (slower) or give a quick estimate, and whether to open the compounds in tabs. Waits up to about 50 s; if the answer is not in yet, call it again to keep waiting (the window stays open). show_retrosynthesis then uses the answer.',
     inputSchema: { type: 'object', properties: { target_name: { type: 'string', description: 'The molecule, as the window should name it (e.g. "lidocaine")' } } },
     slow: true,
   },
@@ -367,6 +367,16 @@ export const TOOLS: ToolDef[] = [
               yield: { type: 'string', description: 'e.g. "85%" (a literature yield; leave it out rather than guess)' },
               name: { type: 'string', description: 'The reaction, e.g. "Suzuki coupling"; labels the disconnection in the retrosynthetic view' },
               mapped: { type: 'string', description: 'The balanced step as an atom-mapped reaction SMILES, every heavy atom numbered the same on both sides, e.g. "[CH3:1][C:2](=[O:3])[Cl:4].[NH2:5][CH3:6]>>[CH3:1][C:2](=[O:3])[NH:5][CH3:6].[ClH:4]". Needed for the step\'s transition-state search.' },
+              literature: {
+                type: 'object',
+                description: 'When the user asked for the literature to be checked: what your search found for this step. found false marks the step in the scheme (†) as having no precedent.',
+                properties: {
+                  found: { type: 'boolean' },
+                  reference: { type: 'string', description: 'The paper you found and opened: journal, year, volume, page; DOI' },
+                  note: { type: 'string', description: 'The substrate it was shown on and the yield, or what was searched when nothing was found' },
+                },
+                required: ['found'],
+              },
             },
             required: ['reactants', 'products'],
           },
@@ -381,6 +391,7 @@ export const TOOLS: ToolDef[] = [
         memory_gb: { type: 'integer', minimum: 1, maximum: 2048 },
         ts_guesses: { type: 'boolean', description: 'Transition-state searches for the steps with an atom map (default true)' },
         open_in_tabs: { type: 'boolean', description: 'Open every numbered compound in its own tab' },
+        check_literature: { type: 'boolean', description: 'Whether the steps were checked against the literature (default: the user\'s answer). false captions the scheme as a quick estimate.' },
         save: { type: 'boolean', description: 'Also save the .zip to the user\'s computer now (otherwise they press Save all in the window)' },
       },
       required: ['target', 'steps'],

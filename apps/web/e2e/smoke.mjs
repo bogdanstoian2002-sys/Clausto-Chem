@@ -2903,16 +2903,18 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   const err = await web.locator('#retro-start-reply-error').innerText();
   const route = {
     target: { smiles: 'CC(=O)Oc1ccccc1C(=O)O', name: 'aspirin' },
-    steps: [{ reactants: [{ smiles: 'Oc1ccccc1C(=O)O', name: 'salicylic acid' }, { smiles: 'CC(=O)OC(C)=O', name: 'acetic anhydride' }], products: [{ smiles: 'CC(=O)Oc1ccccc1C(=O)O' }, { smiles: 'CC(=O)O' }], reagents: 'H2SO4 (cat.)', conditions: '85 °C' }],
+    steps: [{ reactants: [{ smiles: 'Oc1ccccc1C(=O)O', name: 'salicylic acid' }, { smiles: 'CC(=O)OC(C)=O', name: 'acetic anhydride' }], products: [{ smiles: 'CC(=O)Oc1ccccc1C(=O)O' }, { smiles: 'CC(=O)O' }], reagents: 'H2SO4 (cat.)', conditions: '85 °C', literature: { found: false, note: 'test' } }],
   };
   await web.fill('#retro-start-reply', `Here is the route.\n\n\`\`\`json\n${JSON.stringify(route, null, 2)}\n\`\`\`\nStep 1 is a Fischer-type acetylation.`);
   await web.click('#retro-start-show');
   await web.locator('#retro-scheme .retro-svg > svg').waitFor({ timeout: 30000 });
   const title = await web.locator('#retro-window [role="heading"], #retro-window h2').first().innerText();
+  const lit = await web.locator('#retro-literature').innerText();
+  const dagger = await web.evaluate(() => /†No literature precedent found for step 1/.test(document.querySelector('#retro-scheme svg')?.textContent ?? ''));
   check(
     'website: no Claude connector button; Retrosynthesis opens claude.ai with the structure, its coordinates and the answer format, and the pasted answer becomes the route',
-    claudeButton === 0 && opened.startsWith('https://claude.ai/new?q=') && /SMILES/.test(request) && /\.xyz/.test(request) && /```json/.test(request) && /No route found/.test(err) && /aspirin/.test(title),
-    `button ${claudeButton} | ${opened.slice(0, 40)} | ${err.slice(0, 40)} | ${title}`,
+    claudeButton === 0 && opened.startsWith('https://claude.ai/new?q=') && /SMILES/.test(request) && /\.xyz/.test(request) && /```json/.test(request) && /No route found/.test(err) && /aspirin/.test(title) && /Check the literature/.test(request) && /no literature precedent found/.test(lit) && dagger,
+    `button ${claudeButton} | ${opened.slice(0, 40)} | ${err.slice(0, 40)} | ${title} | ${lit} | dagger ${dagger}`,
   );
   if (outDir) await web.screenshot({ path: join(outDir, 'retrosynthesis-website.png') });
   await web.close();

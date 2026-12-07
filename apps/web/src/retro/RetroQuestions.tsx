@@ -38,6 +38,19 @@ export function RetroChoices() {
         ))}
       </fieldset>
 
+      <fieldset className="grid gap-1.5">
+        <legend className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">How careful?</legend>
+        <Choice
+          name="retro-literature"
+          id="retro-literature-yes"
+          checked={o.literature}
+          onPick={() => set({ literature: true })}
+          label="Check the literature (slower)"
+          what="Claude searches the papers for every step and picks the reaction with the best precedent. A step with nothing in the literature is still its best option, marked † in the scheme."
+        />
+        <Choice name="retro-literature" id="retro-literature-no" checked={!o.literature} onPick={() => set({ literature: false })} label="Quick estimate" what="No search: a rough route from what Claude knows, faster. The scheme says the literature was not checked." />
+      </fieldset>
+
       {files && (
         <fieldset className="grid gap-1.5">
           <legend className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Ready to calculate?</legend>

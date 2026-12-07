@@ -1,5 +1,5 @@
 import type { RetroRoute } from '@clausto/chem';
-import { describeOptions, type RetroOptions } from './files';
+import { describeOptions, literatureInstruction, type RetroOptions } from './files';
 
 /** The request a retrosynthesis started from the menu sends to the Claude app (kept apart from the stores to test). */
 
@@ -26,6 +26,7 @@ export function retroPrompt(target: { smiles: string; name: string }, o: RetroOp
     ``,
     `Target: ${target.name.trim() ? `${target.name.trim()}, ` : ''}SMILES ${target.smiles}`,
     `What I need (already chosen in Clausto, so don't ask again): ${describeOptions(o)}.`,
+    literatureInstruction(o.literature),
     ``,
     `Read get_guide (Retrosynthesis) first, check the target with get_scene, then draw the route with show_retrosynthesis and walk me through it step by step.`,
   ].join('\n');
@@ -55,7 +56,8 @@ const ROUTE_FORMAT = `{
       "conditions": "EtOH, rt, 2 h",
       "yield": "85%",
       "name": "nitro reduction",
-      "mapped": "[CH3:1][C:2](=[O:3])[Cl:4].[NH2:5][CH3:6]>>[CH3:1][C:2](=[O:3])[NH:5][CH3:6].[ClH:4]"
+      "mapped": "[CH3:1][C:2](=[O:3])[Cl:4].[NH2:5][CH3:6]>>[CH3:1][C:2](=[O:3])[NH:5][CH3:6].[ClH:4]",
+      "literature": { "found": true, "reference": "J. Org. Chem. 2005, 70, 1234; doi:10.1021/...", "note": "shown on a close substrate, 92%" }
     }
   ]
 }`;
@@ -77,6 +79,7 @@ export function chatPrompt(t: ChatTarget, o: RetroOptions): string {
     ``,
     `How to plan it:`,
     `- As a chemist would: commercially available starting materials, well-precedented reactions you can name, protecting groups where selectivity needs them, usually 2 to 6 steps. Don't invent yields or references.`,
+    `- ${literatureInstruction(o.literature)}`,
     `- Steps in the order they are run, the last making the target; use the same SMILES for an intermediate in the step that makes it and the step that uses it.`,
     `- Balance every step: by-products (H2O, HCl, MeOH, CO2, salts) as extra products; reagents that give atoms to the products as reactants with "draw": false; "count" for stoichiometry. Catalysts, solvents and bases that end up in no product go only in "reagents".`,
     `- "mapped": the balanced step as an atom-mapped reaction SMILES, every heavy atom numbered the same on both sides (hydrogens unmapped). Clausto builds the transition-state search from it.`,

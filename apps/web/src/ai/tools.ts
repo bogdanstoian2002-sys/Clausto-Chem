@@ -46,7 +46,7 @@ import { SAMPLES } from '../samples';
 import { nextFrame } from '../frames';
 import { askRetroOptions, useRetro } from '../retro/retroStore';
 import { buildRouteFiles, drawScheme, openRouteCompounds, saveRouteZip, showRoute, svgToPng } from '../retro/engine';
-import { describeOptions, optionsFromArgs } from '../retro/files';
+import { describeOptions, literatureInstruction, optionsFromArgs } from '../retro/files';
 import type { RetroRoute } from '@clausto/chem';
 
 type Args = Record<string, unknown>;
@@ -708,8 +708,8 @@ export const HANDLERS: Record<string, Handler> = {
     if (r.kind === 'cancelled') return 'The user closed the question without choosing. Ask in the chat what they need, or show the route with output "scheme".';
     const o = r.options;
     const req = useRetro.getState().requested;
-    if (req && req.options === o) return `The user already chose this in Clausto when they asked for the route (File › Retrosynthesis): ${describeOptions(o)}. Target SMILES: ${req.smiles}. Do not ask again; go on to plan the route.\nshow_retrosynthesis uses this unless you pass other values.`;
-    return `The user chose: ${describeOptions(o)}.\nshow_retrosynthesis uses this unless you pass other values (as arguments: output "${o.output}", ready_to_run ${o.ready}, program "${o.program}", level "${o.level}", solvent "${o.solvent}", cores ${o.cores}, memory_gb ${o.memoryGB}, ts_guesses ${o.ts}, open_in_tabs ${o.open}).`;
+    if (req && req.options === o) return `The user already chose this in Clausto when they asked for the route (File › Retrosynthesis): ${describeOptions(o)}. Target SMILES: ${req.smiles}. Do not ask again; go on to plan the route.\n${literatureInstruction(o.literature)}\nshow_retrosynthesis uses this unless you pass other values.`;
+    return `The user chose: ${describeOptions(o)}.\nshow_retrosynthesis uses this unless you pass other values (as arguments: output "${o.output}", ready_to_run ${o.ready}, program "${o.program}", level "${o.level}", solvent "${o.solvent}", cores ${o.cores}, memory_gb ${o.memoryGB}, ts_guesses ${o.ts}, open_in_tabs ${o.open}, check_literature ${o.literature}).\n${literatureInstruction(o.literature)}`;
   },
 
   show_retrosynthesis: async (a) => {

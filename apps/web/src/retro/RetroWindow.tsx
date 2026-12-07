@@ -165,6 +165,26 @@ export function RetroWindow() {
               )
             )}
           </p>
+          {checked.route.literature === 'not checked' ? (
+            <p className="text-muted-foreground" id="retro-literature">
+              Quick estimate: the literature was not checked for these steps.
+            </p>
+          ) : (
+            checked.steps.some((s) => s.step.literature) && (
+              <ul className="space-y-0.5" id="retro-literature">
+                {checked.steps.map((s) => {
+                  const lit = s.step.literature;
+                  if (!lit) return null;
+                  return (
+                    <li key={s.index} className={lit.found ? 'text-muted-foreground' : 'text-amber-500'}>
+                      Step {s.index + 1}: {lit.found ? <>literature: {lit.reference || 'found'}</> : <>† no literature precedent found: the best option proposed, check it</>}
+                      {lit.note ? ` (${lit.note})` : ''}.
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          )}
           {built && built.ts.length > 0 && options.output !== 'scheme' && (
             <ul className="space-y-0.5 text-muted-foreground" id="retro-ts-list">
               {built.ts.map((t) => (

@@ -28,9 +28,11 @@ export interface RetroOptions {
   ts: boolean;
   /** Open every compound in its own tab. */
   open: boolean;
+  /** Claude searches the literature for every step (slower), or gives a quick estimate from what it knows. */
+  literature: boolean;
 }
 
-export const DEFAULT_RETRO_OPTIONS: RetroOptions = { output: 'both', ready: false, program: 'gaussian', level: 'b3lyp-d3', solvent: '', cores: 8, memoryGB: 16, ts: true, open: false };
+export const DEFAULT_RETRO_OPTIONS: RetroOptions = { output: 'both', ready: false, program: 'gaussian', level: 'b3lyp-d3', solvent: '', cores: 8, memoryGB: 16, ts: true, open: false, literature: true };
 
 export const OUTPUT_LABEL: Record<RetroOutput, string> = { scheme: 'Reaction scheme only', xyz: 'XYZ files only', both: 'Scheme and XYZ files' };
 
@@ -61,12 +63,13 @@ export function optionsFromArgs(a: Record<string, unknown>, base: RetroOptions):
   if (typeof a.memory_gb === 'number' && a.memory_gb >= 1) o.memoryGB = Math.round(Math.min(2048, a.memory_gb));
   if (typeof a.ts_guesses === 'boolean') o.ts = a.ts_guesses;
   if (typeof a.open_in_tabs === 'boolean') o.open = a.open_in_tabs;
+  if (typeof a.check_literature === 'boolean') o.literature = a.check_literature;
   return o;
 }
 
 /** In words, for Claude and the window. */
 export function describeOptions(o: RetroOptions): string {
-  const parts = [OUTPUT_LABEL[o.output]];
+  const parts = [OUTPUT_LABEL[o.output], o.literature ? 'every step checked against the literature' : 'a quick estimate (literature not checked)'];
   if (o.output !== 'scheme') {
     if (o.ready) {
       const solvent = SOLVENTS.find((s) => s.id === o.solvent);
@@ -76,6 +79,13 @@ export function describeOptions(o: RetroOptions): string {
   }
   if (o.open) parts.push('compounds opened in tabs');
   return parts.join('; ');
+}
+
+/** What Claude is told to do about the literature, for the user's choice. */
+export function literatureInstruction(check: boolean): string {
+  return check
+    ? 'Check the literature: search the web (papers, Org. Synth., reviews) for every step and pick the reaction with the best precedent for this or a close substrate. Give each step "literature": {"found": true, "reference": "journal, year, volume, page; DOI", "note": "the substrate it was shown on, the yield"}. Cite only what you actually found and opened. Where nothing close is found, still pick the best option and give that step "literature": {"found": false, "note": "what was searched"}: Clausto marks it in the scheme with a dagger. Tell the user which steps have no precedent.'
+    : 'Quick estimate: do not search the literature. Plan the route from what you know, leave "literature" out, and do not quote yields or references. Say it is a rough estimate.';
 }
 
 /** A file-name-safe stem: ASCII letters, digits, dots and dashes. */
@@ -229,10 +239,13 @@ function readme(checked: CheckedRoute, stem: string[], o: RetroOptions, ts: Buil
   L.push(`# ${t.name}: a synthesis route`, '');
   L.push('Made with Clausto from a route Claude proposed. A proposed route is a hypothesis: check each step against the literature (Reaxys, SciFinder, the papers it cites) before you plan lab work on it.', '');
   L.push('## The route', '');
+  if (checked.route.literature === 'not checked') L.push('A quick estimate: the literature was not searched for these steps.', '');
   for (const s of checked.steps) {
     const how = [s.step.reagents, s.step.conditions, s.step.yield].filter(Boolean).join('; ');
     L.push(`${s.index + 1}. ${s.step.name ? `*${s.step.name}*: ` : ''}${side(checked, s.reactants)} → ${side(checked, s.products)}${how ? `  (${how})` : ''}`);
     if (s.imbalance) L.push(`   - Does not balance: ${s.imbalance}`);
+    const lit = s.step.literature;
+    if (checked.route.literature !== 'not checked' && lit) L.push(lit.found ? `   - Literature: ${lit.reference || 'found'}${lit.note ? ` (${lit.note})` : ''}` : `   - † No literature precedent found${lit.note ? ` (${lit.note})` : ''}: the best option proposed. Check it before the lab.`);
   }
   if (checked.warnings.length) L.push('', ...checked.warnings.map((w) => `- ${w}`));
   L.push('', '## The files', '');

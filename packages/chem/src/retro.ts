@@ -36,6 +36,19 @@ export interface RetroStep {
   name?: string;
   /** The same step as an atom-mapped reaction SMILES, for the transition-state guess. */
   mapped?: string;
+  /**
+   * What the literature says about the step, when it was searched: found with a reference (a paper on this or a
+   * close substrate), or not found, in which case the step is Claude's best proposal and the scheme marks it (†).
+   */
+  literature?: StepLiterature;
+}
+
+export interface StepLiterature {
+  found: boolean;
+  /** e.g. "J. Org. Chem. 2005, 70, 1234; doi:10.1021/jo050000x". */
+  reference?: string;
+  /** e.g. "shown on 2,6-dimethylaniline, 92%" or why nothing close was found. */
+  note?: string;
 }
 
 export interface RetroRoute {
@@ -43,6 +56,8 @@ export interface RetroRoute {
   /** In the order they are run: the last step makes the target. */
   steps: RetroStep[];
   title?: string;
+  /** Whether each step was searched for in the literature ('checked') or the route is a quick estimate. */
+  literature?: 'checked' | 'not checked';
 }
 
 export type CompoundRole = 'starting material' | 'intermediate' | 'target' | 'by-product' | 'reagent';
@@ -500,7 +515,9 @@ export function schemeSvg(OCL: OCLModule, checked: CheckedRoute, opts: SchemeOpt
 
   const arrow = (s: CheckedStep | null, retro: boolean, over: number[] = []): Token => {
     const maxText = 190;
-    const above = retro ? wrap(s?.step.name ?? '', TEXT - 1, maxText) : wrap(s?.step.reagents ?? '', TEXT, maxText);
+    // a step the literature search found nothing for carries a dagger, explained under the scheme
+    const dagger = s && unprecedented(checked, s) ? '†' : '';
+    const above = retro ? wrap(`${s?.step.name ?? ''}${dagger}`, TEXT - 1, maxText) : wrap(`${s?.step.reagents ?? ''}${dagger}`, TEXT, maxText);
     const below = retro ? [] : [...wrap(s?.step.conditions ?? '', TEXT, maxText), ...(s?.step.yield ? [String(s.step.yield)] : [])];
     const overTokens = over.map((id) => {
       if (drawn.has(id)) return ref(id);
@@ -647,7 +664,7 @@ export function schemeSvg(OCL: OCLModule, checked: CheckedRoute, opts: SchemeOpt
     const target = compounds[checked.target];
     const what = view === 'retro' ? 'Retrosynthetic analysis of' : 'Synthesis of';
     const title = checked.route.title?.trim() || `${what} ${target.name}${target.number !== null ? ` (${target.number})` : ''}.`;
-    const lines = wrap(`Scheme 1. ${title}`, TEXT, width - PAD * 2);
+    const lines = wrap(`Scheme 1. ${title}${literatureNote(checked)}`, TEXT, width - PAD * 2);
     y += 14;
     lines.forEach((l, i) => {
       y += TEXT + 4;
@@ -660,6 +677,17 @@ export function schemeSvg(OCL: OCLModule, checked: CheckedRoute, opts: SchemeOpt
   return { svg, width, height };
 }
 
+/** The step was searched for in the literature and nothing was found. */
+export const unprecedented = (checked: CheckedRoute, s: CheckedStep) => checked.route.literature !== 'not checked' && s.step.literature?.found === false;
+
+/** What the caption says about the literature: the dagger, or that the route is a quick estimate. */
+export function literatureNote(checked: CheckedRoute): string {
+  if (checked.route.literature === 'not checked') return ' Quick estimate: the literature was not checked for these steps.';
+  const missing = checked.steps.filter((s) => unprecedented(checked, s));
+  if (!missing.length) return '';
+  return ` †No literature precedent found for step${missing.length > 1 ? 's' : ''} ${missing.map((s) => s.index + 1).join(', ')}: the best option proposed, to be checked.`;
+}
+
 /** A short account of the route for Claude and the panel: numbers, roles, formulas. */
 export function describeRoute(checked: CheckedRoute): string {
   const lines: string[] = [];
@@ -669,7 +697,8 @@ export function describeRoute(checked: CheckedRoute): string {
   };
   for (const s of checked.steps) {
     const side = (parts: StepPart[]) => parts.map((p) => `${p.count > 1 ? `${p.count} ` : ''}${label(p.compound)}`).join(' + ');
-    lines.push(`Step ${s.index + 1}${s.step.name ? ` (${s.step.name})` : ''}: ${side(s.reactants)} → ${side(s.products)}${s.imbalance ? '  [does not balance]' : ''}`);
+    const lit = checked.route.literature === 'not checked' ? '' : s.step.literature ? (s.step.literature.found ? `  [literature: ${s.step.literature.reference || 'found'}]` : '  [no literature precedent found]') : '';
+    lines.push(`Step ${s.index + 1}${s.step.name ? ` (${s.step.name})` : ''}: ${side(s.reactants)} → ${side(s.products)}${s.imbalance ? '  [does not balance]' : ''}${lit}`);
   }
   return lines.join('\n');
 }
