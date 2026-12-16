@@ -8,7 +8,7 @@ import { cn } from './lib/utils';
 
 // ---------------------------------------------------------------- periodic table layout
 
-const ROWS: string[][] = [
+export const ROWS: string[][] = [
   ['H', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'He'],
   ['Li', 'Be', '', '', '', '', '', '', '', '', '', '', 'B', 'C', 'N', 'O', 'F', 'Ne'],
   ['Na', 'Mg', '', '', '', '', '', '', '', '', '', '', 'Al', 'Si', 'P', 'S', 'Cl', 'Ar'],
@@ -18,7 +18,7 @@ const ROWS: string[][] = [
   ['Fr', 'Ra', 'Ac', 'Rf', 'Db', 'Sg', 'Bh', 'Hs', 'Mt', 'Ds', 'Rg', 'Cn', 'Nh', 'Fl', 'Mc', 'Lv', 'Ts', 'Og'],
 ];
 
-const KIND: Record<string, string> = {};
+export const KIND: Record<string, string> = {};
 const put = (k: string, list: string) => list.split(' ').forEach((s) => (KIND[s] = k));
 put('alkali', 'Li Na K Rb Cs Fr');
 put('alkaline', 'Be Mg Ca Sr Ba Ra');
@@ -28,7 +28,7 @@ put('noble', 'He Ne Ar Kr Xe Rn Og');
 put('metalloid', 'B Si Ge As Sb Te');
 put('post', 'Al Ga In Sn Tl Pb Bi Po Nh Fl Mc Lv');
 
-const KIND_STYLE: Record<string, string> = {
+export const KIND_STYLE: Record<string, string> = {
   alkali: 'bg-rose-500/12 hover:bg-rose-500/25',
   alkaline: 'bg-orange-500/12 hover:bg-orange-500/25',
   nonmetal: 'bg-emerald-500/12 hover:bg-emerald-500/25',

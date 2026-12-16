@@ -1,4 +1,4 @@
-import { partsOf, useAnnotations, useDisplay, useEditor, useVolumes, useZone } from '@clausto/viewport';
+import { chemistryModules, partsOf, useAnnotations, useDisplay, useEditor, useVolumes, useZone } from '@clausto/viewport';
 import type { Molecule } from '@clausto/core';
 import { openCalcGuide } from '../calc/CalcGuide';
 import { openCompare } from '../CompareDialog';
@@ -16,6 +16,10 @@ import { EXAMPLE_ROUTE } from '../retro/example';
 import { useRetro } from '../retro/retroStore';
 import { openPes, usePes } from '../pes/surface';
 import { choose, press, showSample, showSideTab, visible, waitFor } from './tourStore';
+import { useDraw } from '../draw/store';
+import { rad } from '../draw/model';
+import { addNumber, addRing, growBond, ringPoints, syncLegend } from '../draw/ops';
+import { addSmiles, edit, routeToDrawing, selectAll } from '../draw/actions';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -48,6 +52,8 @@ export interface TourStep {
 
 export interface TourChapter {
   id: string;
+  /** Which page of the Tutorials window it is on: the 3D molecules (default) or the 2D drawings. */
+  page?: '2d';
   title: string;
   /** One line about the section. */
   about: string;
@@ -68,6 +74,13 @@ export const CHAPTERS: TourChapter[] = [
   { id: 'protein', title: 'Proteins from the PDB', about: 'Cartoon, waters, the active site, residue search, docking the ligand with the broom, pocket calculations' },
   { id: 'region', title: 'A region of any structure', about: 'The pocket tools on ordinary molecules: a radius, fitting one part into the rest, cluster models and ONIOM' },
   { id: 'more', title: 'Handy extras', about: 'Side by side, comparing two structures, the panel, shortcuts, where to find this again' },
+  // ---------- the 2D drawing page ----------
+  { id: 'draw-start', page: '2d', title: 'Start a drawing', about: 'A 2D tab next to the 3D ones, and the tools down its side' },
+  { id: 'draw-structures', page: '2d', title: 'Draw structures', about: 'Rings, bonds, atoms, labels, ready-made structures and a clean-up' },
+  { id: 'draw-geometry', page: '2d', title: 'Exact geometry', about: 'A bond length, an angle, cis or trans, typed in' },
+  { id: 'draw-scheme', page: '2d', title: 'Build a scheme', about: 'Arrows with reagents and conditions, text, compound numbers, placeholders and their legend, brackets' },
+  { id: 'draw-look', page: '2d', title: 'Make it look like the journal', about: 'The ACS style, fonts, line widths, colours' },
+  { id: 'draw-out', page: '2d', title: 'Export, 3D and Claude', about: 'SVG, PNG and ChemDraw files, 2D to 3D and back, a Claude route as a drawing' },
 ];
 
 const ed = () => useEditor.getState();
@@ -89,7 +102,7 @@ export const STEPS: TourStep[] = [
     id: 'new-tab',
     chapter: 'build',
     title: 'Start with an empty sheet',
-    text: 'Every molecule lives in its own **tab**, like documents in a text editor, so you can keep several open and copy atoms between them.\n\nOpen a new, empty one with the **+** next to the tabs (or File › New molecule).',
+    text: 'Every molecule lives in its own **tab**, like documents in a text editor, so you can keep several open and copy atoms between them.\n\nOpen a new, empty one with the **+** next to the tabs and **New molecule (3D)** (or File › New molecule). The same **+** also offers **New drawing (2D)**, for structures and schemes on paper: that part has its own page of tutorials.',
     target: 'button[aria-label="New tab"]',
     side: 'bottom',
     task: 'Open a new empty tab',
@@ -1103,6 +1116,262 @@ export const STEPS: TourStep[] = [
     },
     leave: () => useRetro.getState().show(null),
   },
+  // ---------- 2D: start ----------
+  {
+    id: 'draw-new',
+    chapter: 'draw-start',
+    title: 'A 2D drawing, in a tab',
+    text: 'Clausto has two sides. The **3D** side builds molecules and reads calculations; the **2D** side draws structures and reaction schemes the way a paper prints them.\n\nThe **+** next to the tabs offers both: **New molecule (3D)** or **New drawing (2D)** (Ctrl+Alt+N). Each tab remembers which kind it is, so a scheme and the molecules in it can sit side by side, and switching tabs switches the whole workspace.',
+    target: '#new-tab',
+    side: 'bottom',
+    task: 'Open a new drawing',
+    done: () => ed().drawing != null,
+    doIt: { label: 'Open one for me', run: () => ed().newDrawing() },
+  },
+  {
+    id: 'draw-rail',
+    chapter: 'draw-start',
+    title: 'The drawing tools',
+    text: 'Down the left side:\n\n• **Select** (V): pick, box-select, move, turn with the round handle.\n• **Bond** (B): single, double, triple, wedge, hash, wavy, bold, dashed.\n• **Chain** (K), **Ring** (R), **Atom** (A, with the periodic table, placeholders and groups) and **Charge**.\n• **Arrows** (W), **plus signs and brackets**, **Text** (T), **compound numbers** and the **Eraser** (E).\n\nA tool with a small corner has choices: click it again to open them. Ctrl+Z undoes, Del deletes, the mouse wheel scrolls and Ctrl+wheel zooms.',
+    target: '[data-tour=draw-rail]',
+    side: 'right',
+    enter: () => showDrawing(),
+  },
+  // ---------- 2D: structures ----------
+  {
+    id: 'draw-ring',
+    chapter: 'draw-structures',
+    title: 'Rings',
+    text: 'Pick the **Ring** tool and click the paper: a benzene ring, drawn the usual way up. Click the tool again for cyclopropane to cyclooctane.\n\nClick a ring **atom** to hang a new ring from it, or a ring **bond** to fuse one on (naphthalene is two clicks). A dashed outline shows where the ring will go before you click.',
+    target: '#draw-tool-ring',
+    side: 'right',
+    enter: () => showDrawing(),
+    task: 'Put a benzene ring on the paper',
+    done: () => useDraw.getState().doc.atoms.length >= 6,
+    doIt: {
+      label: 'Draw one for me',
+      run: () => {
+        useDraw.getState().setTool('ring', { ringSize: 6, aromatic: true });
+        edit((e) => void addRing(e, ringPoints(e.d, 6, { kind: 'point', x: 0, y: 0 }), true), 'Added a benzene ring');
+        window.dispatchEvent(new Event('clausto:draw-fit'));
+      },
+    },
+  },
+  {
+    id: 'draw-bond',
+    chapter: 'draw-structures',
+    title: 'Bonds and chains',
+    text: 'With the **Bond** tool, click an atom to grow a bond in the free direction (a dashed line shows it first), or drag from it to aim: bonds snap to 30° steps, Shift lets them go free. Click a **bond** to make it double, then triple; with the wedge tool, click a wedge again to turn it round.\n\nHover any atom and type its element: **N**, **O**, **S**, **F**, **P**, **I**, **L** for Cl, **B** for Br, **+** and **−** for a charge. Hover a bond and type **1**, **2**, **3**, **W** (wedge) or **H** (hash).\n\nThe **Chain** tool draws a zigzag as long as you drag, counting the bonds as you go.',
+    target: '#draw-tool-bond',
+    side: 'right',
+    enter: () => showDrawing(),
+    task: 'Grow a bond off the ring',
+    done: () => useDraw.getState().doc.atoms.length >= 7,
+    doIt: {
+      label: 'Add one for me',
+      run: () => {
+        const d = useDraw.getState().doc;
+        if (!d.atoms.length) edit((e) => void addRing(e, ringPoints(e.d, 6, { kind: 'point', x: 0, y: 0 }), true));
+        const first = useDraw.getState().doc.atoms[0].id;
+        useDraw.getState().setTool('bond', { order: 1, bondStyle: 'plain' });
+        edit((e) => void growBond(e, first, { el: 'O' }), 'Added a bond to an O');
+      },
+    },
+  },
+  {
+    id: 'draw-atoms',
+    chapter: 'draw-structures',
+    title: 'Atoms, placeholders and groups',
+    text: 'The **Atom** tool opens the whole **periodic table**, then:\n\n• **Placeholders**: R, R¹, X, **D** (a donor), A, Nu, E, LG, PG… They stand for anything: say what they mean in the **legend**.\n• **Groups**: Me, Ph, OMe, Boc, Ts, CO₂Me, CF₃… These are real atoms underneath: they count in the formula and go to 3D. OMe reads MeO when its bond comes from the right.\n\nOr **double-click any atom** and type what it should be: `N`, `OMe`, `R1`.',
+    target: '#draw-tool-atom',
+    side: 'right',
+    enter: () => showDrawing(),
+  },
+  {
+    id: 'draw-templates',
+    chapter: 'draw-structures',
+    title: 'Ready-made structures and SMILES',
+    text: '**Structures** in the bar above the paper opens rings, heterocycles, amino acids, nucleobases, sugars, ligands, reagents and solvents, and a box for a **SMILES**. You can also paste a SMILES or a .mol straight onto the paper with Ctrl+V.\n\nWedges in the SMILES come out as wedges, and wedges you draw go back into the SMILES, so stereo survives the round trip.',
+    target: '#draw-templates-button',
+    side: 'bottom',
+    enter: () => showDrawing(),
+    task: 'Add aspirin from its SMILES',
+    done: () => useDraw.getState().doc.atoms.some((a) => a.el === 'O') && useDraw.getState().doc.atoms.length >= 13,
+    doIt: { label: 'Add it for me', run: () => addSmiles('CC(=O)Oc1ccccc1C(=O)O').then(() => window.dispatchEvent(new Event('clausto:draw-fit'))) },
+  },
+  {
+    id: 'draw-clean',
+    chapter: 'draw-structures',
+    title: 'Clean it up',
+    text: 'A structure drawn by hand ends up with bonds of different lengths and odd angles. The **wand** in the bar redraws the selected structures (or all of them) with even bonds and angles. It is the same molecule with the same stereo: the wedges are worked out again for the new layout.',
+    target: '#draw-clean',
+    side: 'bottom',
+    enter: () => showDrawing('CC(=O)Oc1ccccc1C(=O)O'),
+  },
+  // ---------- 2D: geometry ----------
+  {
+    id: 'draw-geometry',
+    chapter: 'draw-geometry',
+    title: 'Exact lengths, angles and cis/trans',
+    text: 'With the **Select** tool:\n\n• pick **one bond** to type its **length** (in standard bonds; 1.5 makes it half as long again),\n• pick **two bonds that meet** (or three atoms) to type the **angle**,\n• pick **three bonds in a row** (or four atoms) for the **dihedral**.\n\nThe smaller side moves; inside a ring, only the end atom does. A flat drawing has only two dihedrals, **0° (cis)** and **180° (trans)**: the buttons mirror one end across the middle bond. The exact 3D value comes once it is built in 3D.',
+    target: '#draw-geometry',
+    side: 'left',
+    enter: async () => {
+      await showDrawing('CC(=O)Oc1ccccc1C(=O)O');
+      const st = useDraw.getState();
+      st.setTool('select');
+      const b = st.doc.bonds.find((x) => x.order === 1);
+      if (b && !st.selection.length) st.select([b.id]);
+    },
+  },
+  // ---------- 2D: scheme ----------
+  {
+    id: 'draw-arrow',
+    chapter: 'draw-scheme',
+    title: 'Arrows, reagents and conditions',
+    text: 'The **Arrow** tool draws a reaction arrow where you drag; click it again for an **equilibrium**, a **retrosynthetic** ⇒, **resonance**, a **dashed** or a crossed-out arrow, and **curved** arrows (an electron pair) and **fishhooks** (one electron) for mechanisms. Drag the square on a curved arrow to bend it.\n\nWith the arrow selected, the panel takes the **reagents** over it and the **conditions and yield** under it. Formulas are subscripted for you: K2CO3 prints as K₂CO₃.',
+    target: '#draw-tool-arrow',
+    side: 'right',
+    enter: () => showDrawing('CC(=O)Oc1ccccc1C(=O)O'),
+    task: 'Add an arrow with reagents',
+    done: () => useDraw.getState().doc.arrows.some((a) => !!a.above),
+    doIt: {
+      label: 'Add one for me',
+      run: () => {
+        const d = useDraw.getState().doc;
+        const x = d.atoms.length ? Math.max(...d.atoms.map((a) => a.x)) + 1 : 0;
+        const y = d.atoms.length ? (Math.min(...d.atoms.map((a) => a.y)) + Math.max(...d.atoms.map((a) => a.y))) / 2 : 0;
+        let id = 0;
+        edit((e) => void e.d.arrows.push({ id: (id = e.id()), x1: x, y1: y, x2: x + 4, y2: y, kind: 'forward', above: 'NaOH, H2O', below: 'reflux, 2 h\n92%' }), 'Added an arrow', () => [id]);
+        useDraw.getState().setTool('select');
+        window.dispatchEvent(new Event('clausto:draw-fit'));
+      },
+    },
+  },
+  {
+    id: 'draw-text',
+    chapter: 'draw-scheme',
+    title: 'Text and captions',
+    text: 'The **Text** tool writes wherever you click; double-click any text to change it. `_2` makes a subscript, `^+` a superscript, `**bold**` and `*italic*` work too. Tick **Caption** in the panel and the first words print in bold, as in **Scheme 1.**\n\nEach text can have its own font, size, colour and alignment.',
+    target: '#draw-tool-text',
+    side: 'right',
+    enter: () => showDrawing(),
+  },
+  {
+    id: 'draw-numbers',
+    chapter: 'draw-scheme',
+    title: 'Compound numbers',
+    text: 'The **#** tool puts the next bold number under the structure you click (1, 2, 3…). The number moves with its structure and goes when it does. **Renumber 1, 2, 3…** in the panel puts them in reading order after you have moved things around.',
+    target: '#draw-tool-number',
+    side: 'right',
+    enter: () => showDrawing('CC(=O)Oc1ccccc1C(=O)O'),
+    task: 'Number the structure',
+    done: () => useDraw.getState().doc.texts.some((t) => !!t.number),
+    doIt: {
+      label: 'Number it for me',
+      run: () => {
+        const a = useDraw.getState().doc.atoms[0];
+        if (a) edit((e) => void addNumber(e, a.id), 'Numbered the compound');
+      },
+    },
+  },
+  {
+    id: 'draw-legend',
+    chapter: 'draw-scheme',
+    title: 'Placeholders and their legend',
+    text: 'Put a placeholder on an atom (D, R¹, X…) and the **Legend** in the panel offers it: type what it stands for, such as **D = donor**. The legend is drawn under the scheme as ordinary text, so you can move it, and it is rewritten whenever you change an entry.\n\nPlaceholders are not atoms: the formula says so, and a structure with one cannot be built in 3D until it is swapped for an element or a group.',
+    target: '#draw-legend',
+    side: 'left',
+    enter: () => showDrawing(),
+    task: 'Add a placeholder D and say what it is',
+    done: () => useDraw.getState().doc.legend.some((e) => e.key === 'D' && !!e.meaning),
+    doIt: {
+      label: 'Do it for me',
+      run: () => {
+        edit((e) => {
+          const at = e.d.atoms.length ? Math.max(...e.d.atoms.map((a) => a.x)) + 2 : 0;
+          const c = e.addAtom(at, 0);
+          growBond(e, c, { angle: rad(-30) });
+          const d = e.addAtom(at - Math.cos(rad(30)), 0.5, '*', { label: 'D' });
+          e.addBond(c, d);
+          e.d.legend = [...e.d.legend.filter((x) => x.key !== 'D'), { key: 'D', meaning: 'donor' }];
+          syncLegend(e);
+        }, 'Added D and its legend');
+        window.dispatchEvent(new Event('clausto:draw-fit'));
+      },
+    },
+  },
+  {
+    id: 'draw-brackets',
+    chapter: 'draw-scheme',
+    title: 'Plus signs and brackets',
+    text: 'The shape tool puts down **plus signs** between reactants, and **brackets**: click a structure and they close round it, or drag a box. Square, round, braces, and **transition-state brackets** with their **‡**; the panel adds a charge or an *n* at the corners. Drag the square at the bottom right to resize them.',
+    target: '#draw-tool-shape',
+    side: 'right',
+    enter: () => showDrawing('CC(=O)Oc1ccccc1C(=O)O'),
+  },
+  {
+    id: 'draw-arrange',
+    chapter: 'draw-scheme',
+    title: 'Line things up',
+    text: 'Select several things and **Arrange** in the panel lines them up: left, centre or right edges, tops, middles (a scheme on one line) or bottoms, or spaces them evenly. It also flips, turns by 15°, duplicates (Ctrl+D) and deletes.\n\nTurn freely with the **round handle** above the selection (15° steps; Shift for any angle). **G** shows a grid that new things snap to.',
+    target: '#draw-arrange',
+    side: 'left',
+    enter: async () => {
+      await showDrawing('CC(=O)Oc1ccccc1C(=O)O');
+      useDraw.getState().setTool('select');
+      selectAll();
+    },
+  },
+  // ---------- 2D: look ----------
+  {
+    id: 'draw-style',
+    chapter: 'draw-look',
+    title: 'The journal style',
+    text: 'With nothing selected, the panel shows the **style of the whole drawing**. It starts in the **ACS 1996** document style that most chemistry journals ask for: 14.4 pt bonds, 0.6 pt lines, 10 pt Arial. **Slides** doubles it for a projector; **Colour** colours atoms by element.\n\nChange the **font** and its size, the **bond length** (the whole drawing scales), line and wedge widths, the gap between double-bond lines, carbon labels (skeletal, CH₃ ends or every C), and the background. Any atom, bond, text or arrow can also take a colour of its own.',
+    target: '#draw-style',
+    side: 'left',
+    enter: async () => {
+      await showDrawing('CC(=O)Oc1ccccc1C(=O)O');
+      useDraw.getState().select([]);
+      document.querySelector('#draw-style')?.scrollIntoView({ block: 'start' });
+    },
+  },
+  // ---------- 2D: out ----------
+  {
+    id: 'draw-export',
+    chapter: 'draw-out',
+    title: 'Export for the paper',
+    text: '**Export** gives:\n\n• **SVG**: vector, sharp at any size, sized in points like the page.\n• **PNG** at 300 dpi (Ctrl+P), or 600 dpi with a transparent background.\n• **ChemDraw (.cdxml)**, for a journal template or a co-author who uses ChemDraw.\n• a **.mol** of the structures, or their **SMILES**.\n\n**Copy as a picture** (Ctrl+Shift+C) puts it straight into Word or PowerPoint. The save button keeps the drawing itself as a **.c2d** to edit again.',
+    target: '#draw-export',
+    side: 'bottom',
+    enter: () => showDrawing('CC(=O)Oc1ccccc1C(=O)O'),
+  },
+  {
+    id: 'draw-3d',
+    chapter: 'draw-out',
+    title: 'From 2D to 3D and back',
+    text: '**To 3D** builds the selected structures (or all of them) as a 3D molecule in a new tab: hydrogens added, a force-field shape, the wedges kept. From there it is an ordinary 3D molecule, ready for a Gaussian input.\n\nThe other way: in a 3D tab, **File › Draw this molecule in 2D** draws it as a structure in a new drawing tab.',
+    target: '#draw-to-3d',
+    side: 'bottom',
+    enter: () => showDrawing('CC(=O)Oc1ccccc1C(=O)O'),
+  },
+  {
+    id: 'draw-route',
+    chapter: 'draw-out',
+    title: 'A Claude route as a drawing',
+    text: 'When Claude plans a synthesis route, the route window has **Edit as a drawing**: the whole scheme opens as a 2D drawing, with every structure, bold number, reagent and condition editable. Move things, restyle it, add a caption, then export it for the paper.',
+    target: '[data-tour=draw-canvas]',
+    side: 'right',
+    enter: async () => {
+      const st = ed();
+      if (st.drawing != null && st.fileName.endsWith('-scheme.c2d')) return;
+      const open = st.tabs.find((t) => t.drawing && t.fileName.endsWith('-scheme.c2d'));
+      if (open) return st.switchTab(open.id);
+      const { OCL, chem } = await chemistryModules();
+      await routeToDrawing(chem.checkRoute(OCL, EXAMPLE_ROUTE));
+    },
+  },
 ];
 
 /** The reaction profile sample opens three outputs and the profile dialog; resolves when the diagram is drawn. */
@@ -1110,4 +1379,19 @@ function openProfileSample() {
   const s = RESULT_SAMPLES.find((x) => x.file === 'proline-aminoxylation-profile');
   if (s) openResultSample(s);
   return waitFor(() => !!visible('#profile-chart'), 20000);
+}
+
+/** A drawing tab to work in: the shown one, one already open, or a new one; `seed` is drawn into it when it is empty. */
+async function showDrawing(seed?: string) {
+  const st = ed();
+  if (st.drawing == null) {
+    const open = st.tabs.find((t) => t.drawing);
+    if (open) st.switchTab(open.id);
+    else st.newDrawing();
+  }
+  if (seed && !useDraw.getState().doc.atoms.length) {
+    await addSmiles(seed);
+    useDraw.getState().select([]);
+    window.dispatchEvent(new Event('clausto:draw-fit'));
+  }
 }

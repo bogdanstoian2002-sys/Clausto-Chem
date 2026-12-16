@@ -506,6 +506,8 @@ export function Controller() {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e)) return;
       const st = useEditor.getState();
+      // a 2D drawing tab has keys of its own
+      if (st.drawing != null) return;
       const k = e.key.toLowerCase();
       const t = active.current;
       if (t) {

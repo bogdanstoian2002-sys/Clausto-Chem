@@ -2375,6 +2375,7 @@ check('closing tabs from code leaves the shown one', (await molTabs().count()) =
   await page.waitForFunction(() => window.clausto.getState().tabs.length === 1);
   check('middle-click closes a saved tab without asking', (await page.evaluate(() => window.clausto.getState().fileName)) === 'again.mol');
   await page.getByRole('button', { name: 'New tab' }).click();
+  await page.locator('#new-tab-3d').click();
   const fresh = await page.evaluate(() => { const s = window.clausto.getState(); return { n: s.mol.atoms.length, name: s.fileName, tabs: s.tabs.length }; });
   check('+ opens an empty molecule in a new tab', fresh.n === 0 && fresh.tabs === 2 && /^untitled/.test(fresh.name), JSON.stringify(fresh));
   await page.evaluate(() => { const s = window.clausto.getState(); s.closeTab(s.activeTab); });
@@ -2387,6 +2388,7 @@ check('closing tabs from code leaves the shown one', (await molTabs().count()) =
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   check('Ctrl+C copies the selected atoms (as .xyz text for other programs too)', /^2\n/.test(copied) && /^O /m.test(copied), copied.split('\n').slice(0, 3).join(' | '));
   await page.getByRole('button', { name: 'New tab' }).click();
+  await page.locator('#new-tab-3d').click();
   await page.keyboard.press('Control+v');
   let pasted = await page.evaluate(() => { const s = window.clausto.getState(); return { n: s.mol.atoms.length, bonds: s.mol.bonds.length, sel: s.selection.length, tab: s.fileName }; });
   check('Ctrl+V pastes them into another tab, bond included', pasted.n === 2 && pasted.bonds === 1 && pasted.sel === 2 && /^untitled/.test(pasted.tab), JSON.stringify(pasted));
@@ -2918,6 +2920,38 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   );
   if (outDir) await web.screenshot({ path: join(outDir, 'retrosynthesis-website.png') });
   await web.close();
+}
+{
+  // the 2D drawing side: a drawing tab from the + menu, a ring, the SVG export, and building it in 3D
+  const dp = await browser.newPage({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+  dp.on('pageerror', (e) => errors.push(`2D: ${e.message}`));
+  await dp.goto(`http://localhost:${port}/`);
+  await dp.waitForFunction(() => window.clausto?.getState().mol.atoms.length > 0);
+  await dp.getByRole('button', { name: 'New tab' }).click();
+  await dp.locator('#new-tab-2d').click();
+  await dp.waitForSelector('[data-tour="draw-canvas"]');
+  await dp.click('#draw-tool-ring');
+  const c = await dp.locator('[data-tour="draw-canvas"]').boundingBox();
+  await dp.mouse.click(c.x + c.width / 2, c.y + c.height / 2);
+  await dp.waitForFunction(() => window.claustoDraw.getState().doc.atoms.length === 6);
+  const formula = await dp.evaluate(() => document.querySelector('[data-formula]')?.textContent ?? '');
+  const tab = await dp.evaluate(() => { const s = window.clausto.getState(); return { drawing: s.drawing != null, name: s.fileName }; });
+  check('2D: the + menu opens a drawing tab and the ring tool draws benzene', tab.drawing && /\.c2d$/.test(tab.name) && /C6H6|C₆H₆/.test(formula), `${JSON.stringify(tab)} ${formula}`);
+  await dp.click('#draw-export');
+  const [svgDl] = await Promise.all([dp.waitForEvent('download'), dp.click('#draw-export-svg')]);
+  const svg = readFileSync(await svgDl.path(), 'utf8');
+  check('2D: exports the drawing as an SVG sized in points', /\.svg$/.test(svgDl.suggestedFilename()) && /<svg[^>]*width="[\d.]+pt"/.test(svg) && (svg.match(/<line|<path/g) ?? []).length >= 6, `${svgDl.suggestedFilename()} ${svg.slice(0, 120)}`);
+  await dp.click('#draw-to-3d');
+  await dp.waitForFunction(() => { const s = window.clausto.getState(); return s.drawing == null && s.mol.atoms.length === 12; }, null, { timeout: 30000 }).catch(() => {});
+  const built = await dp.evaluate(() => { const s = window.clausto.getState(); return { drawing: s.drawing != null, n: s.mol.atoms.length, tabs: s.tabs.filter((t) => t.drawing).length }; });
+  check('2D: To 3D builds the drawing as a 3D molecule in a new tab, the drawing kept', !built.drawing && built.n === 12 && built.tabs === 1, JSON.stringify(built));
+  await dp.locator('[data-tour="tutorial-button"]').click();
+  await dp.waitForSelector('#tutorials-list');
+  const on3d = await dp.locator('.lesson-card[data-lesson="draw-start"]').isVisible();
+  await dp.locator('#tutorials-page-2d').click();
+  const on2d = await dp.locator('.lesson-card[data-lesson="draw-start"]').isVisible();
+  check('2D: the Tutorials window has a page of its own for the 2D drawings', !on3d && on2d, `on 3D page ${on3d}, on 2D page ${on2d}`);
+  await dp.close();
 }
 // Embed mode for iframes
 const embedPage = await browser.newPage();

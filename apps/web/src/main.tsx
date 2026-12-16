@@ -18,8 +18,10 @@ createRoot(document.getElementById('root')!).render(
 // Expose the editor store for scripting from the browser console and for end-to-end tests.
 import { useEditor, setChemResourcesUrl } from '@clausto/viewport';
 import oclResourcesUrl from 'ocl-resources.json?url';
+import { useDraw } from './draw/store';
 setChemResourcesUrl(oclResourcesUrl);
 (window as unknown as { clausto: typeof useEditor }).clausto = useEditor;
+(window as unknown as { claustoDraw: typeof useDraw }).claustoDraw = useDraw;
 
 // Installable app: offline support when served over https (or localhost) as a top-level page, not in an iframe or preview.
 const topLevel = (() => {

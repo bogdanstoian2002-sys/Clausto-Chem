@@ -140,7 +140,33 @@ export const LESSONS: Lesson[] = [
   { id: 'panel', chapter: 'more', title: 'Make room', about: 'Widen, narrow or hide the side panel', steps: ['panel'] },
   { id: 'phone', chapter: 'more', title: 'On a phone', about: 'The phone layout, switched on by itself, and choosing it yourself', steps: ['phone-layout'] },
   { id: 'retrosynthesis', chapter: 'more', title: 'A synthesis route from Claude', about: 'Claude plans the route; Clausto draws the scheme and writes the files to check each step', steps: ['retro-route'] },
+  // ---------- 2D drawings (the second page) ----------
+  { id: 'draw-start', chapter: 'draw-start', title: 'Start a 2D drawing', about: 'A drawing tab beside the 3D ones, and the tools down its side', steps: ['draw-new', 'draw-rail'], clip: ['draw-new', 'draw-rail'] },
+  { id: 'draw-rings', chapter: 'draw-structures', title: 'Rings and bonds', about: 'A benzene ring, fused rings, bonds and chains in 30° steps, double bonds and wedges', steps: ['draw-ring', 'draw-bond'] },
+  { id: 'draw-atoms', chapter: 'draw-structures', title: 'Atoms, placeholders and groups', about: 'The periodic table, R, X or D for a donor, and groups like OMe or Boc', steps: ['draw-atoms'] },
+  { id: 'draw-templates', chapter: 'draw-structures', title: 'Ready-made structures', about: 'Rings, amino acids, sugars, reagents, a SMILES; then a clean-up', steps: ['draw-templates', 'draw-clean'], clip: ['draw-templates', 'draw-clean'] },
+  { id: 'draw-geometry', chapter: 'draw-geometry', title: 'Lengths, angles and cis/trans', about: 'Type a bond length, an angle or a dihedral', steps: ['draw-geometry'] },
+  { id: 'draw-arrows', chapter: 'draw-scheme', title: 'Arrows and conditions', about: 'Reaction, equilibrium, retrosynthetic and curved arrows, with reagents over and conditions under', steps: ['draw-arrow'] },
+  { id: 'draw-text', chapter: 'draw-scheme', title: 'Text, captions and numbers', about: 'Subscripts, a bold “Scheme 1.”, and compound numbers that follow their structure', steps: ['draw-text', 'draw-numbers'], clip: ['draw-text', 'draw-numbers'] },
+  { id: 'draw-legend', chapter: 'draw-scheme', title: 'Say what D stands for', about: 'A placeholder on the structure and its legend under the scheme', steps: ['draw-legend'] },
+  { id: 'draw-brackets', chapter: 'draw-scheme', title: 'Plus signs, brackets, lining up', about: 'Brackets with ‡ or a charge, plus signs, aligning and turning', steps: ['draw-brackets', 'draw-arrange'] },
+  { id: 'draw-style', chapter: 'draw-look', title: 'The journal style', about: 'ACS 1996 by default; fonts, bond length, line widths, colours', steps: ['draw-style'] },
+  { id: 'draw-export', chapter: 'draw-out', title: 'Export for the paper', about: 'SVG, PNG at 300 dpi, ChemDraw .cdxml, a picture for Word or PowerPoint', steps: ['draw-export'] },
+  { id: 'draw-3d', chapter: 'draw-out', title: 'From 2D to 3D and back', about: 'Build a drawing in 3D, or draw a 3D molecule in 2D', steps: ['draw-3d'] },
+  { id: 'draw-route', chapter: 'draw-out', title: 'A Claude route as a drawing', about: 'Claude’s synthesis scheme opened as an editable drawing', steps: ['draw-route'] },
 ];
+
+/** Which page of the Tutorials window a lesson is on: the 3D molecules or the 2D drawings. */
+export const pageOf = (l: Lesson): '3d' | '2d' => (CHAPTERS.find((c) => c.id === l.chapter)?.page === '2d' ? '2d' : '3d');
+
+/** Before a 3D lesson: if a drawing tab is shown, go to a molecule tab (one open already, or a new one). */
+export function leaveDrawing() {
+  const st = ed();
+  if (st.drawing == null) return;
+  const mol = st.tabs.find((t) => !t.drawing);
+  if (mol) st.switchTab(mol.id);
+  else st.newTab();
+}
 
 /** The lesson a step belongs to. */
 export const lessonOfStep = (stepId: string) => LESSONS.find((l) => l.steps.includes(stepId));

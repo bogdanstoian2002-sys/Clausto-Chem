@@ -1,3 +1,4 @@
+import { cleanUp, copyPicture, drawFromThreeD, exportCdxml, exportPng, exportSvg, toThreeD } from './draw/actions';
 import { openEnsemble } from './EnsembleDialog';
 import { openProfile } from './ProfileDialog';
 import { useEffect, useMemo, useState } from 'react';
@@ -117,6 +118,17 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
     cmd('Save picture with transparent background', 'Ctrl+Shift+P', () => hooks.onPicture!(true), 'screenshot image png transparent alpha slides');
   }
   if (s.tabs.length > 1) cmd('Compare two structures (RMSD)', 'Compare', openCompare, 'rmsd compare superimpose superpose overlay align deviation crystal pose difference fit');
+  cmd('New drawing (2D)', 'Ctrl+Alt+N', () => s.newDrawing(), '2d draw drawing structure scheme chemdraw reaction scheme article figure paper sketch skeletal');
+  if (s.mol.atoms.length && s.drawing == null) cmd('Draw this molecule in 2D', 'Command', () => void drawFromThreeD(), '2d draw drawing skeletal structure scheme chemdraw figure paper flat');
+  if (s.drawing != null) {
+    cmd('Add a structure (templates, SMILES)', '2D', () => window.dispatchEvent(new Event('clausto:draw-templates')), 'template ring benzene amino acid smiles add structure library');
+    cmd('Build this drawing in 3D', '2D', () => void toThreeD(), '3d build structure geometry gaussian convert');
+    cmd('Export the drawing as SVG', '2D', () => void exportSvg(), 'svg vector export figure paper save picture');
+    cmd('Export the drawing as PNG (300 dpi)', '2D', () => void exportPng(300), 'png picture image export figure paper save 300 dpi');
+    cmd('Export the drawing for ChemDraw (.cdxml)', '2D', () => void exportCdxml(), 'chemdraw cdxml cdx export journal template');
+    cmd('Copy the drawing as a picture', '2D', () => void copyPicture(), 'copy picture image clipboard word powerpoint paste');
+    cmd('Clean up the structures', '2D', () => void cleanUp(), 'clean tidy layout coordinates even bonds angles');
+  }
   cmd('Build from a SMILES', 'Build', () => openSmiles(), 'smiles string text build from line notation structure paste draw molecule name formula ethanol aspirin caffeine');
   if (s.mol.atoms.length > 3) cmd('Find the conformers', 'Build', openConformers, 'conformer conformers rotamer shapes torsion rotatable bond search boltzmann population flexible ensemble mmff lowest energy');
   if (s.tabs.length > 1) cmd('Guess a transition state (QST2)', 'Build', openTsGuess, 'transition state ts saddle point qst2 qst3 reactant product barrier reaction path interpolate guess imaginary frequency atom order');

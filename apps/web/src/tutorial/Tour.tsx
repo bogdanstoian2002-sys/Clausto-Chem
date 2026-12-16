@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, GraduationCapIcon, LayoutGridIcon, SparklesIcon, XIcon } from 'lucide-react';
 import { STEPS, type TourStep } from './steps';
 import { useDevice } from '../device';
-import { LESSONS } from './lessons';
+import { LESSONS, leaveDrawing, pageOf } from './lessons';
 import { startLesson, useTour, visible } from './tourStore';
 
 /** **bold** and `code` inside a line. */
@@ -112,7 +112,10 @@ export function Tour() {
     if (!open || !step) return;
     let alive = true;
     setDone(false);
-    const setup = prepared.current !== lesson.id ? lesson.setup : undefined;
+    const fresh = prepared.current !== lesson.id;
+    // a 3D lesson started from a drawing tab goes to a molecule tab first
+    if (fresh && pageOf(lesson) === '3d') leaveDrawing();
+    const setup = fresh ? lesson.setup : undefined;
     prepared.current = lesson.id;
     const first = setup?.();
     const enter = () => (alive ? step.enter?.() : undefined);
