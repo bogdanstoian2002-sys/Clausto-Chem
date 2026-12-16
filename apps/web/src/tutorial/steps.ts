@@ -10,7 +10,8 @@ import { openBatch } from '../BatchDialog';
 import { openCounterpoise } from '../CounterpoiseDialog';
 import { openZMatrix } from '../ZMatrixDialog';
 import { openSmiles } from '../SmilesDialog';
-import { RESULT_SAMPLES, openResultSample } from '../samples';
+import { RESULT_SAMPLES, SAMPLES, openResultSample } from '../samples';
+import { parseXyz } from '@clausto/io';
 import { showRoute } from '../retro/engine';
 import { EXAMPLE_ROUTE } from '../retro/example';
 import { useRetro } from '../retro/retroStore';
@@ -19,7 +20,16 @@ import { choose, press, showSample, showSideTab, visible, waitFor } from './tour
 import { useDraw } from '../draw/store';
 import { rad } from '../draw/model';
 import { addNumber, addRing, growBond, ringPoints, syncLegend } from '../draw/ops';
-import { addSmiles, edit, routeToDrawing, selectAll } from '../draw/actions';
+import { addSmiles, edit, routeToDrawing, selectAll, tidyPage } from '../draw/actions';
+import { emptyDrawing, isCurved } from '../draw/model';
+import { Ed, insertDrawing } from '../draw/ops';
+import { drawingFromSmiles } from '../draw/ocl';
+import { tidyLayout } from '../draw/tidy';
+import { newDrawingTab } from '../draw/store';
+import { useSideViews } from '../draw/SideViews';
+import { openAnimate, useAnimate } from '../draw/AnimateDialog';
+import { drawSchemeTool } from '../draw/claude';
+import { withPick } from '../draw/labels';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -1202,11 +1212,18 @@ export const STEPS: TourStep[] = [
   {
     id: 'draw-clean',
     chapter: 'draw-structures',
-    title: 'Clean it up',
-    text: 'A structure drawn by hand ends up with bonds of different lengths and odd angles. The **wand** in the bar redraws the selected structures (or all of them) with even bonds and angles. It is the same molecule with the same stereo: the wedges are worked out again for the new layout.',
+    title: 'The broom: tidy the page',
+    text: 'The **broom** in the bar does for a drawing what it does for a molecule: it makes it clean. Every structure is redrawn with even bonds and angles (the same molecule, the same stereo), each reaction row is put on one straight line with even gaps, each arrow is made long enough for its reagents and conditions, rows start at the same left edge, and the caption and legend go underneath.\n\nSelect a few things first to tidy only those. Ctrl+Z puts it back.',
     target: '#draw-clean',
     side: 'bottom',
-    enter: () => showDrawing('CC(=O)Oc1ccccc1C(=O)O'),
+    enter: () => messyScheme(),
+    task: 'Sweep the page',
+    done: () => {
+      const d = useDraw.getState().doc;
+      const a = d.arrows[0];
+      return !!a && Math.abs(a.y1 - a.y2) < 1e-6 && Math.abs(a.x2 - a.x1) > 2.5;
+    },
+    doIt: { label: 'Sweep it for me', run: () => tidyPage() },
   },
   // ---------- 2D: geometry ----------
   {
@@ -1229,7 +1246,7 @@ export const STEPS: TourStep[] = [
     id: 'draw-arrow',
     chapter: 'draw-scheme',
     title: 'Arrows, reagents and conditions',
-    text: 'The **Arrow** tool draws a reaction arrow where you drag; click it again for an **equilibrium**, a **retrosynthetic** ⇒, **resonance**, a **dashed** or a crossed-out arrow, and **curved** arrows (an electron pair) and **fishhooks** (one electron) for mechanisms. Drag the square on a curved arrow to bend it.\n\nWith the arrow selected, the panel takes the **reagents** over it and the **conditions and yield** under it. Formulas are subscripted for you: K2CO3 prints as K₂CO₃.',
+    text: 'The **Arrow** tool draws a reaction arrow where you drag; click it again for an **equilibrium**, a **retrosynthetic** ⇒, **resonance**, a **dashed** or a crossed-out arrow, and **curved** arrows (an electron pair) and **fishhooks** (one electron) for mechanisms. Drag the square on a curved arrow to bend it.\n\nA new reaction arrow opens a box on the paper for what goes **over** it (reagents, catalysts) and **under** it (solvent, medium, temperature, time, yield); **double-click** any arrow to open it again. Formulas are subscripted for you: K2CO3 prints as K₂CO₃.',
     target: '#draw-tool-arrow',
     side: 'right',
     enter: () => showDrawing('CC(=O)Oc1ccccc1C(=O)O'),
@@ -1249,10 +1266,44 @@ export const STEPS: TourStep[] = [
     },
   },
   {
+    id: 'draw-conditions',
+    chapter: 'draw-scheme',
+    title: 'Conditions with one click',
+    text: 'Under the text boxes of an arrow are the usual picks, each sent where it belongs: **reagents** over the arrow (NaBH₄, Pd/C, mCPBA, K₂CO₃…); the **medium** (acidic, basic, aq.), the **solvent**, the **temperature** (rt, 0 °C, −78 °C, reflux, Δ, hν), the **time** and the **atmosphere** under it, joined with commas the way papers write them. Type your own temperature or a **yield** (it goes on a line of its own). **(1) (2)** numbers the lines for operations done one after the other.\n\nThe **B I x² x₂** buttons format the selected letters.',
+    target: '#draw-conditions',
+    side: 'left',
+    enter: async () => {
+      await showDrawing('CC(=O)c1ccccc1');
+      const st = useDraw.getState();
+      let ar = st.doc.arrows.find((a) => !isCurved(a.kind));
+      if (!ar) {
+        const d = st.doc;
+        const x = Math.max(...d.atoms.map((a) => a.x)) + 1.2;
+        const y = (Math.min(...d.atoms.map((a) => a.y)) + Math.max(...d.atoms.map((a) => a.y))) / 2;
+        let id = 0;
+        edit((e) => void e.d.arrows.push({ id: (id = e.id()), x1: x, y1: y, x2: x + 3, y2: y, kind: 'forward', above: 'NaBH4' }), 'Added an arrow');
+        ar = useDraw.getState().doc.arrows.find((a) => a.id === id);
+        window.dispatchEvent(new Event('clausto:draw-fit'));
+      }
+      st.setTool('select');
+      if (ar) useDraw.getState().select([ar.id]);
+      await waitFor(() => !!visible('#draw-conditions'), 3000);
+    },
+    task: 'Put MeOH and 0 °C under the arrow',
+    done: () => useDraw.getState().doc.arrows.some((a) => /MeOH/.test(a.below ?? '') && /0 °C/.test(a.below ?? '')),
+    doIt: {
+      label: 'Pick them for me',
+      run: () => {
+        const ar = useDraw.getState().doc.arrows.find((a) => !isCurved(a.kind));
+        if (ar) edit((e) => void (e.d.arrows = e.d.arrows.map((x) => (x.id === ar.id ? { ...x, below: withPick(withPick(x.below ?? '', 'MeOH'), '0 °C') } : x))), 'Picked MeOH and 0 °C');
+      },
+    },
+  },
+  {
     id: 'draw-text',
     chapter: 'draw-scheme',
     title: 'Text and captions',
-    text: 'The **Text** tool writes wherever you click; double-click any text to change it. `_2` makes a subscript, `^+` a superscript, `**bold**` and `*italic*` work too. Tick **Caption** in the panel and the first words print in bold, as in **Scheme 1.**\n\nEach text can have its own font, size, colour and alignment.',
+    text: 'The **Text** tool writes wherever you click; double-click any text to change it. Select letters and press **B**, ***I***, **x²** or **x₂** above the box (or Ctrl+B, Ctrl+I, Ctrl+. and Ctrl+,); the symbols schemes need (°, Δ, hν, ‡, ⇌, α, β…) are one click away. Typed by hand it is `**bold**`, `*italic*`, `^+` up and `_2` down.\n\nIn the panel each text has its own **font**, size, **weight** (thin to black), colour and alignment. Tick **Caption** and the first words print in bold, as in **Scheme 1.**',
     target: '#draw-tool-text',
     side: 'right',
     enter: () => showDrawing(),
@@ -1357,6 +1408,78 @@ export const STEPS: TourStep[] = [
     enter: () => showDrawing('CC(=O)Oc1ccccc1C(=O)O'),
   },
   {
+    id: 'draw-3d-view',
+    chapter: 'draw-out',
+    title: '2D and 3D in the same place',
+    text: '**3D view** in the bar opens the molecule you are drawing in 3D beside the paper, rebuilt as you draw: add a bond and it turns up there a moment later. Select a structure to see that one. Turn and zoom it with the mouse; the cube opens it in a 3D tab of its own.',
+    target: '#draw-3d-view',
+    side: 'bottom',
+    enter: () => showDrawing('CC(=O)Oc1ccccc1C(=O)O'),
+    task: 'Open the 3D view',
+    done: () => useSideViews.getState().draw3d,
+    doIt: { label: 'Open it for me', run: () => useSideViews.getState().set({ draw3d: true }) },
+    leave: () => useSideViews.getState().set({ draw3d: false }),
+  },
+  {
+    id: 'flat-2d',
+    chapter: 'draw-out',
+    title: 'And 2D beside a 3D molecule',
+    text: 'The other way round: in a molecule tab, **View › Show the 2D structure beside it** draws the molecule as a journal structure next to the 3D view, redrawn as you build. The pen in its corner opens it as a drawing to put in a scheme.',
+    target: '[data-tour="view-menu"]',
+    side: 'bottom',
+    enter: () => {
+      const st = ed();
+      if (st.drawing == null && st.mol.atoms.length) return;
+      const mol = st.tabs.find((t) => !t.drawing);
+      if (mol) return st.switchTab(mol.id);
+      const aspirin = SAMPLES.find((x) => x.name === 'Aspirin');
+      if (aspirin) st.load(parseXyz(aspirin.xyz), 'aspirin.gjf');
+    },
+    task: 'Show the 2D structure',
+    done: () => useSideViews.getState().flat2d,
+    doIt: { label: 'Show it for me', run: () => useSideViews.getState().set({ flat2d: true }) },
+    leave: () => useSideViews.getState().set({ flat2d: false }),
+  },
+  {
+    id: 'draw-animate',
+    chapter: 'draw-out',
+    title: 'Animate a scheme',
+    text: '**Animate** plays the scheme building itself up the way it is read: row by row, left to right, every arrow with its reagents and conditions, mechanism arrows one at a time, then the caption. Pick how each piece comes in (fade, wipe, appear) and how long it stays, then save a **video** for PowerPoint, a **GIF**, or **one PNG per step** for a slide-by-slide build.',
+    target: '#draw-animate-button',
+    side: 'bottom',
+    enter: () => messyScheme(true),
+    task: 'Open the animation',
+    done: () => useAnimate.getState().open,
+    doIt: { label: 'Open it for me', run: () => openAnimate() },
+    leave: () => useAnimate.getState().set(false),
+  },
+  {
+    id: 'draw-claude',
+    chapter: 'draw-out',
+    title: 'Ask Claude to draw it',
+    text: 'With the Clausto connector on (the **Claude** button at the top), Claude can draw on this side too: ask it for "the Suzuki coupling of 4-bromoanisole with phenylboronic acid as a scheme" and it opens a drawing with the structures, the arrow, the reagents over it and the conditions under it, numbered, with a caption. It can read the drawing back, change the text on an arrow, tidy the page, build a structure in 3D and export the picture, the ChemDraw file or the animation.\n\n"Do it for me" draws what such a request gives.',
+    target: '[data-tour="draw-workspace"]',
+    side: 'right',
+    enter: () => showDrawing(),
+    task: 'Draw the example',
+    done: () => ed().fileName === 'suzuki-coupling.c2d',
+    doIt: {
+      label: 'Draw it for me',
+      run: () =>
+        drawSchemeTool({
+          name: 'suzuki-coupling',
+          items: [
+            { type: 'structure', smiles: 'COc1ccc(Br)cc1', number: '1' },
+            { type: 'plus' },
+            { type: 'structure', smiles: 'OB(O)c1ccccc1', number: '2' },
+            { type: 'arrow', above: 'Pd(PPh3)4 (5 mol%)', below: 'K2CO3, dioxane/H2O\n90 °C, 12 h\n85%' },
+            { type: 'structure', smiles: 'COc1ccc(cc1)-c1ccccc1', number: '3' },
+          ],
+          caption: 'Scheme 1. Suzuki coupling.',
+        }),
+    },
+  },
+  {
     id: 'draw-route',
     chapter: 'draw-out',
     title: 'A Claude route as a drawing',
@@ -1379,6 +1502,25 @@ function openProfileSample() {
   const s = RESULT_SAMPLES.find((x) => x.file === 'proline-aminoxylation-profile');
   if (s) openResultSample(s);
   return waitFor(() => !!visible('#profile-chart'), 20000);
+}
+
+/** A small reduction scheme put down carelessly (the product too high, the arrow short and tilted), for the broom; tidy for the animation. */
+async function messyScheme(tidy = false) {
+  const st = ed();
+  const name = tidy ? 'reduction-scheme.c2d' : 'messy-scheme.c2d';
+  if (st.fileName === name) return;
+  const open = st.tabs.find((t) => t.drawing && t.fileName === name);
+  if (open) return st.switchTab(open.id);
+  const { OCL } = await chemistryModules();
+  const e = new Ed(emptyDrawing());
+  const a = insertDrawing(e, drawingFromSmiles(OCL, 'CC(=O)c1ccccc1'), 0, 0);
+  addNumber(e, a[0], '1');
+  const b = insertDrawing(e, drawingFromSmiles(OCL, 'CC(O)c1ccccc1'), 9.5, -1.6);
+  addNumber(e, b[0], '2');
+  e.d.arrows.push({ id: e.id(), x1: 4.2, y1: 0.9, x2: 5.8, y2: 0.5, kind: 'forward', above: 'NaBH4', below: 'MeOH, 0 °C → rt\n92%' });
+  e.d.texts.push({ id: e.id(), x: 0.5, y: -5, text: 'Scheme 1. Reduction of acetophenone.', caption: true });
+  newDrawingTab(tidy ? tidyLayout(e.d) : e.d, name);
+  window.dispatchEvent(new Event('clausto:draw-fit'));
 }
 
 /** A drawing tab to work in: the shown one, one already open, or a new one; `seed` is drawn into it when it is empty. */

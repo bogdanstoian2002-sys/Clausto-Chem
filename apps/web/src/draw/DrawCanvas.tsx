@@ -8,6 +8,8 @@ import { makeCtx, renderDrawing, textBox, textSize } from './render';
 import { shownDoc, useDraw } from './store';
 import { copySelection, deleteSelection, duplicate, edit, pasteInto, preloadChemistry, say, selectAll, saveDrawing, copyPicture, exportPng } from './actions';
 import { cn } from '../lib/utils';
+import { FormatBar, markKey } from './FormatBar';
+import { ArrowTextEditor } from './Conditions';
 
 /**
  * The paper of the 2D workspace: draws the drawing (the same SVG the exports write) on a white page, and turns
@@ -56,6 +58,8 @@ export function DrawCanvas() {
   const [pointer, setPointer] = useState<Pt | null>(null);
   const [boxRect, setBoxRect] = useState<{ a: Pt; b: Pt } | null>(null);
   const [label, setLabel] = useState<{ atom: number; value: string } | null>(null);
+  /** The arrow whose reagents and conditions are being typed on the paper. */
+  const [arrowEdit, setArrowEdit] = useState<number | null>(null);
   const [chainCount, setChainCount] = useState<number | null>(null);
   const [rotateText, setRotateText] = useState<string | null>(null);
   const space = useRef(false);
@@ -395,12 +399,20 @@ export function DrawCanvas() {
       return;
     }
     if (g.kind === 'rotate' || g.kind === 'arrowEnd' || g.kind === 'bend' || g.kind === 'resize' || g.kind === 'chain' || g.kind === 'arrow') {
-      if (st.preview) return st.commit(st.preview, g.kind === 'chain' ? 'Added a chain' : undefined);
+      // a new reaction arrow opens its reagents and conditions right away
+      const ask = (id: number) => !isCurved(st.opts.arrow) && setArrowEdit(id);
+      if (st.preview) {
+        const added = g.kind === 'arrow' ? st.preview.arrows.at(-1)?.id : undefined;
+        st.commit(st.preview, g.kind === 'chain' ? 'Added a chain' : undefined);
+        if (added !== undefined) ask(added);
+        return;
+      }
       if (g.kind === 'chain') return clickBond(g, st.doc);
       if (g.kind === 'arrow') {
         const kind = st.opts.arrow;
         let id = 0;
-        edit((ed) => void ed.d.arrows.push({ id: (id = ed.id()), x1: g.start.x, y1: g.start.y, x2: g.start.x + (isCurved(kind) ? 2 : 3), y2: g.start.y, kind, ...(isCurved(kind) && { bend: 0.35 }) }), 'Added an arrow: type reagents and conditions in the panel', () => [id]);
+        edit((ed) => void ed.d.arrows.push({ id: (id = ed.id()), x1: g.start.x, y1: g.start.y, x2: g.start.x + (isCurved(kind) ? 2 : 3), y2: g.start.y, kind, ...(isCurved(kind) && { bend: 0.35 }) }), 'Added an arrow: type what goes over and under it', () => [id]);
+        ask(id);
       }
       return;
     }
@@ -461,6 +473,10 @@ export function DrawCanvas() {
     const hit = hitAt(p);
     if (!hit) return;
     if (hit.kind === 'text') return useDraw.setState({ editing: hit.id, selection: [hit.id] });
+    if (hit.kind === 'arrow') {
+      const ar = st.doc.arrows.find((x) => x.id === hit.id);
+      if (ar && !isCurved(ar.kind)) return st.select([ar.id]), setArrowEdit(ar.id);
+    }
     if (hit.kind === 'atom' && st.tool !== 'select') {
       const a = st.doc.atoms.find((x) => x.id === hit.id)!;
       // the clicks of this double-click already grew bonds from here: take them back before typing the label
@@ -655,6 +671,7 @@ export function DrawCanvas() {
   ) : null;
 
   const editingText = s.editing !== null ? doc.texts.find((t) => t.id === s.editing) : undefined;
+  const editArrow = arrowEdit !== null ? doc.arrows.find((a) => a.id === arrowEdit) : undefined;
   const labelAtom = label ? doc.atoms.find((a) => a.id === label.atom) : undefined;
   const cursor = s.tool === 'select' ? (hover ? 'move' : 'default') : s.tool === 'text' ? 'text' : s.tool === 'erase' ? 'not-allowed' : 'crosshair';
 
@@ -695,6 +712,22 @@ export function DrawCanvas() {
         </div>
       )}
       {editingText && <TextEditor key={editingText.id} id={editingText.id} />}
+      {editArrow && (
+        <ArrowTextEditor
+          key={editArrow.id}
+          arrow={editArrow}
+          left={Math.max(8, Math.min(((editArrow.x1 + editArrow.x2) / 2) * L * zoom + s.panX - 200, (host.current?.clientWidth ?? 800) - 410))}
+          top={(() => {
+            // under the arrow if it fits, else over it, else as high as it goes
+            const H = host.current?.clientHeight ?? 700;
+            const tall = Math.min(440, H - 16);
+            const under = Math.max(editArrow.y1, editArrow.y2) * L * zoom + s.panY + 34;
+            const over = Math.min(editArrow.y1, editArrow.y2) * L * zoom + s.panY - 34 - tall;
+            return under + tall <= H - 8 ? under : over >= 8 ? over : Math.max(8, H - 8 - tall);
+          })()}
+          onClose={() => setArrowEdit(null)}
+        />
+      )}
       {labelAtom && label && (
         <input
           autoFocus
@@ -787,21 +820,26 @@ function TextEditor({ id }: { id: number }) {
     if (!v) return edit((ed) => deleteObjects(ed, [id]), undefined, () => []);
     if (v !== t.text) edit((ed) => ed.updateText(id, { text: v }));
   };
+  const box = { left: b.x0 * s.zoom + s.panX - 4, top: (t.y * L - textSize(t, d) * 0.95) * s.zoom + s.panY - 4 };
   return (
-    <textarea
-      ref={ref}
-      id="draw-text-input"
-      className="draw-text-input"
-      style={{ left: b.x0 * s.zoom + s.panX - 4, top: (t.y * L - textSize(t, d) * 0.95) * s.zoom + s.panY - 4, fontSize: size, fontFamily: t.font ?? d.style.font, minWidth: Math.max(80, (b.x1 - b.x0) * s.zoom + 24), textAlign: t.align ?? 'left' }}
-      value={value}
-      rows={Math.max(1, value.split('\n').length)}
-      onChange={(e) => setValue(e.target.value)}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) e.currentTarget.blur();
-      }}
-      onBlur={done}
-      aria-label="Text"
-    />
+    <div className="absolute z-20" style={box} onPointerDown={(e) => e.stopPropagation()}>
+      <FormatBar target={ref} onChange={setValue} className={cn('draw-fmt-float absolute left-0 w-max rounded-md border border-border bg-popover p-0.5 shadow-md', box.top < 44 ? 'top-full mt-1' : 'bottom-full mb-1')} />
+      <textarea
+        ref={ref}
+        id="draw-text-input"
+        className="draw-text-input"
+        style={{ position: 'static', fontSize: size, fontFamily: t.font ?? d.style.font, fontWeight: t.weight, minWidth: Math.max(80, (b.x1 - b.x0) * s.zoom + 24), textAlign: t.align ?? 'left' }}
+        value={value}
+        rows={Math.max(1, value.split('\n').length)}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (markKey(e, setValue)) return;
+          if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) e.currentTarget.blur();
+        }}
+        onBlur={done}
+        aria-label="Text"
+      />
+    </div>
   );
 }

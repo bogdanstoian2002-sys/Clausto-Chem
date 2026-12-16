@@ -660,3 +660,13 @@ html[data-phone]:has(#pes-window) main.stage { padding-bottom: calc(44dvh - 1.75
 .draw-help { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); max-width: calc(100% - 24px); pointer-events: none; text-align: center; font-size: 11.5px; color: #475569; background: rgb(255 255 255 / 0.88); border: 1px solid rgb(0 0 0 / 0.08); padding: 3px 10px; border-radius: 999px; transition: opacity .15s; }
 .draw-label-input { position: absolute; width: 80px; height: 28px; z-index: 5; text-align: center; font: 600 14px/1 Arial, sans-serif; color: #000; background: #fff; border: 1.5px solid var(--primary); border-radius: 6px; outline: none; box-shadow: 0 2px 10px rgb(0 0 0 / 0.18); }
 .draw-text-input { position: absolute; z-index: 5; padding: 3px; line-height: 1.25; color: #000; background: #fffef5; border: 1.5px solid var(--primary); border-radius: 4px; outline: none; resize: none; overflow: hidden; white-space: pre; box-shadow: 0 2px 10px rgb(0 0 0 / 0.18); }
+/* 2D and 3D side by side: the white paper of the 2D view, the 3D view beside a drawing */
+.flat-2d-paper { display: grid; place-items: center; background: #ffffff; overflow: auto; }
+.flat-2d-svg { width: 100%; height: 100%; display: grid; place-items: center; padding: 16px; }
+.flat-2d-svg svg { width: 100%; height: 100%; max-width: 100%; max-height: 100%; }
+.draw-3d-pane { width: 42%; z-index: 1; }
+.draw-cond-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border: 1px solid var(--border); border-radius: 999px; background: var(--background); font-size: 11.5px; color: var(--foreground); cursor: pointer; white-space: nowrap; }
+.draw-cond-chip:hover { background: var(--accent); border-color: color-mix(in srgb, var(--primary) 40%, var(--border)); }
+.draw-fmt-bar { display: flex; gap: 2px; align-items: center; }
+.draw-fmt-bar button { display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 5px; border: none; background: none; color: var(--foreground); font-size: 12px; cursor: pointer; }
+.draw-fmt-bar button:hover { background: var(--accent); }

@@ -55,6 +55,8 @@ export interface DText {
   font?: string;
   bold?: boolean;
   italic?: boolean;
+  /** How thick the letters are, 100 (thin) to 900 (black); 400 is normal, 700 bold. Fonts draw the weights they have. */
+  weight?: number;
   color?: string;
   align?: 'left' | 'center' | 'right';
   /** Write digits after letters as subscripts (CH2Cl2 → CH₂Cl₂). */
@@ -239,6 +241,9 @@ export function curvePoint(ar: DArrow, t: number): Pt {
   return { x: u * u * ar.x1 + 2 * u * t * c.x + t * t * ar.x2, y: u * u * ar.y1 + 2 * u * t * c.y + t * t * ar.y2 };
 }
 export const isCurved = (k: ArrowKind) => k === 'curved' || k === 'fishhook';
+
+/** A caption or the legend: ticked as one, or written like one ("Scheme 1.", "Figure 2:", "Table 1"). They go under the scheme. */
+export const isCaptionLike = (t: DText) => !!t.caption || !!t.legend || /^[\s*_]*(scheme|figure|fig\.|table)\s+\d+/i.test(t.text);
 
 // ---------------------------------------------------------------- lookup
 

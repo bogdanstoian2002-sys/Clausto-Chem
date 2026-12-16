@@ -18,7 +18,13 @@ describe('Claude tools', () => {
   it('the guide and instructions name only real tools', () => {
     const names = new Set(TOOLS.map((t) => t.name));
     const mentioned = [...`${SERVER_INSTRUCTIONS}\n${GUIDE}`.matchAll(/\b([a-z]+_[a-z_]+)\b/g)].map((m) => m[1]);
-    const params = TOOLS.flatMap((t) => Object.keys((t.inputSchema as { properties?: object }).properties ?? {}));
+    // parameter names (nested ones too) and the values they take
+    const words = (schema: unknown): string[] => {
+      if (!schema || typeof schema !== 'object') return [];
+      const o = schema as { properties?: Record<string, unknown>; items?: unknown; enum?: unknown[] };
+      return [...Object.keys(o.properties ?? {}), ...Object.values(o.properties ?? {}).flatMap(words), ...words(o.items), ...(o.enum ?? []).filter((v): v is string => typeof v === 'string')];
+    };
+    const params = TOOLS.flatMap((t) => words(t.inputSchema));
     const known = new Set([...names, ...params, 'png_transparent', 'clausto_guide']);
     expect(mentioned.filter((m) => !known.has(m))).toEqual([]);
   });

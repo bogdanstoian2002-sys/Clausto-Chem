@@ -195,6 +195,38 @@ check('the route window saves the scheme and files as one .zip', routeZip.sugges
 r = await call('show_retrosynthesis', { target: { smiles: 'CC(' }, steps: [{ reactants: [{ smiles: 'C1CC' }], products: [{ smiles: 'CC' }] }] });
 check('show_retrosynthesis lists the SMILES it cannot read', r.isError && /step 1, reactant 1: "C1CC"/.test(r.text), r.text.slice(0, 160));
 await page.keyboard.press('Escape');
+
+// the 2D side: a scheme drawn by Claude, read back, changed, built in 3D and exported
+r = await call('draw_scheme', {
+  items: [
+    { type: 'structure', smiles: 'CC(=O)c1ccccc1', number: '1' },
+    { type: 'arrow', above: 'NaBH4', below: 'MeOH, 0 °C → rt, 2 h\n92%' },
+    { type: 'structure', smiles: 'CC(O)c1ccccc1', number: '2' },
+  ],
+  caption: 'Scheme 1. Reduction of acetophenone.',
+  name: 'reduction',
+});
+const drawn = await page.evaluate(() => ({ drawing: window.clausto.getState().drawing != null, name: window.clausto.getState().fileName, arrows: window.claustoDraw.getState().doc.arrows.length }));
+check('draw_scheme opens a 2D drawing tab with the scheme and returns a picture', !r.isError && r.image?.mimeType === 'image/png' && drawn.drawing && drawn.name === 'reduction.c2d' && drawn.arrows === 1 && /2 structures, 1 arrow/.test(r.text), `${r.text.slice(0, 120)} ${JSON.stringify(drawn)}`);
+r = await call('get_scene');
+check('get_scene describes a drawing: structures with SMILES, arrows with their text', !r.isError && /a 2D drawing/.test(r.text) && /1\. compound 1 · C8H8O · SMILES/.test(r.text) && /1\. forward · over: "NaBH4"/.test(r.text), r.text.slice(0, 300));
+r = await call('add_atom', { element: 'C' });
+check('3D tools say the shown tab is a drawing', r.isError && /is a 2D drawing/.test(r.text), r.text.slice(0, 100));
+r = await call('edit_drawing', { action: 'set_arrow', arrow: 1, above: 'LiAlH4', below: 'Et2O, 0 °C\n88%' });
+const arrowNow = await page.evaluate(() => window.claustoDraw.getState().doc.arrows[0]);
+check('edit_drawing changes the text on an arrow', !r.isError && arrowNow.above === 'LiAlH4' && /88%/.test(arrowNow.below), JSON.stringify(arrowNow));
+r = await call('edit_drawing', { action: 'tidy' });
+check('edit_drawing tidies the page', !r.isError && r.image?.mimeType === 'image/png', r.text.slice(0, 80));
+r = await call('view_image');
+check('view_image shows the drawing', !r.isError && r.image?.mimeType === 'image/png');
+const [svgDl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), call('edit_drawing', { action: 'export', format: 'svg' })]);
+check('edit_drawing exports an SVG', svgDl.suggestedFilename() === 'reduction.svg', svgDl.suggestedFilename());
+r = await call('edit_drawing', { action: 'to_3d', structure: 2 });
+const built = await page.evaluate(() => ({ drawing: window.clausto.getState().drawing != null, n: window.clausto.getState().mol.atoms.length }));
+check('edit_drawing builds one structure in 3D', !r.isError && !built.drawing && built.n === 19, `${r.text.slice(0, 100)} ${JSON.stringify(built)}`);
+r = await call('draw_scheme', { from_3d: true, name: 'from-3d' });
+const flat = await page.evaluate(() => ({ name: window.clausto.getState().fileName, atoms: window.claustoDraw.getState().doc.atoms.length }));
+check('draw_scheme draws the 3D molecule in 2D', !r.isError && flat.name === 'from-3d.c2d' && flat.atoms === 9, `${r.text.slice(0, 100)} ${JSON.stringify(flat)}`);
 check('no page errors', errors.length === 0, errors.join(' | '));
 
 await client.close();

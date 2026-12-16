@@ -426,7 +426,7 @@ export function textObjectRuns(t: DText, _d?: Drawing): Run[][] {
   if (t.caption) src = src.replace(/^(\s*\S+(?:\s+\S+)?\.)/, '**$1**');
   return src.split('\n').map((l) => {
     const runs = textRuns(l, t.formula ?? !!t.number);
-    if (t.bold || t.number) runs.forEach((r) => (r.bold = true));
+    if (t.bold || t.number || (t.weight ?? 400) >= 600) runs.forEach((r) => (r.bold = true));
     if (t.italic) runs.forEach((r) => (r.italic = true));
     return runs;
   });
@@ -454,11 +454,15 @@ function drawText(o: Out, t: DText, d: Drawing, measure: Measure) {
   const font = t.font ?? d.style.font;
   const color = t.color ?? d.style.color;
   const lines = textObjectRuns(t, d);
-  const extra = t.font ? ` font-family="${esc(t.font)}"` : '';
+  const thin = t.weight && t.weight < 600 && !t.bold && !t.number ? ` font-weight="${t.weight}"` : '';
+  const extra = (t.font ? ` font-family="${esc(t.font)}"` : '') + thin;
+  const from = o.parts.length;
   lines.forEach((runs, i) => {
     if (!runs.length) return;
     textLine(o, runs, t.x * L, t.y * L + i * size * lineHeight, size, font, color, measure, t.align ?? 'left', extra);
   });
+  // a weight other than plain bold: the bold runs take it
+  if (t.weight && t.weight >= 600 && t.weight !== 700) for (let k = from; k < o.parts.length; k++) o.parts[k] = o.parts[k].replaceAll('font-weight="bold"', `font-weight="${t.weight}"`);
 }
 
 // ---------------------------------------------------------------- arrows

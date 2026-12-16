@@ -209,15 +209,6 @@ const DEMOS = {
   },
 };
 // ---------- the 2D drawing lessons ----------
-/** Where a drawing atom is on screen (window.claustoDraw is the drawing store). */
-const atomOnScreen = (page, pick = 0) =>
-  page.evaluate((pick) => {
-    const s = window.claustoDraw.getState();
-    const r = document.querySelector('.draw-canvas').getBoundingClientRect();
-    const a = s.doc.atoms[pick];
-    const L = s.doc.style.bondLength;
-    return a ? { x: r.left + s.panX + a.x * L * s.zoom, y: r.top + s.panY + a.y * L * s.zoom, unit: L * s.zoom } : null;
-  }, pick);
 /** The middle of everything drawn, on screen. */
 const drawingMiddle = (page) =>
   page.evaluate(() => {
@@ -264,15 +255,6 @@ Object.assign(DEMOS, {
     if (d) await ui.to(d.x + d.width / 2, d.y + d.height / 2, 700);
     await sleep(400);
     return () => escape(page);
-  },
-  'draw-clean': async (ui, page) => {
-    // pull an atom out of place, then the wand puts everything back in order
-    await page.evaluate(() => window.claustoDraw.getState().setTool('select'));
-    const a = await atomOnScreen(page, 0);
-    if (a) await ui.drag(a.x, a.y, a.x + a.unit * 0.7, a.y - a.unit * 0.6, 700);
-    await sleep(400);
-    await ui.click('#draw-clean');
-    await sleep(1200);
   },
   'draw-geometry': async (ui, page) => {
     const f = await ui.box('#draw-bond-length');

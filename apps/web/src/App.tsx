@@ -158,6 +158,7 @@ import { VolumePanel } from './VolumePanel';
 import { FocusBar, PartOffer, workOnPart } from './PartFocus';
 import { StepCounter, arrowStep } from './StepCounter';
 import { SplitMenuItems, SplitPane } from './SplitView';
+import { Flat2dPane, useSideViews } from './draw/SideViews';
 import { Tour } from './tutorial/Tour';
 import { Tutorials } from './tutorial/Tutorials';
 import { startTutorial } from './tutorial/tourStore';
@@ -302,7 +303,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
       </DropdownMenu>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" className="text-[13px] max-sm:px-2">
+          <Button variant="ghost" size="sm" className="text-[13px] max-sm:px-2" data-tour="view-menu">
             View <ChevronDownIcon className="size-3.5! opacity-60" />
           </Button>
         </DropdownMenuTrigger>
@@ -1338,6 +1339,7 @@ function FullApp() {
   const [drawer, setDrawer] = useState(false);
   const narrow = usePhoneLayout();
   const drawingTab = useEditor((s) => s.drawing != null);
+  const flat2d = useSideViews((s) => s.flat2d);
   const side = useSidePanel();
   const sideCol = narrow ? undefined : sideColumn(side);
   useEffect(() => {
@@ -1507,7 +1509,7 @@ function FullApp() {
             )}
           </div>
           {drawingTab && <DrawWorkspace />}
-          {!drawingTab && <SplitPane />}
+          {!drawingTab && (flat2d ? <Flat2dPane /> : <SplitPane />)}
           {!narrow && <ShowPanelTab />}
           {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com, .mol/.sdf, .pdb/.cif, Gaussian .log, .fchk or .cube file (or several .log files to compare them)</div>}
         </main>

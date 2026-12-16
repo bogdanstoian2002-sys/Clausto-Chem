@@ -12,6 +12,7 @@ import { baseName, saveFile } from '../save';
 import { copyText } from '../clipboard';
 import { cleanStructures, drawingFromMolfile, drawingFromSmiles, molfileOfDrawing, placeBeside, smilesOfDrawing } from './ocl';
 import { routeDrawing } from './route';
+import { tidyLayout } from './tidy';
 
 /** The things the 2D workspace does, shared by its buttons, its keys, its menus and the search box. */
 
@@ -38,6 +39,13 @@ export const preloadChemistry = () => void chem().catch(() => {});
 // ---------------------------------------------------------------- selection
 
 export const selected = () => st().selection;
+
+/** The selected structures (their atoms and bonds), or undefined when the selection holds none: then it means all of them. */
+function selectedStructures(d: Drawing): Set<number> | undefined {
+  if (!st().selection.length) return undefined;
+  const m = movingIds(d, st().selection);
+  return d.atoms.some((a) => m.has(a.id)) ? m : undefined;
+}
 const target = () => (st().selection.length ? movingIds(st().doc, st().selection) : null);
 
 export function deleteSelection() {
@@ -184,12 +192,33 @@ export async function addMolfile(text: string, at?: { x: number; y: number }) {
 }
 
 /** Tidy the selected structures (or all of them): even bonds and angles, the same molecule, the same stereo. */
+/** Redraw the structures only (even bonds and angles, same molecule and stereo), leaving the page as it is. */
 export async function cleanUp() {
   const d = st().doc;
   if (!d.atoms.length) return;
   const { OCL } = await chem();
-  const sel = st().selection.length ? movingIds(d, st().selection) : undefined;
+  const sel = selectedStructures(d);
   st().commit(cleanStructures(OCL, d, sel), sel ? 'Cleaned the selected structures' : 'Cleaned every structure');
+}
+
+/**
+ * The broom: redraw the structures, then lay the page out like a journal scheme (rows on a straight line, even
+ * gaps, arrows long enough for their text, caption and legend underneath). The selection only, if there is one.
+ */
+export async function tidyPage() {
+  const d = st().doc;
+  if (isEmptyDrawing(d)) return say('Nothing to tidy yet');
+  // the selection when it holds several things to arrange; else (nothing, or one text just typed) the whole page
+  const picked = st().selection.length ? movingIds(d, st().selection) : null;
+  const sel = picked && groupsOf(makeCtx(d), [...picked]).length > 1 ? picked : undefined;
+  let next = d;
+  if (d.atoms.length) {
+    const { OCL } = await chem();
+    next = cleanStructures(OCL, next, sel);
+  }
+  next = tidyLayout(next, undefined, sel);
+  st().commit(next, sel ? 'Tidied the selection: structures redrawn, lined up and evenly spaced' : 'Tidied the page: structures redrawn, rows lined up, arrows fitted to their text');
+  window.dispatchEvent(new Event('clausto:draw-fit'));
 }
 
 // ---------------------------------------------------------------- 2D ↔ 3D
@@ -197,7 +226,7 @@ export async function cleanUp() {
 /** Build the selected structures (or all) in 3D, in a new tab. */
 export async function toThreeD() {
   const d = st().doc;
-  const sel = st().selection.length ? movingIds(d, st().selection) : undefined;
+  const sel = selectedStructures(d);
   if (!d.atoms.length) return say('Draw a structure first');
   say('Building it in 3D…');
   try {
@@ -277,7 +306,7 @@ export async function exportMol() {
   const d = st().doc;
   if (!d.atoms.length) return say('Draw a structure first');
   const { OCL } = await chem();
-  const sel = st().selection.length ? movingIds(d, st().selection) : undefined;
+  const sel = selectedStructures(d);
   const r = molfileOfDrawing(OCL, d, sel);
   say(await saveFile(`${stem()}.mol`, r.molfile));
 }
@@ -285,7 +314,7 @@ export async function exportMol() {
 export async function copySmiles() {
   const d = st().doc;
   const { OCL } = await chem();
-  const sel = st().selection.length ? movingIds(d, st().selection) : undefined;
+  const sel = selectedStructures(d);
   const r = smilesOfDrawing(OCL, d, sel);
   if (!r.smiles.length) return say(r.problems.length ? `${r.problems.join(', ')}: placeholders have no SMILES` : 'Draw a structure first');
   const ok = await copyText(r.smiles.join('.'));

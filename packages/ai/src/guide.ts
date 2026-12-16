@@ -7,6 +7,7 @@ export const SERVER_INSTRUCTIONS = `Clausto is a 3D molecule builder, Gaussian i
 - Animations: keyframes (pose with transform_atoms / set_geometry, keyframes add, repeat), or from an open Gaussian output: vibration (a normal mode) or optimisation (the steps or IRC path), or an orbital show (turn, the shown orbital grows out of the atoms, turn). Preview with play_animation, then export mp4/gif (video for slides) or glb (animated 3D model PowerPoint plays).
 - Exports save a file on the user's computer; tell the user the file name you got back. Videos at 1920 px take tens of seconds.
 - Retrosynthesis: get_scene gives the open molecule's SMILES; ask_retrosynthesis_options asks the user what they need, then show_retrosynthesis draws the route and writes its files (get_guide, Retrosynthesis).
+- 2D: draw_scheme opens a journal-style drawing (structures from SMILES or from the 3D tab, arrows with reagents and conditions, numbers, caption, legend); edit_drawing tidies, changes, builds in 3D or exports it. get_scene and view_image describe and show a drawing tab too.
 - Call get_guide for worked recipes before a bigger build, an animation or an export.`;
 
 export const GUIDE = `# Working in Clausto
@@ -53,6 +54,13 @@ set_display controls the view, pictures, videos and .glb: style (ballstick, spac
 
 ## Pictures
 export png (2560 px) or png_transparent saves a picture of the current view; view_image only shows it to you. view_image with a view (front, top, left...) also turns the user's camera, so pick the direction that way before exporting. The view re-frames by itself when you add or remove atoms; set_display frame: true frames the molecule any time.
+
+## 2D drawings and schemes
+Clausto has a 2D side for structures and reaction schemes as journals print them (ACS 1996 style: 14.4 pt bonds, 10 pt Arial). Each drawing is a tab like a molecule; switch_tab moves between them.
+1. draw_scheme with items in reading order: structure (smiles, number), plus, arrow (above = reagents and catalysts; below = solvent, medium such as acidic or basic, temperature, time, atmosphere, then the yield on its own line), text; new_row for the next row. from_3d draws the shown 3D molecule. A caption ("Scheme 1. ...") and a legend for placeholders (D = donor) go underneath.
+2. Look at the picture it returns. edit_drawing set_arrow fixes the text on an arrow, add_text adds a note, set_style changes the look, tidy lines everything up again.
+3. edit_drawing to_3d builds a structure in a 3D tab (for a Gaussian job); export gives svg, png (300 dpi), cdxml (ChemDraw), mol, or the scheme building itself up as mp4, gif or one PNG per step for slides.
+Text markup everywhere: digits in formulas over and under arrows are subscripted for you (K2CO3), ^+ or ^{2+} is a superscript, _{n} a subscript, **bold**, *italic*.
 
 ## Retrosynthesis
 When the user asks how to make a molecule (a retrosynthesis, a synthesis route):

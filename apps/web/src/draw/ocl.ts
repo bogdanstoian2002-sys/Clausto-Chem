@@ -1,5 +1,6 @@
 import type * as OCLNamespace from 'openchemlib';
-import { ABBREVIATIONS, type BondOrder, type BondStyle, type DAtom, type DBond, type Drawing, adjacency, emptyDrawing, structures } from './model';
+import { ABBREVIATIONS, type BondOrder, type BondStyle, type DAtom, type DBond, type Drawing, adjacency, approxMeasure, emptyDrawing, structures } from './model';
+import { renderDrawing } from './render';
 import { Ed, insertDrawing } from './ops';
 
 /**
@@ -236,8 +237,13 @@ export function placeBeside(d: Drawing, part: Drawing, at?: { x: number; y: numb
       dx = at.x - cx;
       dy = at.y - cy;
     } else {
-      const right = d.atoms.length ? Math.max(...d.atoms.map((a) => a.x), ...d.texts.map((t) => t.x), ...d.arrows.map((a) => Math.max(a.x1, a.x2))) + 2 : 0;
-      const midY = d.atoms.length ? (Math.min(...d.atoms.map((a) => a.y)) + Math.max(...d.atoms.map((a) => a.y))) / 2 : 0;
+      // right of everything drawn (arrow labels and texts included), level with the last arrow if it ends the row
+      const has = d.atoms.length || d.arrows.length || d.texts.length || d.shapes.length;
+      const box = has ? renderDrawing(d, approxMeasure).box : null;
+      const right = box ? box.x1 / d.style.bondLength + 1.2 : 0;
+      const last = [...d.arrows].sort((a, b) => Math.max(b.x1, b.x2) - Math.max(a.x1, a.x2))[0];
+      const atomsRight = d.atoms.length ? Math.max(...d.atoms.map((a) => a.x)) : -Infinity;
+      const midY = last && Math.max(last.x1, last.x2) > atomsRight ? last.y2 : d.atoms.length ? (Math.min(...d.atoms.map((a) => a.y)) + Math.max(...d.atoms.map((a) => a.y))) / 2 : 0;
       dx = right - minX;
       dy = midY - cy;
     }

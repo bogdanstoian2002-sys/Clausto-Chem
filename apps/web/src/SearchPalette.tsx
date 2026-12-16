@@ -1,4 +1,5 @@
-import { cleanUp, copyPicture, drawFromThreeD, exportCdxml, exportPng, exportSvg, toThreeD } from './draw/actions';
+import { useSideViews } from './draw/SideViews';
+import { cleanUp, tidyPage, copyPicture, drawFromThreeD, exportCdxml, exportPng, exportSvg, toThreeD } from './draw/actions';
 import { openEnsemble } from './EnsembleDialog';
 import { openProfile } from './ProfileDialog';
 import { useEffect, useMemo, useState } from 'react';
@@ -120,6 +121,7 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
   if (s.tabs.length > 1) cmd('Compare two structures (RMSD)', 'Compare', openCompare, 'rmsd compare superimpose superpose overlay align deviation crystal pose difference fit');
   cmd('New drawing (2D)', 'Ctrl+Alt+N', () => s.newDrawing(), '2d draw drawing structure scheme chemdraw reaction scheme article figure paper sketch skeletal');
   if (s.mol.atoms.length && s.drawing == null) cmd('Draw this molecule in 2D', 'Command', () => void drawFromThreeD(), '2d draw drawing skeletal structure scheme chemdraw figure paper flat');
+  if (s.drawing == null) cmd(useSideViews.getState().flat2d ? 'Close the 2D structure beside the 3D view' : 'Show the 2D structure beside the 3D view', 'View', () => useSideViews.getState().set({ flat2d: !useSideViews.getState().flat2d }), '2d flat skeletal side by side structure live');
   if (s.drawing != null) {
     cmd('Add a structure (templates, SMILES)', '2D', () => window.dispatchEvent(new Event('clausto:draw-templates')), 'template ring benzene amino acid smiles add structure library');
     cmd('Build this drawing in 3D', '2D', () => void toThreeD(), '3d build structure geometry gaussian convert');
@@ -127,7 +129,10 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
     cmd('Export the drawing as PNG (300 dpi)', '2D', () => void exportPng(300), 'png picture image export figure paper save 300 dpi');
     cmd('Export the drawing for ChemDraw (.cdxml)', '2D', () => void exportCdxml(), 'chemdraw cdxml cdx export journal template');
     cmd('Copy the drawing as a picture', '2D', () => void copyPicture(), 'copy picture image clipboard word powerpoint paste');
-    cmd('Clean up the structures', '2D', () => void cleanUp(), 'clean tidy layout coordinates even bonds angles');
+    cmd('Broom: tidy the page', '2D', () => void tidyPage(), 'clean tidy layout align rows spacing arrows broom page scheme');
+    cmd('Redraw the structures only (even bonds and angles)', '2D', () => void cleanUp(), 'clean coordinates even bonds angles');
+    cmd('Animate the scheme (video, GIF, slides)', '2D', () => window.dispatchEvent(new Event('clausto:draw-animate')), 'animation movie mp4 gif build up powerpoint slides reveal');
+    cmd('Show the drawing in 3D beside the paper', '2D', () => useSideViews.getState().set({ draw3d: !useSideViews.getState().draw3d }), '3d view side by side preview');
   }
   cmd('Build from a SMILES', 'Build', () => openSmiles(), 'smiles string text build from line notation structure paste draw molecule name formula ethanol aspirin caffeine');
   if (s.mol.atoms.length > 3) cmd('Find the conformers', 'Build', openConformers, 'conformer conformers rotamer shapes torsion rotatable bond search boltzmann population flexible ensemble mmff lowest energy');

@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FormatBar, markKey } from './FormatBar';
+import { ConditionChips, toggleSteps, withPick } from './Conditions';
 import { AlignCenterHorizontalIcon, AlignCenterVerticalIcon, AlignEndHorizontalIcon, AlignEndVerticalIcon, AlignHorizontalSpaceAroundIcon, AlignStartHorizontalIcon, AlignStartVerticalIcon, AlignVerticalSpaceAroundIcon, BoxIcon, CopyIcon, FlipHorizontal2Icon, FlipVertical2Icon, PlusIcon, RotateCcwIcon, RotateCwIcon, Trash2Icon, XIcon } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Tip } from '../components/ui/tooltip';
@@ -254,17 +256,30 @@ function Geometry() {
   );
 }
 
+const WEIGHTS: [number, string][] = [
+  [100, 'Thin'],
+  [300, 'Light'],
+  [400, 'Regular'],
+  [500, 'Medium'],
+  [600, 'Semibold'],
+  [700, 'Bold'],
+  [800, 'Extra bold'],
+  [900, 'Black'],
+];
+
 function TextEditorPanel({ t }: { t: DText }) {
   const s = useDraw();
   const set = (patch: Partial<DText>) => edit((ed) => ed.updateText(t.id, patch));
   const [text, setText] = useState(t.text);
   useEffect(() => setText(t.text), [t.text]);
+  const ref = useRef<HTMLTextAreaElement>(null);
   return (
     <Section title={t.number ? 'Compound number' : t.legend ? 'Legend' : t.caption ? 'Caption' : 'Text'} id="draw-text-panel">
+      {!t.legend && !t.number && <FormatBar target={ref} onChange={setText} />}
       {!t.legend && (
-        <textarea className={cn(field, 'h-auto min-h-16 w-full py-1')} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => text !== t.text && set({ text })} aria-label="Text" />
+        <textarea ref={ref} id="draw-text-panel-input" className={cn(field, 'h-auto min-h-16 w-full py-1')} value={text} onKeyDown={(e) => markKey(e, setText)} onChange={(e) => setText(e.target.value)} onBlur={() => text !== t.text && set({ text })} aria-label="Text" />
       )}
-      {!t.number && !t.legend && <p className="text-[11px] text-muted-foreground">_2 subscript, ^+ superscript, **bold**, *italic*</p>}
+      {!t.number && !t.legend && <p className="text-[11px] text-muted-foreground">Select letters and press B, I, x² or x₂ (or Ctrl+B, Ctrl+I, Ctrl+. and Ctrl+,). Typed by hand: **bold**, *italic*, {'^+ or ^{2+} up, _2 or _{12} down.'}</p>}
       <Row label="Font">
         <select className={field} value={t.font ?? ''} onChange={(e) => set({ font: e.target.value || undefined })} aria-label="Font">
           <option value="">Document ({fontName(s.doc.style.font)})</option>
@@ -291,6 +306,15 @@ function TextEditorPanel({ t }: { t: DText }) {
         />
         <span className="text-[11px] text-muted-foreground">{[t.bold && 'bold', t.italic && 'italic', t.formula && 'formula'].filter(Boolean).join(', ')}</span>
       </Row>
+      <Row label="Weight">
+        <select className={field} value={t.weight ?? (t.bold ? 700 : 400)} onChange={(e) => set({ weight: +e.target.value === 400 ? undefined : +e.target.value, bold: undefined })} aria-label="Font weight" id="draw-text-weight">
+          {WEIGHTS.map(([w, n]) => (
+            <option key={w} value={w}>
+              {n} ({w})
+            </option>
+          ))}
+        </select>
+      </Row>
       <Row label="Align">
         <Seg label="Align" value={t.align ?? 'left'} options={[['left', 'left'], ['center', 'centre'], ['right', 'right']]} onSet={(v) => set({ align: v as DText['align'] })} />
       </Row>
@@ -312,7 +336,17 @@ function ArrowEditor({ a }: { a: DArrow }) {
   const [below, setBelow] = useState(a.below ?? '');
   useEffect(() => setAbove(a.above ?? ''), [a.above]);
   useEffect(() => setBelow(a.below ?? ''), [a.below]);
+  const refA = useRef<HTMLTextAreaElement>(null);
+  const refB = useRef<HTMLTextAreaElement>(null);
+  const [focus, setFocus] = useState<'above' | 'below'>('above');
   const len = Math.hypot(a.x2 - a.x1, a.y2 - a.y1);
+  const curved = a.kind === 'curved' || a.kind === 'fishhook';
+  const pick = (where: 'above' | 'below', text: string) => {
+    const now = where === 'above' ? above : below;
+    const v = withPick(now, text);
+    (where === 'above' ? setAbove : setBelow)(v);
+    set({ [where]: v || undefined });
+  };
   const kinds: [ArrowKind, string][] = [
     ['forward', 'Reaction'],
     ['equilibrium', 'Equilibrium'],
@@ -334,15 +368,33 @@ function ArrowEditor({ a }: { a: DArrow }) {
           ))}
         </select>
       </Row>
-      <label className="block text-[13px]">
-        <span className="text-muted-foreground">Over the arrow (reagents)</span>
-        <textarea id="draw-arrow-above" className={cn(field, 'mt-1 h-auto min-h-12 w-full py-1')} placeholder="Pd(PPh3)4, K2CO3" value={above} onChange={(e) => setAbove(e.target.value)} onBlur={() => above !== (a.above ?? '') && set({ above: above || undefined })} />
-      </label>
-      <label className="block text-[13px]">
-        <span className="text-muted-foreground">Under the arrow (conditions, yield)</span>
-        <textarea id="draw-arrow-below" className={cn(field, 'mt-1 h-auto min-h-12 w-full py-1')} placeholder={'THF, 65 °C, 12 h\n85%'} value={below} onChange={(e) => setBelow(e.target.value)} onBlur={() => below !== (a.below ?? '') && set({ below: below || undefined })} />
-      </label>
-      <p className="text-[11px] text-muted-foreground">Digits in formulas are subscripted for you (K2CO3 → K₂CO₃).</p>
+      {!curved && (
+        <>
+          <FormatBar target={focus === 'above' ? refA : refB} onChange={(v) => (focus === 'above' ? setAbove(v) : setBelow(v))} />
+          <label className="block text-[13px]">
+            <span className="text-muted-foreground">Over the arrow (reagents, catalysts)</span>
+            <textarea ref={refA} id="draw-arrow-above" className={cn(field, 'mt-1 h-auto min-h-12 w-full py-1')} placeholder="Pd(PPh3)4, K2CO3" value={above} onFocus={() => setFocus('above')} onKeyDown={(e) => markKey(e, setAbove)} onChange={(e) => setAbove(e.target.value)} onBlur={() => above !== (a.above ?? '') && set({ above: above || undefined })} />
+          </label>
+          <label className="block text-[13px]">
+            <span className="text-muted-foreground">Under the arrow (solvent, medium, temperature, time, yield)</span>
+            <textarea ref={refB} id="draw-arrow-below" className={cn(field, 'mt-1 h-auto min-h-12 w-full py-1')} placeholder={'THF, 65 °C, 12 h\n85%'} value={below} onFocus={() => setFocus('below')} onKeyDown={(e) => markKey(e, setBelow)} onChange={(e) => setBelow(e.target.value)} onBlur={() => below !== (a.below ?? '') && set({ below: below || undefined })} />
+          </label>
+          <p className="text-[11px] text-muted-foreground">Digits in formulas are subscripted for you (K2CO3 → K₂CO₃). Double-click the arrow to type on the paper.</p>
+          <ConditionChips onAdd={pick} />
+          <button
+            type="button"
+            className="draw-cond-chip"
+            title="Number the lines: (1) … (2) … for operations done one after the other"
+            onClick={() => {
+              const v = toggleSteps(focus === 'above' ? above : below);
+              (focus === 'above' ? setAbove : setBelow)(v);
+              set({ [focus]: v || undefined });
+            }}
+          >
+            (1) (2) number the lines {focus === 'above' ? 'over' : 'under'} it
+          </button>
+        </>
+      )}
       <Row label="Length">
         <NumField
           value={len}

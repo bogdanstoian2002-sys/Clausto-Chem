@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BoxIcon, ChevronDownIcon, ClipboardCopyIcon, DownloadIcon, FolderOpenIcon, Grid3x3Icon, LayoutTemplateIcon, MaximizeIcon, Redo2Icon, SaveIcon, Undo2Icon, WandSparklesIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react';
+import { BoxIcon, ChevronDownIcon, ClipboardCopyIcon, DownloadIcon, FolderOpenIcon, Grid3x3Icon, LayoutTemplateIcon, MaximizeIcon, Redo2Icon, SaveIcon, Undo2Icon, WandSparklesIcon, FilmIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react';
 import { chemistryModules } from '@clausto/viewport';
 import { Button } from '../components/ui/button';
 import { Tip } from '../components/ui/tooltip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui/dialog';
-import { addSmiles, cleanUp, copyPicture, copySmiles, exportCdxml, exportMol, exportPng, exportSvg, openDrawingFile, saveDrawing, toThreeD } from './actions';
+import { addSmiles, tidyPage, copyPicture, copySmiles, exportCdxml, exportMol, exportPng, exportSvg, openDrawingFile, saveDrawing, toThreeD } from './actions';
 import { useDraw } from './store';
+import { useSideViews } from './SideViews';
+import { AnimateDialog, openAnimate } from './AnimateDialog';
+import { isEmptyDrawing } from './model';
+import { cn } from '../lib/utils';
 import { drawingFromSmiles } from './ocl';
 import { drawingSvg } from './render';
 
@@ -156,11 +160,16 @@ export function TemplatesDialog({ open, onOpenChange }: { open: boolean; onOpenC
 /** The bar over the paper: undo, structures, view, 3D, files. */
 export function DrawBar() {
   const s = useDraw();
+  const view3d = useSideViews((v) => v.draw3d);
   const [templates, setTemplates] = useState(false);
   useEffect(() => {
     const open = () => setTemplates(true);
     window.addEventListener('clausto:draw-templates', open);
-    return () => window.removeEventListener('clausto:draw-templates', open);
+    window.addEventListener('clausto:draw-animate', openAnimate);
+    return () => {
+      window.removeEventListener('clausto:draw-templates', open);
+      window.removeEventListener('clausto:draw-animate', openAnimate);
+    };
   }, []);
   const zoom = (f: number | 'fit') => window.dispatchEvent(new CustomEvent('clausto:draw-zoom', { detail: f }));
   const open = () => {
@@ -188,7 +197,11 @@ export function DrawBar() {
       <Button size="sm" variant="ghost" onClick={() => setTemplates(true)} id="draw-templates-button">
         <LayoutTemplateIcon /> Structures
       </Button>
-      {tip('Clean up: even bonds and angles, same molecule and stereo', () => void cleanUp(), <WandSparklesIcon />, { disabled: !s.doc.atoms.length, id: 'draw-clean' })}
+      <Tip label="Broom: tidy the page. Structures redrawn with even bonds and angles (same molecule, same stereo), each reaction row put on one line with even gaps, arrows made long enough for their text, the caption and legend underneath. Only the selection, if there is one." side="bottom">
+        <Button id="draw-clean" size="icon-sm" aria-label="Broom: tidy the page" className="bg-primary/15 text-primary hover:bg-primary/25" onClick={() => void tidyPage()} disabled={isEmptyDrawing(s.doc)}>
+          <WandSparklesIcon />
+        </Button>
+      </Tip>
       {tip('Grid: snap to it (G)', () => useDraw.setState({ grid: !s.grid }), <Grid3x3Icon />, { on: s.grid, id: 'draw-grid' })}
       <span className="draw-bar-sep" />
       {tip('Zoom out', () => zoom(1 / 1.25), <ZoomOutIcon />)}
@@ -201,6 +214,16 @@ export function DrawBar() {
       <Button size="sm" variant="ghost" onClick={() => void toThreeD()} disabled={!s.doc.atoms.length} id="draw-to-3d">
         <BoxIcon /> To 3D
       </Button>
+      <Tip label="See it in 3D beside the paper, rebuilt as you draw" side="bottom">
+        <Button size="sm" variant={view3d ? 'active' : 'ghost'} onClick={() => useSideViews.getState().set({ draw3d: !view3d })} id="draw-3d-view" aria-pressed={view3d}>
+          <BoxIcon className={cn(view3d && 'text-primary')} /> 3D view
+        </Button>
+      </Tip>
+      <Tip label="Animate: the scheme builds itself up, step by step, for a talk (video, GIF or slides)" side="bottom">
+        <Button size="sm" variant="ghost" onClick={openAnimate} disabled={isEmptyDrawing(s.doc)} id="draw-animate-button">
+          <FilmIcon /> Animate
+        </Button>
+      </Tip>
       <span className="ml-auto" />
       {tip('Open a .c2d drawing or a .mol', open, <FolderOpenIcon />)}
       {tip('Save the drawing (.c2d, to edit again)', () => void saveDrawing(), <SaveIcon />, { shortcut: 'Ctrl S' })}
@@ -231,6 +254,7 @@ export function DrawBar() {
         </DropdownMenuContent>
       </DropdownMenu>
       <TemplatesDialog open={templates} onOpenChange={setTemplates} />
+      <AnimateDialog />
     </div>
   );
 }
