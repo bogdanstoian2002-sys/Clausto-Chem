@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { type TabInfo, openTabs, useEditor } from '@clausto/viewport';
-import { AtomIcon, ChartLineIcon, PlusIcon, XIcon } from 'lucide-react';
+import { AtomIcon, BoxIcon, ChartLineIcon, PenToolIcon, PlusIcon, XIcon } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from './components/ui/dropdown-menu';
+import { saveDrawing } from './draw/actions';
 import { Button } from './components/ui/button';
 import { Tip } from './components/ui/tooltip';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './components/ui/dialog';
@@ -46,10 +48,11 @@ export function TabBar() {
   const saveThenClose = async (t: TabInfo) => {
     const st = useEditor.getState();
     if (st.activeTab !== t.id) st.switchTab(t.id);
-    const note = await saveMolecule('gjf');
-    useEditor.getState().say(note);
+    if (t.drawing) await saveDrawing();
+    else useEditor.getState().say(await saveMolecule('gjf'));
     setClosing(null);
-    if (!useEditor.getState().unsaved) useEditor.getState().closeTab(t.id);
+    const now = useEditor.getState();
+    if (t.drawing ? !now.drawingUnsaved : !now.unsaved) now.closeTab(t.id);
   };
 
   const onKey = (e: React.KeyboardEvent, i: number) => {
@@ -100,7 +103,7 @@ export function TabBar() {
       >
         {tabs.map((t, i) => {
           const on = t.id === s.activeTab;
-          const Icon = t.log ? ChartLineIcon : AtomIcon;
+          const Icon = t.drawing ? PenToolIcon : t.log ? ChartLineIcon : AtomIcon;
           return (
             <div
               key={t.id}
@@ -160,11 +163,32 @@ export function TabBar() {
           );
         })}
       </div>
-      <Tip label="New tab: an empty molecule" side="bottom">
-        <Button variant="ghost" size="icon-sm" className="mx-1 my-auto shrink-0" onClick={() => useEditor.getState().newTab()} aria-label="New tab">
-          <PlusIcon />
-        </Button>
-      </Tip>
+      <DropdownMenu>
+        <Tip label="New tab: a 3D molecule or a 2D drawing" side="bottom">
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="mx-1 my-auto shrink-0" aria-label="New tab" id="new-tab">
+              <PlusIcon />
+            </Button>
+          </DropdownMenuTrigger>
+        </Tip>
+        <DropdownMenuContent align="start" className="w-72">
+          <DropdownMenuItem onSelect={() => useEditor.getState().newTab()} id="new-tab-3d">
+            <BoxIcon />
+            <span className="flex flex-col">
+              <span>New molecule (3D)</span>
+              <span className="text-[11px] text-muted-foreground">Build, calculate, look at results</span>
+            </span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => useEditor.getState().newDrawing()} id="new-tab-2d">
+            <PenToolIcon />
+            <span className="flex flex-col">
+              <span>New drawing (2D)</span>
+              <span className="text-[11px] text-muted-foreground">Structures and schemes as in a paper</span>
+            </span>
+            <DropdownMenuShortcut>Ctrl Alt N</DropdownMenuShortcut>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       <Dialog open={!!closing} onOpenChange={(o) => !o && setClosing(null)}>
         <DialogContent className="max-w-md">
@@ -175,7 +199,7 @@ export function TabBar() {
               Cancel
             </Button>
             <Button variant="outline" onClick={() => closing && void saveThenClose(closing)}>
-              Save .gjf, then close
+              {closing?.drawing ? 'Save .c2d, then close' : 'Save .gjf, then close'}
             </Button>
             <Button
               variant="destructive"

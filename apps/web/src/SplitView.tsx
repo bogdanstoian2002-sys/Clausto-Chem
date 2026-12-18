@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { MoleculePreview, tabMolecule, useEditor } from '@clausto/viewport';
 import { formula } from '@clausto/core';
-import { ArrowLeftRightIcon, Columns2Icon, XIcon } from 'lucide-react';
+import { ArrowLeftRightIcon, Columns2Icon, PenToolIcon, XIcon } from 'lucide-react';
+import { useSideViews } from './draw/SideViews';
 import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from './components/ui/dropdown-menu';
 
 /**
@@ -79,9 +80,21 @@ export function SplitMenuItems() {
   const tabs = useEditor((s) => s.tabs);
   const active = useEditor((s) => s.activeTab);
   const others = tabs.filter((t) => t.id !== active);
+  const flat = useSideViews((s) => s.flat2d);
+  const hasAtoms = useEditor((s) => s.mol.atoms.length > 0);
   return (
     <>
       <DropdownMenuSeparator />
+      <DropdownMenuItem
+        id="view-flat-2d"
+        disabled={!hasAtoms && !flat}
+        onSelect={() => {
+          if (!flat) useSplit.getState().show(null);
+          useSideViews.getState().set({ flat2d: !flat });
+        }}
+      >
+        <PenToolIcon /> {flat ? 'Close the 2D structure' : 'Show the 2D structure beside it'}
+      </DropdownMenuItem>
       {others.length === 0 ? (
         <DropdownMenuItem disabled title="Open a second structure or output first: it opens in its own tab">
           <Columns2Icon /> Side by side: open a second file first
@@ -94,7 +107,13 @@ export function SplitMenuItems() {
           <DropdownMenuSubContent className="w-56" aria-label="Show side by side with">
             <DropdownMenuLabel>Open tabs</DropdownMenuLabel>
             {others.map((t) => (
-              <DropdownMenuItem key={t.id} onSelect={() => useSplit.getState().show(t.id)}>
+              <DropdownMenuItem
+                key={t.id}
+                onSelect={() => {
+                  useSideViews.getState().set({ flat2d: false });
+                  useSplit.getState().show(t.id);
+                }}
+              >
                 {nameOf(t.fileName)}
                 {t.id === tab && <span className="ml-auto text-xs text-primary">shown</span>}
               </DropdownMenuItem>

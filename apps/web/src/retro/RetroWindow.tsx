@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangleIcon, DownloadIcon, FileArchiveIcon, ImageIcon, LayersIcon, Settings2Icon, WaypointsIcon } from 'lucide-react';
+import { AlertTriangleIcon, DownloadIcon, FileArchiveIcon, ImageIcon, LayersIcon, PenToolIcon, Settings2Icon, WaypointsIcon } from 'lucide-react';
 import { useEditor } from '@clausto/viewport';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui/dialog';
@@ -9,6 +9,7 @@ import { saveFile } from '../save';
 import { describeOptions, safeName } from './files';
 import { buildRouteFiles, drawScheme, openRouteCompounds, saveRouteZip, svgToPng } from './engine';
 import { changeRetroOptions, useRetro } from './retroStore';
+import { routeToDrawing } from '../draw/actions';
 
 /**
  * The route Claude proposed, drawn as a scheme: forwards as the synthesis or backwards as the retrosynthetic
@@ -122,6 +123,19 @@ export function RetroWindow() {
                 <LayersIcon /> Open in tabs
               </Button>
             )}
+            <Button
+              size="sm"
+              variant="outline"
+              id="retro-edit-drawing"
+              onClick={() => {
+                const c = shown.checked;
+                show(null);
+                void routeToDrawing(c, (i) => c.route.literature !== 'not checked' && c.steps[i]?.step.literature?.found === false).catch((e) => useEditor.getState().say(`Could not turn the route into a drawing: ${(e as Error).message}`));
+              }}
+              title="The scheme as a 2D drawing you can edit: move things, restyle it, add a caption, export it for the paper"
+            >
+              <PenToolIcon /> Edit as a drawing
+            </Button>
             <Button size="sm" variant="outline" id="retro-change" onClick={changeRetroOptions} title="Scheme, XYZ files or both; ready to run or not; method and solvent">
               <Settings2Icon /> Change…
             </Button>
