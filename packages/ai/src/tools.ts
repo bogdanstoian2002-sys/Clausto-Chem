@@ -438,12 +438,15 @@ export const TOOLS: ToolDef[] = [
     name: 'edit_drawing',
     title: 'Change the 2D drawing',
     description:
-      'Change the drawing of the shown 2D tab (get_scene lists its structures, arrows and texts, numbered from 1). action tidy: the broom (structures redrawn, rows lined up, arrows fitted to their text). set_arrow: the text over/under arrow n, or its kind. add_text: a text or a caption under the scheme. set_style: preset, font, font_size, bond_length. set_legend: what the placeholders mean. to_3d: build the structures (or structure n) in a 3D tab. export: svg, png, cdxml (ChemDraw), mol, or an animation of the scheme building itself up (mp4, gif, slides = one PNG per step). Returns a picture to check, except for export and to_3d.',
+      'Change the drawing of the shown 2D tab (get_scene lists its structures, arrows and texts, numbered from 1). action tidy: the broom (structures redrawn, rows lined up, arrows fitted to their text). set_arrow: the text over/under arrow n, or its kind. add_text: a text or a caption under the scheme. set_style: preset, font, font_size, bond_length. set_legend: what the placeholders mean. to_3d: build the structures (or structure n) in a 3D tab. stereo_labels: show (on true) or hide the (R)/(S) and (E)/(Z) labels, kept up to date. reaction_table: the amounts for the step of arrow n (reactants, reagents, catalysts in mol%, solvents, products) at a scale in mmol, with equivalents by compound name; returns the table and keeps it with the arrow. export: svg, png, cdxml (ChemDraw), mol, or an animation of the scheme building itself up (mp4, gif, slides = one PNG per step). Returns a picture to check, except for export and to_3d.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['tidy', 'set_arrow', 'add_text', 'set_style', 'set_legend', 'to_3d', 'export'] },
-        arrow: { type: 'integer', minimum: 1, description: 'For set_arrow: arrow number from get_scene' },
+        action: { type: 'string', enum: ['tidy', 'set_arrow', 'add_text', 'set_style', 'set_legend', 'to_3d', 'stereo_labels', 'reaction_table', 'export'] },
+        arrow: { type: 'integer', minimum: 1, description: 'For set_arrow and reaction_table: arrow number from get_scene' },
+        on: { type: 'boolean', description: 'For stereo_labels' },
+        mmol: { type: 'number', exclusiveMinimum: 0, description: 'For reaction_table: millimoles of the limiting reactant' },
+        equiv: { type: 'object', additionalProperties: { type: 'number' }, description: 'For reaction_table: equivalents by compound name as the table lists it, e.g. {"K2CO3": 2}' },
         above: { type: 'string', description: 'For set_arrow: over the arrow ("" removes it)' },
         below: { type: 'string', description: 'For set_arrow: under the arrow ("" removes it)' },
         arrow_kind: { type: 'string', enum: ['forward', 'equilibrium', 'retro', 'resonance', 'dashed', 'failed', 'curved', 'fishhook'] },

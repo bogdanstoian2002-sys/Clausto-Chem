@@ -146,7 +146,7 @@ export function toCdxml(d: Drawing): string {
   }
   for (const sh of d.shapes) {
     if (sh.kind === 'plus') {
-      out.push(`<graphic id="${sh.id}" BoundingBox="${n2(sh.x * L)} ${n2(sh.y * L)} ${n2(sh.x * L)} ${n2(sh.y * L)}" GraphicType="Symbol" SymbolType="Plus"/>`);
+      out.push(`<graphic id="${sh.id}" BoundingBox="${n2(sh.x * L)} ${n2(sh.y * L)} ${n2(sh.x * L)} ${n2((sh.y + sh.w / 2) * L)}" GraphicType="Symbol" SymbolType="Plus"/>`);
       continue;
     }
     const box = `${n2(sh.x * L)} ${n2(sh.y * L)} ${n2((sh.x + sh.w) * L)} ${n2((sh.y + sh.h) * L)}`;

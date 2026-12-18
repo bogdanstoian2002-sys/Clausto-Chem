@@ -9,7 +9,8 @@ import { cn } from '../lib/utils';
 import { type ArrowKind, type BondOrder, type BondStyle, type DArrow, type DAtom, type DBond, type DShape, type DText, type DoubleSide, type DrawStyle, FONTS, STYLE_PRESETS, dist, fontName, formulaOf, isPlaceholder, structures } from './model';
 import { angleAt, dihedral2d, setAngle, setBondLength, setDihedral2d, syncLegend } from './ops';
 import { movingIds } from './hit';
-import { align, say, copySmiles, deleteSelection, duplicate, edit, flip, renumberAll, rotate, setLegend, toThreeD } from './actions';
+import { openReactionTable } from './ReactionTable';
+import { align, say, showStereoLabels, copySmiles, deleteSelection, duplicate, edit, flip, renumberAll, rotate, setLegend, toThreeD } from './actions';
 import { useDraw } from './store';
 import { AtomPicker } from './DrawRail';
 import { HidePanelButton } from '../sidePanel';
@@ -393,6 +394,11 @@ function ArrowEditor({ a }: { a: DArrow }) {
           >
             (1) (2) number the lines {focus === 'above' ? 'over' : 'under'} it
           </button>
+          {a.kind !== 'resonance' && (
+            <Button size="sm" variant="outline" id="draw-rx-open" className="mt-1 w-full" onClick={() => openReactionTable(a.id)} title="Masses, equivalents, mmol and the yield of this step">
+              Reaction table…{a.table ? ' (filled in)' : ''}
+            </Button>
+          )}
         </>
       )}
       <Row label="Length">
@@ -579,7 +585,7 @@ function StyleSection() {
           label="Style preset"
           value={st.preset ?? ''}
           options={Object.keys(STYLE_PRESETS).map((k) => [k, k, k === 'ACS 1996' ? 'The ACS document style most journals use: 14.4 pt bonds, 0.6 pt lines, 10 pt Arial' : undefined])}
-          onSet={(k) => edit((ed) => void (ed.d.style = { ...STYLE_PRESETS[k], background: ed.d.style.background }), `Style: ${k}`)}
+          onSet={(k) => edit((ed) => void (ed.d.style = { ...STYLE_PRESETS[k], background: ed.d.style.background, stereoLabels: ed.d.style.stereoLabels }), `Style: ${k}`)}
         />
       </Row>
       <Row label="Font">
@@ -621,6 +627,11 @@ function StyleSection() {
       </Row>
       <Row label="Carbons">
         <Seg label="Carbon labels" value={st.carbons} options={[['none', 'skeletal'], ['terminal', 'CH₃ ends'], ['all', 'all C']]} onSet={(v) => set({ carbons: v })} />
+      </Row>
+      <Row label="Stereo">
+        <label className="flex items-center gap-1.5 text-xs" title="Write (R)/(S) at stereocentres drawn with wedges and (E)/(Z) at double bonds, kept up to date as you draw">
+          <input id="draw-stereo-labels" type="checkbox" checked={!!st.stereoLabels} onChange={(e) => void showStereoLabels(e.target.checked)} /> (R)/(S) and (E)/(Z) labels
+        </label>
       </Row>
       <Row label="Background">
         <Seg label="Background" value={st.background === 'transparent' ? 't' : 'w'} options={[['t', 'transparent'], ['w', 'white']]} onSet={(v) => set({ background: v === 't' ? 'transparent' : '#ffffff' })} />

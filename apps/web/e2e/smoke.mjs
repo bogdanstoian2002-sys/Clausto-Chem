@@ -2956,6 +2956,44 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   await dp.waitForFunction(() => /Tidied the page/.test(document.querySelector('.status')?.textContent ?? ''), null, { timeout: 10000 }).catch(() => {});
   const swept = await dp.evaluate(() => { const a = window.claustoDraw.getState().doc.arrows[0]; return { flat: Math.abs(a.y1 - a.y2) < 1e-9, len: Math.abs(a.x2 - a.x1) }; });
   check('2D: the broom tidies the page (arrow level and long enough for its text)', swept.flat && swept.len >= 2.6, JSON.stringify(swept));
+  // the reaction table of the step: masses from the scale and the equivalents
+  await dp.click('#draw-rx-button');
+  await dp.waitForSelector('#rx-table', { timeout: 5000 });
+  await dp.fill('#rx-mmol', '2');
+  await dp.press('#rx-mmol', 'Enter');
+  await dp.waitForTimeout(300);
+  const rx = await dp.evaluate(() =>
+    [...document.querySelectorAll('#rx-grid tbody tr')].map((r) => ({
+      role: r.dataset.role,
+      cells: [...r.cells].slice(0, 6).map((c) => (c.querySelector('select,input') ? (c.querySelector('select,input').value ?? '') : c.textContent.trim())),
+    })),
+  );
+  check(
+    '2D: the reaction table works out the masses of the step from its reagents',
+    rx.length === 3 && rx.map((r) => r.role).join() === 'reactant,reagent,solvent' && /^78\.11/.test(rx[0].cells[2]) && rx[0].cells[4] === '2.00' && /^156/.test(rx[0].cells[5]) && /^75\.[67]/.test(rx[1].cells[5]),
+    JSON.stringify(rx),
+  );
+  await dp.click('#rx-done');
+  await dp.waitForSelector('#rx-table', { state: 'detached', timeout: 5000 }).catch(() => {});
+  // (R)/(S) labels, and the red box on an atom with a bond too many
+  const stereo = await dp.evaluate(async () => {
+    const s = window.claustoDraw.getState();
+    const d = structuredClone(s.doc);
+    const c0 = d.atoms[0];
+    for (let k = 0; k < 3; k++) {
+      d.atoms.push({ id: 90001 + k, x: c0.x + 1 + k * 0.1, y: c0.y + 0.4 + k * 0.6, el: 'C' });
+      d.bonds.push({ id: 90010 + k, a: c0.id, b: 90001 + k, order: 1, style: 'plain' });
+    }
+    s.commit(d);
+    return new Promise((r) => setTimeout(() => r(document.querySelectorAll('[data-valence]').length), 400));
+  });
+  check('2D: an atom with more bonds than it can make gets a red box', stereo === 1, String(stereo));
+  await dp.evaluate(() => window.claustoDraw.getState().undo());
+  await dp.evaluate(() => window.dispatchEvent(new Event('clausto:draw-stereo')));
+  await dp.waitForFunction(() => window.claustoDraw.getState().doc.style.stereoLabels === true, null, { timeout: 10000 }).catch(() => {});
+  const labels = await dp.evaluate(() => ({ on: window.claustoDraw.getState().doc.style.stereoLabels === true, n: document.querySelectorAll('[data-valence]').length }));
+  check('2D: the (R)/(S) labels can be switched on and the red box goes with the undo', labels.on && labels.n === 0, JSON.stringify(labels));
+  await dp.evaluate(() => window.dispatchEvent(new Event('clausto:draw-stereo')));
   await dp.click('#draw-3d-view');
   const pane3d = await dp.waitForSelector('#draw-3d-pane canvas', { timeout: 20000 }).then(() => true).catch(() => false);
   check('2D: the 3D view shows the drawing in 3D beside the paper', pane3d);

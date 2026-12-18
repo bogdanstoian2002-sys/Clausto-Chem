@@ -29,7 +29,7 @@ export function openText(name: string, text: string): boolean {
       );
       return false;
     }
-    if (/\.c2d$/i.test(name)) {
+    if (/\.(c2d|cdxml|cdx)$/i.test(name)) {
       void openDrawingFile(name, text).catch((e) => st.say(`Could not open ${name}: ${(e as Error).message}`));
       return true;
     }

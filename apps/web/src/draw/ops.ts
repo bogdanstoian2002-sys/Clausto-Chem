@@ -9,6 +9,7 @@ import {
   adjacency,
   angleOf,
   atomById,
+  anchorOf,
   component,
   deg,
   dist,
@@ -251,7 +252,8 @@ export function deleteObjects(ed: Ed, ids: Iterable<number>) {
   d.texts = d.texts.filter((t) => !del.has(t.id));
   // a compound number follows its structure: to another atom of it, or away with it
   d.texts = d.texts.flatMap((t) => {
-    if (!t.number || alive.has(t.number.of)) return [t];
+    const of = anchorOf(t);
+    if (of === undefined || alive.has(of)) return [t];
     return [];
   });
   d.arrows = d.arrows.filter((a) => !del.has(a.id));
@@ -516,7 +518,7 @@ export function subset(d: Drawing, ids: Iterable<number>): Drawing {
     ...d,
     atoms,
     bonds: d.bonds.filter((b) => have.has(b.a) && have.has(b.b)),
-    texts: d.texts.filter((t) => m.has(t.id) && (!t.number || have.has(t.number.of))),
+    texts: d.texts.filter((t) => m.has(t.id) && (anchorOf(t) === undefined || have.has(anchorOf(t)!))),
     arrows: d.arrows.filter((a) => m.has(a.id)),
     shapes: d.shapes.filter((s) => m.has(s.id)),
     legend: [],
@@ -547,7 +549,7 @@ export function insertDrawing(ed: Ed, src: Drawing, dx = 0, dy = 0): number[] {
   }
   for (const t of src.texts) {
     const id = nid(t.id);
-    ed.d.texts.push({ ...t, id, x: t.x + dx, y: t.y + dy, ...(t.number && { number: { of: nid(t.number.of) } }) });
+    ed.d.texts.push({ ...t, id, x: t.x + dx, y: t.y + dy, ...(t.number && { number: { of: nid(t.number.of) } }), ...(t.stereo && { stereo: { of: nid(t.stereo.of), ...(t.stereo.bond !== undefined && { bond: nid(t.stereo.bond) }) } }) });
     made.push(id);
   }
   for (const a of src.arrows) {

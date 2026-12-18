@@ -20,7 +20,7 @@ import { choose, press, showSample, showSideTab, visible, waitFor } from './tour
 import { useDraw } from '../draw/store';
 import { rad } from '../draw/model';
 import { addNumber, addRing, growBond, ringPoints, syncLegend } from '../draw/ops';
-import { addSmiles, edit, routeToDrawing, selectAll, tidyPage } from '../draw/actions';
+import { addSmiles, edit, openDrawingFile, routeToDrawing, selectAll, showStereoLabels, tidyPage } from '../draw/actions';
 import { emptyDrawing, isCurved } from '../draw/model';
 import { Ed, insertDrawing } from '../draw/ops';
 import { drawingFromSmiles } from '../draw/ocl';
@@ -30,8 +30,33 @@ import { useSideViews } from '../draw/SideViews';
 import { openAnimate, useAnimate } from '../draw/AnimateDialog';
 import { drawSchemeTool } from '../draw/claude';
 import { withPick } from '../draw/labels';
+import { openReactionTable, useRxTable } from '../draw/ReactionTable';
+import { valenceProblems } from '../draw/model';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** A small ChemDraw-shaped file for the "open a .cdxml" lesson: two structures, an arrow with its text, a caption. */
+const CDXML_EXAMPLE = `<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE CDXML SYSTEM "http://www.cambridgesoft.com/xml/cdxml.dtd" >
+<CDXML CreationProgram="ChemDraw 21.0" BondLength="30" LineWidth="1" BoldWidth="4" HashSpacing="2.7" BondSpacing="12" MarginWidth="2" LabelFont="3" LabelSize="10">
+<fonttable><font id="3" charset="iso-8859-1" name="Arial"/></fonttable>
+<page id="1">
+<fragment id="10">
+<n id="11" p="60 160"/><n id="12" p="86 145"/><n id="13" p="112 160"/><n id="14" p="138 145"/>
+<n id="15" p="112 190" Element="8" NumHydrogens="0"><t p="108 194"><s font="3" size="10" face="96">O</s></t></n>
+<b id="16" B="11" E="12"/><b id="17" B="12" E="13"/><b id="18" B="13" E="14"/><b id="19" B="13" E="15" Order="2"/>
+</fragment>
+<fragment id="20">
+<n id="21" p="300 160"/><n id="22" p="326 145"/><n id="23" p="352 160"/><n id="24" p="378 145"/>
+<n id="25" p="352 190" Element="8" NumHydrogens="1"><t p="348 194"><s font="3" size="10" face="96">OH</s></t></n>
+<b id="26" B="21" E="22"/><b id="27" B="22" E="23"/><b id="28" B="23" E="24"/><b id="29" B="23" E="25" Display="WedgeBegin"/>
+</fragment>
+<arrow id="30" Head3D="270 160 0" Tail3D="190 160 0" ArrowheadHead="Full" ArrowheadType="Solid"/>
+<t id="31" p="230 150" Justification="Center"><s font="3" size="10" face="96">NaBH4</s></t>
+<t id="32" p="230 178" Justification="Center"><s font="3" size="10" face="0">MeOH, 0 °C</s></t>
+<t id="33" p="60 240"><s font="3" size="10" face="1">Scheme 1.</s><s font="3" size="10" face="0"> Reduction of a ketone.</s></t>
+</page></CDXML>`;
+
 
 /**
  * The tutorial, step by step. Each step points at one thing on the screen (`target`, a CSS selector), explains it,
@@ -1225,6 +1250,45 @@ export const STEPS: TourStep[] = [
     },
     doIt: { label: 'Sweep it for me', run: () => tidyPage() },
   },
+  {
+    id: 'draw-valence',
+    chapter: 'draw-structures',
+    title: 'Bonds that cannot be',
+    text: 'An atom that makes more bonds than it can gets a **red box** round it, the way ChemDraw marks one: a carbon with five bonds, a neutral oxygen with three, a nitrogen with four and no charge. Hover it to read what is wrong.\n\nIt is only on the screen: the box is never in the SVG, the PNG or the ChemDraw file. Give the atom its charge (N⁺, O⁺) and the box goes.',
+    target: '[data-tour="draw-canvas"]',
+    side: 'right',
+    enter: async () => {
+      await showDrawing('CC(=O)c1ccccc1');
+      const d = useDraw.getState().doc;
+      const o = d.atoms.find((a) => a.el === 'O');
+      if (o && !valenceProblems(d).size) {
+        edit((e) => {
+          const c = e.addAtom(o.x + 1, o.y + 0.4);
+          e.d.bonds.push({ id: e.id(), a: o.id, b: c, order: 1, style: 'plain' });
+        }, 'A bond too many, to show the warning');
+        window.dispatchEvent(new Event('clausto:draw-fit'));
+      }
+    },
+    task: 'Take the extra bond away (Ctrl+Z)',
+    done: () => !valenceProblems(useDraw.getState().doc).size,
+    doIt: { label: 'Undo it for me', run: () => useDraw.getState().undo() },
+  },
+  {
+    id: 'draw-stereo',
+    chapter: 'draw-structures',
+    title: '(R), (S), (E) and (Z)',
+    text: 'In **Style of the whole drawing**, tick **(R)/(S) and (E)/(Z) labels**: every stereocentre that a wedge or a hash gives a configuration, and every double bond whose groups are fixed, gets its italic descriptor in brackets beside it, worked out by the CIP rules.\n\nThey are kept right as you draw: swap a wedge for a hash and the label changes with it. A centre with no wedge has no configuration, so it gets no label, and a structure with a placeholder (R, X) gets none either, because what it stands for decides the priorities.',
+    target: '#draw-stereo-labels',
+    side: 'left',
+    enter: async () => {
+      await showDrawing('C[C@H](N)C(=O)O');
+      useDraw.getState().select([]);
+    },
+    task: 'Switch the labels on',
+    done: () => !!useDraw.getState().doc.style.stereoLabels,
+    doIt: { label: 'Switch them on for me', run: () => showStereoLabels(true) },
+    leave: () => void showStereoLabels(false),
+  },
   // ---------- 2D: geometry ----------
   {
     id: 'draw-geometry',
@@ -1298,6 +1362,19 @@ export const STEPS: TourStep[] = [
         if (ar) edit((e) => void (e.d.arrows = e.d.arrows.map((x) => (x.id === ar.id ? { ...x, below: withPick(withPick(x.below ?? '', 'MeOH'), '0 °C') } : x))), 'Picked MeOH and 0 °C');
       },
     },
+  },
+  {
+    id: 'draw-rxtable',
+    chapter: 'draw-scheme',
+    title: 'The reaction table of a step',
+    text: '**Table** in the bar works out the amounts of the step an arrow shows, for the notebook or the SI: the structures to its left are the **reactants** (the first is the limiting one), what is written or drawn over and under it becomes **reagents**, **catalysts** (anything in mol%) and **solvents**, and the structures after it are the **products**.\n\nType the **scale** in mmol (or the mass of the limiting reactant) and the **equivalents**; the molar masses come from the structures, from a formula such as K₂CO₃, or from a list of the usual reagents and solvents, and the masses, the volumes of the liquids, the molarity of the solvent and the **yield** follow. Copy it into Excel, save a .csv, or put it on the paper under the scheme.',
+    target: '#draw-rx-button',
+    side: 'bottom',
+    enter: () => messyScheme(true),
+    task: 'Open the table',
+    done: () => useRxTable.getState().arrow !== null,
+    doIt: { label: 'Open it for me', run: () => openReactionTable() },
+    leave: () => useRxTable.getState().set(null),
   },
   {
     id: 'draw-text',
@@ -1397,6 +1474,18 @@ export const STEPS: TourStep[] = [
     target: '#draw-export',
     side: 'bottom',
     enter: () => showDrawing('CC(=O)Oc1ccccc1C(=O)O'),
+  },
+  {
+    id: 'draw-cdxml',
+    chapter: 'draw-out',
+    title: 'Open a ChemDraw file',
+    text: 'The open button takes a **ChemDraw .cdxml** as well as a .c2d: structures, wedges and hashes, charges, labels such as OMe or R¹, every kind of arrow with the text over and under it, plus signs, brackets and captions all come across, in the file\'s own bond length so the page keeps its size. What Clausto cannot draw (orbitals, TLC plates, freehand) is left out and named in the message.\n\nChemDraw\'s binary **.cdx** is not read: in ChemDraw use File › Save As › CDXML first.',
+    target: '[data-tour="draw-workspace"]',
+    side: 'right',
+    enter: () => showDrawing(),
+    task: 'Open the example ChemDraw file',
+    done: () => /chemdraw-example/.test(ed().fileName),
+    doIt: { label: 'Open one for me', run: () => openDrawingFile('chemdraw-example.cdxml', CDXML_EXAMPLE) },
   },
   {
     id: 'draw-3d',

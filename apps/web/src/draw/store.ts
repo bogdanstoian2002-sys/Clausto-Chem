@@ -69,6 +69,12 @@ function payloadOf(raw: unknown): DrawPayload {
 
 const unsaved = (p: DrawPayload) => p.doc !== p.saved && !isEmptyDrawing(p.doc);
 
+/** Rewrites what follows from the structures (the stereo labels) on every change; set once OpenChemLib is loaded. */
+let decorate: ((d: Drawing) => Drawing) | null = null;
+export const setDecorator = (f: ((d: Drawing) => Drawing) | null) => {
+  decorate = f;
+};
+
 export const useDraw = create<DrawState>((set, get) => {
   /** Tell the tab bar whether the shown drawing has unsaved edits. */
   const flag = () => {
@@ -92,6 +98,7 @@ export const useDraw = create<DrawState>((set, get) => {
     commit: (doc, message, select) => {
       const s = get();
       if (doc === s.doc) return set({ preview: null });
+      if (decorate) doc = decorate(doc);
       set({ doc, past: [...s.past.slice(-LIMIT), s.doc], future: [], preview: null, ...(select && { selection: select }) });
       flag();
       if (message) useEditor.getState().say(message);

@@ -7,7 +7,9 @@ import { boxOf, groupsOf, movingIds } from './hit';
 import { makeCtx } from './render';
 import { drawingSvg } from './render';
 import { drawingPng, fromC2d, toC2d, toCdxml } from './files';
-import { newDrawingTab, useDraw } from './store';
+import { fromCdxml, looksLikeCdxml } from './cdxml';
+import { newDrawingTab, setDecorator, useDraw } from './store';
+import { stereoDescriptors, withStereoLabels } from './stereo';
 import { baseName, saveFile } from '../save';
 import { copyText } from '../clipboard';
 import { cleanStructures, drawingFromMolfile, drawingFromSmiles, molfileOfDrawing, placeBeside, smilesOfDrawing } from './ocl';
@@ -31,6 +33,7 @@ export function edit(fn: (ed: Ed) => void | boolean, message?: string, select?: 
 let OCLnow: typeof import('openchemlib') | null = null;
 const chem = () =>
   chemistryModules().then((m) => {
+    if (!OCLnow) setDecorator((d) => withStereoLabels(m.OCL, d));
     OCLnow = m.OCL;
     return m;
   });
@@ -351,8 +354,30 @@ export async function openDrawingFile(name: string, text: string) {
     say(`Opened ${name}`);
     return;
   }
+  if (/\.cdxml$/i.test(name) || looksLikeCdxml(text)) {
+    const { drawing, skipped } = fromCdxml(text);
+    const shownEmpty = useEditor.getState().drawing != null && isEmptyDrawing(st().doc) && !st().past.length;
+    const c2d = name.replace(/\.cdxml$/i, '.c2d');
+    if (shownEmpty) {
+      st().load({ doc: drawing, saved: drawing });
+      useEditor.setState({ fileName: c2d });
+    } else newDrawingTab(drawing, c2d);
+    window.dispatchEvent(new CustomEvent('clausto:draw-fit'));
+    say(`Opened ${name} from ChemDraw: ${structureCount(drawing)} structure${structureCount(drawing) === 1 ? '' : 's'}, ${drawing.arrows.length} arrow${drawing.arrows.length === 1 ? '' : 's'}${skipped.length ? `. Left out: ${skipped.join(', ')}` : ''}`);
+    return;
+  }
+  if (/\.cdx$/i.test(name)) return say(`${name} is ChemDraw's binary format. In ChemDraw use File › Save As › CDXML, then open the .cdxml here.`);
   if (/\.(mol|sdf)$/i.test(name)) return addMolfile(text);
-  say(`${name} is not a drawing: open .c2d, .mol or .sdf here`);
+  say(`${name} is not a drawing: open .c2d, .cdxml, .mol or .sdf here`);
+}
+
+/** Write (R)/(S) and (E)/(Z) beside the stereocentres and stereo double bonds, and keep them up to date (or take them away). */
+export async function showStereoLabels(on: boolean) {
+  const { OCL } = await chem();
+  edit((ed) => void (ed.d.style = { ...ed.d.style, stereoLabels: on || undefined }));
+  if (!on) return say('Took the stereo labels away');
+  const n = stereoDescriptors(OCL, st().doc).length;
+  say(n ? `Wrote ${n} stereo label${n === 1 ? '' : 's'}; they follow every change. A centre gets one once a wedge or hash gives it a configuration.` : 'No stereocentre has a configuration yet: draw a wedge or a hash at it (double bonds get E/Z by themselves)');
 }
 
 export const structureCount = (d: Drawing) => structures(d).length;

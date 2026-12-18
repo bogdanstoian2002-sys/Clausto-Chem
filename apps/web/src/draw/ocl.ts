@@ -7,7 +7,7 @@ import { Ed, insertDrawing } from './ops';
  * Between a drawing and OpenChemLib: a SMILES or a .mol becomes structures to edit, structures become a SMILES, a
  * .mol or a 3D molecule. OpenChemLib is passed in (it loads lazily in the app, and from disk in the tests).
  */
-type OCL = typeof OCLNamespace;
+export type OCL = typeof OCLNamespace;
 type Mol = OCLNamespace.Molecule;
 
 /** A molecule as drawing atoms and bonds (one bond = 1), centred on `at`. */

@@ -219,6 +219,16 @@ r = await call('edit_drawing', { action: 'tidy' });
 check('edit_drawing tidies the page', !r.isError && r.image?.mimeType === 'image/png', r.text.slice(0, 80));
 r = await call('view_image');
 check('view_image shows the drawing', !r.isError && r.image?.mimeType === 'image/png');
+r = await call('edit_drawing', { action: 'reaction_table', arrow: 1, mmol: 5, equiv: { LiAlH4: 1.5 } });
+check(
+  'edit_drawing gives the reaction table of the step, with the amounts',
+  !r.isError && /1 \(C8H8O\)\tReactant \(limiting\)\t120\.15\t1\.00\t5\.00\t601/.test(r.text) && /LiAlH4\tReagent\t37\.950\t1\.50\t7\.50\t285/.test(r.text) && /2 \(C8H10O\)\tProduct/.test(r.text),
+  JSON.stringify(r.text.slice(0, 500)),
+);
+r = await call('edit_drawing', { action: 'stereo_labels', on: true });
+const stereoOn = await page.evaluate(() => window.claustoDraw.getState().doc.style.stereoLabels === true);
+check('edit_drawing switches the (R)/(S) labels on', !r.isError && stereoOn && r.image?.mimeType === 'image/png', `${r.text.slice(0, 80)} ${stereoOn}`);
+await call('edit_drawing', { action: 'stereo_labels', on: false });
 const [svgDl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), call('edit_drawing', { action: 'export', format: 'svg' })]);
 check('edit_drawing exports an SVG', svgDl.suggestedFilename() === 'reduction.svg', svgDl.suggestedFilename());
 r = await call('edit_drawing', { action: 'to_3d', structure: 2 });

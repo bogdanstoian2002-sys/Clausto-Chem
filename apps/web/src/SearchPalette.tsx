@@ -132,6 +132,9 @@ export function buildItems(hooks: Hooks): PaletteItem[] {
     cmd('Broom: tidy the page', '2D', () => void tidyPage(), 'clean tidy layout align rows spacing arrows broom page scheme');
     cmd('Redraw the structures only (even bonds and angles)', '2D', () => void cleanUp(), 'clean coordinates even bonds angles');
     cmd('Animate the scheme (video, GIF, slides)', '2D', () => window.dispatchEvent(new Event('clausto:draw-animate')), 'animation movie mp4 gif build up powerpoint slides reveal');
+    cmd('Reaction table of a step (masses, equivalents, yield)', '2D', () => window.dispatchEvent(new Event('clausto:draw-rx')), 'reaction table stoichiometry equivalents equiv mmol mass mg yield scale limiting reagent notebook si excel');
+    cmd('Show or hide (R)/(S) and (E)/(Z) labels', '2D', () => window.dispatchEvent(new Event('clausto:draw-stereo')), 'stereo cip r s e z configuration chirality label stereocentre');
+    cmd('Open a ChemDraw file (.cdxml)', '2D', () => window.dispatchEvent(new Event('clausto:draw-open')), 'chemdraw cdxml open import file scheme');
     cmd('Show the drawing in 3D beside the paper', '2D', () => useSideViews.getState().set({ draw3d: !useSideViews.getState().draw3d }), '3d view side by side preview');
   }
   cmd('Build from a SMILES', 'Build', () => openSmiles(), 'smiles string text build from line notation structure paste draw molecule name formula ethanol aspirin caffeine');

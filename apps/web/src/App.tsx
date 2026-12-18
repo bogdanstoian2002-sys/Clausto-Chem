@@ -1459,7 +1459,7 @@ function FullApp() {
         <input
           ref={fileInput}
           type="file"
-          accept=".xyz,.trj,.allxyz,.gjf,.com,.mol,.sdf,.pdb,.ent,.cif,.log,.out,.cube,.cub,.fchk,.fch,.json,.c2d"
+          accept=".xyz,.trj,.allxyz,.gjf,.com,.mol,.sdf,.pdb,.ent,.cif,.log,.out,.cube,.cub,.fchk,.fch,.json,.c2d,.cdxml,.cdx"
           hidden
           onChange={(e) => {
             const f = e.target.files?.[0];

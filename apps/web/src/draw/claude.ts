@@ -1,6 +1,7 @@
 import { chemistryModules, smilesOfMolecule, useEditor } from '@clausto/viewport';
 import type { ToolContent } from '@clausto/ai';
-import { type ArrowKind, type DArrow, type Drawing, type LegendEntry, STYLE_PRESETS, emptyDrawing, formulaOf, isEmptyDrawing, measureText, structures } from './model';
+import { type ArrowKind, type DArrow, type Drawing, type LegendEntry, STYLE_PRESETS, emptyDrawing, formulaOf, isEmptyDrawing, measureText, valenceProblems, structures } from './model';
+import { tableFor, tableTsv } from './rxtable';
 import { Ed, addNumber, insertDrawing, syncLegend } from './ops';
 import { drawingFromSmiles, molfileOfDrawing, smilesOfDrawing } from './ocl';
 import { renderDrawing, drawingSvg, makeCtx } from './render';
@@ -8,7 +9,7 @@ import { boxOf } from './hit';
 import { tidyLayout } from './tidy';
 import { drawingPng, toCdxml } from './files';
 import { newDrawingTab, useDraw } from './store';
-import { toThreeD } from './actions';
+import { showStereoLabels, toThreeD } from './actions';
 import { DEFAULT_ANIM, buildFrames, schemeGif, schemeMp4, schemeSlides } from './animate';
 import { baseName, saveFile } from '../save';
 
@@ -65,12 +66,14 @@ export async function drawingSceneText(tabsLine: string): Promise<string> {
     } catch {
       /* no SMILES then */
     }
+    const problems = valenceProblems(d);
     out.push('', 'Structures (reading order):');
     list.forEach((ids, i) => {
       const f = formulaOf(d, ids);
       const num = d.texts.find((t) => t.number && ids.includes(t.number.of))?.text;
       const smiles = OCL ? smilesOfDrawing(OCL, d, ids) : null;
-      out.push(`${i + 1}. ${num ? `compound ${num} · ` : ''}${f.formula}${f.placeholders.length ? ` with placeholders ${f.placeholders.join(', ')}` : ''}${smiles?.smiles.length ? ` · SMILES ${smiles.smiles.join('.')}` : ''}`);
+      const bad = ids.map((id) => problems.get(id)).filter(Boolean);
+      out.push(`${i + 1}. ${num ? `compound ${num} · ` : ''}${f.formula}${f.placeholders.length ? ` with placeholders ${f.placeholders.join(', ')}` : ''}${smiles?.smiles.length ? ` · SMILES ${smiles.smiles.join('.')}` : ''}${bad.length ? ` · VALENCE PROBLEM: ${bad.join('; ')}` : ''}`);
     });
   } else out.push('', 'Structures: none');
   const arrows = arrowsInOrder(d);
@@ -278,6 +281,28 @@ export async function editDrawingTool(a: Args): Promise<ToolContent[] | string> 
       if (useEditor.getState().drawing != null) useDraw.getState().select(keep);
       const ed3 = useEditor.getState();
       return ed3.drawing == null ? `Built it in 3D in a new tab (${ed3.fileName}, ${ed3.mol.atoms.length} atoms, a force-field shape): optimize it before trusting numbers. get_scene now describes the 3D molecule.` : 'Could not build it in 3D (placeholders have no atoms: swap them for elements or groups first).';
+    }
+    case 'stereo_labels': {
+      await showStereoLabels(a.on !== false);
+      return picture(a.on !== false ? 'Showing (R)/(S) and (E)/(Z) labels; a centre without a wedge or hash has no configuration, so no label.' : 'Took the stereo labels away.');
+    }
+    case 'reaction_table': {
+      const list = arrowsInOrder(d);
+      const n = typeof a.arrow === 'number' ? a.arrow : 1;
+      const ar = list[n - 1];
+      if (!ar) throw new Error(`There is no arrow ${n}: the drawing has ${list.length}`);
+      const t = tableFor(d, ar);
+      if (typeof a.mmol === 'number' && a.mmol > 0) t.mmol = a.mmol;
+      const eq = a.equiv && typeof a.equiv === 'object' ? (a.equiv as Record<string, unknown>) : {};
+      for (const [name, v] of Object.entries(eq)) {
+        const row = t.rows.find((r) => r.name === name || r.name.startsWith(`${name} (`));
+        if (!row) throw new Error(`No row called ${name}: the rows are ${t.rows.map((r) => r.name).join(', ')}`);
+        if (typeof v === 'number' && v >= 0) row.equiv = row.role === 'catalyst' && v > 1 ? v / 100 : v;
+      }
+      const ed = new Ed(d);
+      ed.d.arrows = ed.d.arrows.map((x) => (x.id === ar.id ? { ...x, table: t } : x));
+      st.commit(ed.d, `Claude filled in the reaction table of arrow ${n}`);
+      return `Reaction table of arrow ${n} (tab-separated; the user sees it under the arrow's Reaction table button and can paste it into Excel):\n${tableTsv(t)}`;
     }
     case 'export': {
       const format = str(a.format);

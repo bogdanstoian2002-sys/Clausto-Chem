@@ -59,7 +59,8 @@ export png (2560 px) or png_transparent saves a picture of the current view; vie
 Clausto has a 2D side for structures and reaction schemes as journals print them (ACS 1996 style: 14.4 pt bonds, 10 pt Arial). Each drawing is a tab like a molecule; switch_tab moves between them.
 1. draw_scheme with items in reading order: structure (smiles, number), plus, arrow (above = reagents and catalysts; below = solvent, medium such as acidic or basic, temperature, time, atmosphere, then the yield on its own line), text; new_row for the next row. from_3d draws the shown 3D molecule. A caption ("Scheme 1. ...") and a legend for placeholders (D = donor) go underneath.
 2. Look at the picture it returns. edit_drawing set_arrow fixes the text on an arrow, add_text adds a note, set_style changes the look, tidy lines everything up again.
-3. edit_drawing to_3d builds a structure in a 3D tab (for a Gaussian job); export gives svg, png (300 dpi), cdxml (ChemDraw), mol, or the scheme building itself up as mp4, gif or one PNG per step for slides.
+3. edit_drawing stereo_labels writes (R)/(S) and (E)/(Z) beside the wedged centres and double bonds; reaction_table gives the masses for a step at a scale (mmol) with the equivalents, for the lab notebook. get_scene flags atoms with impossible valences (VALENCE PROBLEM): fix them before anything else. ChemDraw .cdxml files open as drawings.
+4. edit_drawing to_3d builds a structure in a 3D tab (for a Gaussian job); export gives svg, png (300 dpi), cdxml (ChemDraw), mol, or the scheme building itself up as mp4, gif or one PNG per step for slides.
 Text markup everywhere: digits in formulas over and under arrows are subscripted for you (K2CO3), ^+ or ^{2+} is a superscript, _{n} a subscript, **bold**, *italic*.
 
 ## Retrosynthesis

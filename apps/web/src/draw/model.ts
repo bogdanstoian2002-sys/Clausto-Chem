@@ -1,3 +1,4 @@
+import type { RxTable } from './rxtable';
 /**
  * Clausto 2D: the drawing document, the way a journal scheme is drawn.
  *
@@ -63,6 +64,8 @@ export interface DText {
   formula?: boolean;
   /** A compound number: bold, kept under the structure that atom belongs to. */
   number?: { of: number };
+  /** An (R)/(S) or (E)/(Z) label, rewritten from the structure while the style shows them: next to atom `of` (for E/Z, of the double bond `bond`). */
+  stereo?: { of: number; bond?: number };
   /** The legend of the placeholders: rewritten from `legend` whenever that changes. */
   legend?: boolean;
   /** A caption such as "Scheme 1." whose first word is bold. */
@@ -84,6 +87,8 @@ export interface DArrow {
   above?: string;
   below?: string;
   color?: string;
+  /** The step's reaction table (scale, equivalents, what was isolated), as typed. */
+  table?: RxTable;
 }
 
 export type ShapeKind = 'plus' | 'square' | 'round' | 'brace' | 'ts' | 'rect' | 'circle';
@@ -129,6 +134,8 @@ export interface DrawStyle {
   carbons: 'none' | 'terminal' | 'all';
   background: string;
   /** Name of the preset this style came from, if unchanged. */
+  /** Write (R)/(S) at stereocentres and (E)/(Z) at stereo double bonds, kept up to date as the structures change. */
+  stereoLabels?: boolean;
   preset?: string;
 }
 
@@ -175,6 +182,9 @@ export const fontName = (f: string) => f.split(',')[0].replace(/"/g, '').replace
 export function emptyDrawing(style: DrawStyle = ACS_1996): Drawing {
   return { version: 1, atoms: [], bonds: [], texts: [], arrows: [], shapes: [], legend: [], style: { ...style }, nextId: 1 };
 }
+
+/** The atom a text belongs to and moves with: a compound number's structure, a stereo label's atom. */
+export const anchorOf = (t: DText) => t.number?.of ?? t.stereo?.of;
 
 /** Anything at all to draw. */
 export const isEmptyDrawing = (d: Drawing) => !d.atoms.length && !d.texts.length && !d.arrows.length && !d.shapes.length;
@@ -352,6 +362,29 @@ export function implicitH(atom: DAtom, bondOrderSum: number): number {
     if (cap >= used) return Math.max(0, cap - used);
   }
   return 0;
+}
+
+/**
+ * Atoms that make more bonds than their element can, as ChemDraw's red box shows them: a carbon with five bonds, a
+ * neutral oxygen with three, a neutral nitrogen with four. Labels, placeholders and metals are never flagged.
+ */
+export function valenceProblems(d: Drawing, adj = adjacency(d), sums = bondSums(d, adj)): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const a of d.atoms) {
+    if (a.label || a.el === '*') continue;
+    const vals = VALENCE[a.el];
+    if (!vals) continue;
+    const q = a.charge ?? 0;
+    const used = (sums.get(a.id) ?? 0) + (a.radical ? 1 : 0);
+    const cap = Math.max(...vals) + (a.el === 'C' || a.el === 'Si' || a.el === 'Ge' || a.el === 'H' ? -Math.abs(q) : a.el === 'B' ? -q : q);
+    const bonds = `${used} bond${used === 1 ? '' : 's'}`;
+    if (used > cap) {
+      const usual = Math.min(...vals) + (a.el === 'C' || a.el === 'Si' || a.el === 'Ge' || a.el === 'H' ? -Math.abs(q) : a.el === 'B' ? -q : q);
+      const plus = (a.el === 'N' || a.el === 'O' || a.el === 'S' || a.el === 'P') && used === usual + 1 && q === 0;
+      out.set(a.id, `${a.el} with ${bonds}: it makes ${usual}${plus ? ', or give it a + charge' : ''}`);
+    } else if (a.el === 'N' && q === 0 && used === 4) out.set(a.id, 'N with 4 bonds needs a + charge');
+  }
+  return out;
 }
 
 /** Bond order sum of every atom. */

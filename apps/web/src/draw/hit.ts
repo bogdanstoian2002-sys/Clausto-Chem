@@ -1,6 +1,6 @@
 import { type Drawing, type Pt, curvePoint, distToSegment, isCurved } from './model';
 import { type Box, type Ctx, P, arrowHeadSize, textBox } from './render';
-import { component } from './model';
+import { anchorOf, component } from './model';
 
 /** What is under the pointer. */
 export type Hit = { kind: 'atom' | 'bond' | 'text' | 'arrow' | 'shape'; id: number } | null;
@@ -162,8 +162,9 @@ export function movingIds(d: Drawing, selection: Iterable<number>): Set<number> 
   const out = new Set(selection);
   for (const b of d.bonds) if (out.has(b.id)) out.add(b.a).add(b.b);
   for (const t of d.texts) {
-    if (!t.number || out.has(t.id) || !out.has(t.number.of)) continue;
-    const whole = [...component(d, t.number.of)].every((i) => out.has(i));
+    const of = anchorOf(t);
+    if (of === undefined || out.has(t.id) || !out.has(of)) continue;
+    const whole = [...component(d, of)].every((i) => out.has(i));
     if (whole) out.add(t.id);
   }
   return out;
@@ -172,7 +173,7 @@ export function movingIds(d: Drawing, selection: Iterable<number>): Set<number> 
 /** A whole structure (atoms, bonds and its number) from one of its atoms. */
 export function wholeStructure(d: Drawing, atomId: number): number[] {
   const atoms = component(d, atomId);
-  return [...atoms, ...d.bonds.filter((b) => atoms.has(b.a)).map((b) => b.id), ...d.texts.filter((t) => t.number && atoms.has(t.number.of)).map((t) => t.id)];
+  return [...atoms, ...d.bonds.filter((b) => atoms.has(b.a)).map((b) => b.id), ...d.texts.filter((t) => atoms.has(anchorOf(t) ?? -1)).map((t) => t.id)];
 }
 
 /**
@@ -189,11 +190,11 @@ export function groupsOf(ctx: Ctx, selection: number[]): { ids: number[]; box: B
     let ids: number[];
     if (ctx.byId.has(id)) {
       const atoms = [...component(d, id)].filter((i) => sel.has(i));
-      ids = [...atoms, ...d.texts.filter((t) => t.number && atoms.includes(t.number.of) && sel.has(t.id)).map((t) => t.id)];
+      ids = [...atoms, ...d.texts.filter((t) => atoms.includes(anchorOf(t) ?? -1) && sel.has(t.id)).map((t) => t.id)];
     } else if (d.bonds.some((b) => b.id === id)) continue;
     else ids = [id];
     ids.forEach((i) => done.add(i));
-    const box = boxOf(ctx, ids.filter((i) => !d.texts.some((t) => t.id === i && t.number)));
+    const box = boxOf(ctx, ids.filter((i) => !d.texts.some((t) => t.id === i && anchorOf(t) !== undefined)));
     if (box) out.push({ ids, box: { x0: box.x0 / ctx.L, y0: box.y0 / ctx.L, x1: box.x1 / ctx.L, y1: box.y1 / ctx.L } });
   }
   return out;

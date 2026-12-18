@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BoxIcon, ChevronDownIcon, ClipboardCopyIcon, DownloadIcon, FolderOpenIcon, Grid3x3Icon, LayoutTemplateIcon, MaximizeIcon, Redo2Icon, SaveIcon, Undo2Icon, WandSparklesIcon, FilmIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react';
+import { BoxIcon, ChevronDownIcon, ClipboardCopyIcon, DownloadIcon, FolderOpenIcon, Grid3x3Icon, LayoutTemplateIcon, MaximizeIcon, Redo2Icon, SaveIcon, Undo2Icon, WandSparklesIcon, FilmIcon, FlaskConicalIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react';
 import { chemistryModules } from '@clausto/viewport';
 import { Button } from '../components/ui/button';
 import { Tip } from '../components/ui/tooltip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui/dialog';
-import { addSmiles, tidyPage, copyPicture, copySmiles, exportCdxml, exportMol, exportPng, exportSvg, openDrawingFile, saveDrawing, toThreeD } from './actions';
+import { addSmiles, tidyPage, copyPicture, copySmiles, exportCdxml, exportMol, exportPng, exportSvg, openDrawingFile, saveDrawing, showStereoLabels, toThreeD } from './actions';
 import { useDraw } from './store';
 import { useSideViews } from './SideViews';
 import { AnimateDialog, openAnimate } from './AnimateDialog';
+import { ReactionTableDialog, openReactionTable } from './ReactionTable';
 import { isEmptyDrawing } from './model';
 import { cn } from '../lib/utils';
 import { drawingFromSmiles } from './ocl';
@@ -166,22 +167,34 @@ export function DrawBar() {
     const open = () => setTemplates(true);
     window.addEventListener('clausto:draw-templates', open);
     window.addEventListener('clausto:draw-animate', openAnimate);
+    const rx = () => openReactionTable();
+    window.addEventListener('clausto:draw-rx', rx);
     return () => {
       window.removeEventListener('clausto:draw-templates', open);
       window.removeEventListener('clausto:draw-animate', openAnimate);
+      window.removeEventListener('clausto:draw-rx', rx);
     };
   }, []);
   const zoom = (f: number | 'fit') => window.dispatchEvent(new CustomEvent('clausto:draw-zoom', { detail: f }));
   const open = () => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.c2d,.mol,.sdf';
+    input.accept = '.c2d,.cdxml,.cdx,.mol,.sdf';
     input.onchange = async () => {
       const f = input.files?.[0];
       if (f) await openDrawingFile(f.name, await f.text());
     };
     input.click();
   };
+  useEffect(() => {
+    const stereo = () => void showStereoLabels(!useDraw.getState().doc.style.stereoLabels);
+    window.addEventListener('clausto:draw-open', open);
+    window.addEventListener('clausto:draw-stereo', stereo);
+    return () => {
+      window.removeEventListener('clausto:draw-open', open);
+      window.removeEventListener('clausto:draw-stereo', stereo);
+    };
+  });
   const tip = (label: string, onClick: () => void, icon: React.ReactNode, opts: { shortcut?: string; disabled?: boolean; id?: string; on?: boolean } = {}) => (
     <Tip label={label} shortcut={opts.shortcut} side="bottom">
       <Button id={opts.id} size="icon-sm" variant={opts.on ? 'active' : 'ghost'} onClick={onClick} disabled={opts.disabled} aria-label={label}>
@@ -224,8 +237,13 @@ export function DrawBar() {
           <FilmIcon /> Animate
         </Button>
       </Tip>
+      <Tip label="Reaction table: masses, equivalents, mmol and the yield of a step (select its arrow first if there are several)" side="bottom">
+        <Button size="sm" variant="ghost" onClick={() => openReactionTable()} disabled={!s.doc.arrows.length} id="draw-rx-button">
+          <FlaskConicalIcon /> Table
+        </Button>
+      </Tip>
       <span className="ml-auto" />
-      {tip('Open a .c2d drawing or a .mol', open, <FolderOpenIcon />)}
+      {tip('Open a .c2d drawing, a ChemDraw .cdxml or a .mol', open, <FolderOpenIcon />)}
       {tip('Save the drawing (.c2d, to edit again)', () => void saveDrawing(), <SaveIcon />, { shortcut: 'Ctrl S' })}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -255,6 +273,7 @@ export function DrawBar() {
       </DropdownMenu>
       <TemplatesDialog open={templates} onOpenChange={setTemplates} />
       <AnimateDialog />
+      <ReactionTableDialog />
     </div>
   );
 }

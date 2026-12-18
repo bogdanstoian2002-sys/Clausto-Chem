@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '@clausto/viewport';
 import { element } from '@clausto/core';
-import { type DAtom, type Drawing, type Pt, angleOf, chargeText, deg, dist, isCurved, polar, rad, snapAngle } from './model';
+import { type DAtom, type Drawing, type Pt, angleOf, chargeText, deg, dist, isCurved, polar, rad, snapAngle, valenceProblems } from './model';
 import { Ed, MERGE, addChain, addNumber, addRing, chainLength, chainPoints, deleteObjects, growBond, mergeLanded, moveObjects, nearestAtom, ringPoints, rotateObjects, bondDirection, type RingTarget } from './ops';
 import { type Hit, boxOf, hitTest, movingIds, objectsInBox, wholeStructure } from './hit';
 import { makeCtx, renderDrawing, textBox, textSize } from './render';
@@ -649,6 +649,20 @@ export function DrawCanvas() {
     const { a, b } = boxRect;
     overlay.push(<rect key="box" x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(a.x - b.x)} height={Math.abs(a.y - b.y)} fill={hl} fillOpacity={0.06} stroke={hl} strokeWidth={px(1)} />);
   }
+  // atoms with more bonds than they can make: a red box, as ChemDraw draws it (never in the exports)
+  if (!moving)
+    for (const [id, why] of valenceProblems(doc, ctx.adj, ctx.sums)) {
+      const a = ctx.byId.get(id);
+      if (!a) continue;
+      const lb = ctx.labels.get(id)?.box;
+      const r = Math.max(px(6), L * 0.22);
+      const bx = lb ?? { x0: a.x * L - r, y0: a.y * L - r, x1: a.x * L + r, y1: a.y * L + r };
+      overlay.push(
+        <rect key={`val-${id}`} data-valence={id} x={bx.x0 - px(2)} y={bx.y0 - px(2)} width={bx.x1 - bx.x0 + px(4)} height={bx.y1 - bx.y0 + px(4)} fill="none" stroke="#dc2626" strokeWidth={px(1.2)} style={{ pointerEvents: 'all' }}>
+          <title>{why}</title>
+        </rect>,
+      );
+    }
   // the ring the ring tool would put down
   if (s.tool === 'ring' && pointer && !drag.current) {
     const pts = ringPlan(pointer, hover);
