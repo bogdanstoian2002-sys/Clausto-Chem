@@ -120,29 +120,38 @@ export function VolumeView() {
   }, [geoms]);
   if (!v || !geoms || !v.visible) return null;
   const transparent = v.opacity < 0.99;
-  const material = (color: string, vertexColors = false) => (
+  const material = (color: string, side: THREE.Side, vertexColors = false) => (
     <meshStandardMaterial
-      key={vertexColors ? 'mapped' : 'plain'}
+      key={`${vertexColors ? 'mapped' : 'plain'}:${side}`}
       color={color}
       vertexColors={vertexColors}
       roughness={0.35}
       metalness={0.05}
-      side={THREE.DoubleSide}
+      side={side}
       transparent={transparent}
       opacity={v.opacity}
-      depthWrite={!transparent}
+      // a transparent surface still writes depth: without it the lobe behind paints over the one in front,
+      // and the red half of an orbital covers the blue half (the two lobes are one surface, drawn in any order)
+      depthWrite
     />
   );
+  // back faces first, then front faces: each lobe is a closed surface, so this draws it from the inside out
+  // and what is nearer always ends up on top, whatever order the triangles are in
+  const passes: THREE.Side[] = transparent ? [THREE.BackSide, THREE.FrontSide] : [THREE.DoubleSide];
   return (
     <group ref={group}>
-      <mesh geometry={geoms.plus} renderOrder={transparent ? 2 : 0}>
-        {geoms.colored ? material('#ffffff', true) : material(v.signed ? COLORS.plus : COLORS.density)}
-      </mesh>
-      {geoms.minus && (
-        <mesh geometry={geoms.minus} renderOrder={transparent ? 2 : 0}>
-          {material(COLORS.minus)}
-        </mesh>
-      )}
+      {passes.map((side, pass) => (
+        <group key={pass}>
+          <mesh geometry={geoms.plus} renderOrder={transparent ? 2 + pass : 0}>
+            {geoms.colored ? material('#ffffff', side, true) : material(v.signed ? COLORS.plus : COLORS.density, side)}
+          </mesh>
+          {geoms.minus && (
+            <mesh geometry={geoms.minus} renderOrder={transparent ? 2 + pass : 0}>
+              {material(COLORS.minus, side)}
+            </mesh>
+          )}
+        </group>
+      ))}
     </group>
   );
 }

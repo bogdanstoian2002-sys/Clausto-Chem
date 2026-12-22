@@ -40,6 +40,10 @@ import { ClaudeActivityPill, ClaudeButton } from './ai/ClaudePanel';
 import { initClaude } from './ai/bridge';
 import { watchUnsaved } from './unsaved';
 import { TabBar, requestCloseTab } from './TabBar';
+import { DrawWorkspace } from './draw/DrawWorkspace';
+import { DrawRail } from './draw/DrawRail';
+import { DrawPanel } from './draw/DrawPanel';
+import { drawFromThreeD } from './draw/actions';
 import { copyAtoms, pasteAtoms, watchCopyPaste } from './copyPaste';
 import { loadSession, watchSession } from './session';
 import { CalcGuide, openCalcGuide } from './calc/CalcGuide';
@@ -126,6 +130,7 @@ import {
   ShuffleIcon,
   CrosshairIcon,
   WaypointsIcon,
+  PenToolIcon,
 } from 'lucide-react';
 import { Button } from './components/ui/button';
 import { Tip, TooltipProvider } from './components/ui/tooltip';
@@ -153,6 +158,7 @@ import { VolumePanel } from './VolumePanel';
 import { FocusBar, PartOffer, workOnPart } from './PartFocus';
 import { StepCounter, arrowStep } from './StepCounter';
 import { SplitMenuItems, SplitPane } from './SplitView';
+import { Flat2dPane, useSideViews } from './draw/SideViews';
 import { Tour } from './tutorial/Tour';
 import { Tutorials } from './tutorial/Tutorials';
 import { startTutorial } from './tutorial/tourStore';
@@ -213,8 +219,16 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-80">
           <DropdownMenuItem onSelect={() => s.newTab()}>
-            <FilePlusIcon /> New molecule (new tab)
+            <FilePlusIcon /> New molecule (3D)
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => s.newDrawing()} id="file-new-drawing">
+            <PenToolIcon /> New drawing (2D) <DropdownMenuShortcut>Ctrl Alt N</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          {hasAtoms && s.drawing == null && (
+            <DropdownMenuItem onSelect={() => void drawFromThreeD()} id="file-draw-2d">
+              <PenToolIcon /> Draw this molecule in 2D
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={() => openSmiles()} id="file-smiles">
             <TypeIcon /> Build from a SMILES…
           </DropdownMenuItem>
@@ -289,7 +303,7 @@ function TopBar({ onOpen, onSearch, onFolder, onHelp, onPanel }: { onOpen: () =>
       </DropdownMenu>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" className="text-[13px] max-sm:px-2">
+          <Button variant="ghost" size="sm" className="text-[13px] max-sm:px-2" data-tour="view-menu">
             View <ChevronDownIcon className="size-3.5! opacity-60" />
           </Button>
         </DropdownMenuTrigger>
@@ -1324,6 +1338,8 @@ function FullApp() {
   }, []);
   const [drawer, setDrawer] = useState(false);
   const narrow = usePhoneLayout();
+  const drawingTab = useEditor((s) => s.drawing != null);
+  const flat2d = useSideViews((s) => s.flat2d);
   const side = useSidePanel();
   const sideCol = narrow ? undefined : sideColumn(side);
   useEffect(() => {
@@ -1381,6 +1397,10 @@ function FullApp() {
         e.preventDefault();
         void savePicture(e.shiftKey);
       }
+      if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        useEditor.getState().newDrawing();
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         fileInput.current?.click();
@@ -1388,6 +1408,10 @@ function FullApp() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         saveAs('gjf');
+      }
+      if (useEditor.getState().drawing != null) {
+        if (!typing && e.key === '?') setHelp((h) => !h);
+        return;
       }
       arrowStep(e);
       if (!typing && e.key === '?') setHelp((h) => !h);
@@ -1435,7 +1459,7 @@ function FullApp() {
         <input
           ref={fileInput}
           type="file"
-          accept=".xyz,.trj,.allxyz,.gjf,.com,.mol,.sdf,.pdb,.ent,.cif,.log,.out,.cube,.cub,.fchk,.fch,.json"
+          accept=".xyz,.trj,.allxyz,.gjf,.com,.mol,.sdf,.pdb,.ent,.cif,.log,.out,.cube,.cub,.fchk,.fch,.json,.c2d,.cdxml,.cdx"
           hidden
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -1443,7 +1467,7 @@ function FullApp() {
             e.target.value = '';
           }}
         />
-        <ToolRail />
+        {drawingTab ? <DrawRail /> : <ToolRail />}
         <TabBar />
         <CalcGuide />
         <ProfileDialog />
@@ -1466,12 +1490,16 @@ function FullApp() {
         <Tour />
         <Tutorials />
         <main className="stage relative flex min-h-0 overflow-hidden bg-stage [grid-area:stage] max-md:min-h-[60vh]">
-          <div className="stage-main relative h-full min-w-0 flex-1">
+          <div className={`stage-main relative h-full min-w-0 flex-1 ${drawingTab ? 'invisible' : ''}`} aria-hidden={drawingTab || undefined}>
             <Viewport background={OPTIONS.background} autoRotate={OPTIONS.spin} />
-            <ViewOverlay />
-            <VolumePanel />
-            <StageMenu />
-            <PartOffer />
+            {!drawingTab && (
+              <>
+                <ViewOverlay />
+                <VolumePanel />
+                <StageMenu />
+                <PartOffer />
+              </>
+            )}
             {box && <div className="box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
             {transform && (
               <div className="hud">
@@ -1480,7 +1508,8 @@ function FullApp() {
               </div>
             )}
           </div>
-          <SplitPane />
+          {drawingTab && <DrawWorkspace />}
+          {!drawingTab && (flat2d ? <Flat2dPane /> : <SplitPane />)}
           {!narrow && <ShowPanelTab />}
           {dragOver && <div className="dropzone">Drop a .xyz, .gjf, .com, .mol/.sdf, .pdb/.cif, Gaussian .log, .fchk or .cube file (or several .log files to compare them)</div>}
         </main>
@@ -1491,14 +1520,14 @@ function FullApp() {
               <Drawer.Content className="side fixed inset-x-0 bottom-0 z-50 flex h-[82vh] flex-col rounded-t-2xl border-t border-border bg-card outline-none">
                 <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/40" />
                 <Drawer.Title className="sr-only">Panels</Drawer.Title>
-                <SidePanel tab={tab} setTab={setTab} />
+                {drawingTab ? <DrawPanel /> : <SidePanel tab={tab} setTab={setTab} />}
               </Drawer.Content>
             </Drawer.Portal>
           </Drawer.Root>
         ) : (
           <aside data-tour="side-panel" className={`side relative min-h-0 flex-col border-l border-border bg-card [grid-area:side] ${side.hidden ? 'hidden' : 'flex'}`}>
             <SideResizeHandle />
-            <SidePanel tab={tab} setTab={setTab} canHide />
+            {drawingTab ? <DrawPanel /> : <SidePanel tab={tab} setTab={setTab} canHide />}
           </aside>
         )}
         <footer className="status flex h-7 items-center justify-between gap-3 border-t border-border bg-card px-3 text-xs text-muted-foreground [grid-area:status]">

@@ -63,7 +63,7 @@ async function saveSession(s: Session): Promise<void> {
 
 /** Has anything worth saving changed since the last save? (Compares by reference: edits make new objects.) */
 function signature(s: Session): unknown[] {
-  return [s.active, ...s.tabs.flatMap((t) => [t.fileName, t.mol, t.saved, t.log, t.frame, t.keyframes, t.selection])];
+  return [s.active, ...s.tabs.flatMap((t) => [t.fileName, t.mol, t.saved, t.log, t.frame, t.keyframes, t.selection, t.drawing])];
 }
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 

@@ -99,6 +99,15 @@ export interface EditorState {
   activeTab: number;
   /** Open an empty molecule in a new tab. */
   newTab: () => void;
+  /**
+   * Open a 2D drawing in a new tab (empty, or this drawing document). The drawing itself lives in the web app's
+   * drawing store; this store only keeps it while its tab is set aside, through `drawingBridge`.
+   */
+  newDrawing: (drawing?: unknown, fileName?: string) => void;
+  /** The shown tab's drawing as it was when the tab was shown (null: the shown tab is a 3D molecule). Read the live drawing through drawingBridge. */
+  drawing: unknown | null;
+  /** The shown drawing has edits that are not saved (kept up to date by the drawing store). */
+  drawingUnsaved: boolean;
   /** Show another tab (each keeps its own molecule, undo history, selection, keyframes, output and view). */
   switchTab: (id: number) => void;
   /** Close a tab without asking (the app asks first when it has unsaved edits). Closing the last one leaves an empty tab. */
@@ -243,7 +252,21 @@ export interface TabInfo {
   unsaved: boolean;
   /** A Gaussian output is open in it. */
   log: boolean;
+  /** A 2D drawing rather than a 3D molecule. */
+  drawing?: boolean;
 }
+
+/**
+ * The web app's 2D drawing store registers here: how to read the live drawing of the shown tab (to set it aside),
+ * how to show a drawing, and what of it to keep between visits (the document without its undo history).
+ */
+export const drawingBridge: {
+  get: (() => unknown) | null;
+  set: ((drawing: unknown) => void) | null;
+  forSession: ((drawing: unknown) => unknown) | null;
+  unsavedOf: ((drawing: unknown) => boolean) | null;
+  isEmpty: ((drawing: unknown) => boolean) | null;
+} = { get: null, set: null, forSession: null, unsavedOf: null, isEmpty: null };
 
 export interface OpenOptions {
   /** true: replace the shown tab; false: always open a new tab. Default: replace only an empty or untouched sample tab. */
@@ -273,6 +296,8 @@ interface Doc {
   fileName: string;
   selection: number[];
   camera: CameraState | null;
+  /** A 2D drawing tab: its drawing (null for a 3D molecule). */
+  drawing: unknown | null;
 }
 
 /** One tab as saved between visits: what is on screen and what was last saved, without the undo history. */
@@ -286,6 +311,8 @@ export interface SessionTab {
   keyframes: Keyframe[];
   selection: number[];
   camera: CameraState | null;
+  /** A 2D drawing tab (absent or null for a 3D molecule). */
+  drawing?: unknown | null;
 }
 
 export interface Session {
@@ -297,7 +324,14 @@ export interface Session {
 
 /** The tabs in the order shown, with the live name and unsaved flag of the shown one. */
 export function openTabs(s: Pick<EditorState, 'tabs' | 'activeTab' | 'fileName' | 'unsaved' | 'mol' | 'log'>): TabInfo[] {
-  return s.tabs.map((t) => (t.id === s.activeTab ? { id: t.id, fileName: s.fileName, unsaved: s.unsaved && s.mol.atoms.length > 0, log: !!s.log } : t));
+  const st = s as Partial<EditorState>;
+  return s.tabs.map((t) =>
+    t.id === s.activeTab
+      ? st.drawing != null
+        ? { id: t.id, fileName: s.fileName, unsaved: !!st.drawingUnsaved, log: false, drawing: true }
+        : { id: t.id, fileName: s.fileName, unsaved: s.unsaved && s.mol.atoms.length > 0, log: !!s.log }
+      : t,
+  );
 }
 
 /** The molecule of a tab as it is now (the shown one or one set aside), or null for a closed tab. */
@@ -324,7 +358,8 @@ const docs = new Map<number, Doc>();
 
 /** Hiding or showing atoms is not an edit worth a "save your changes?" prompt. */
 const isUnsaved = () => history.present !== saved && !sameApartFromHidden(history.present, saved);
-const docUnsaved = (d: Doc) => d.history.present.atoms.length > 0 && d.history.present !== d.saved && !sameApartFromHidden(d.history.present, d.saved);
+const docUnsaved = (d: Doc) =>
+  d.drawing != null ? !!drawingBridge.unsavedOf?.(d.drawing) : d.history.present.atoms.length > 0 && d.history.present !== d.saved && !sameApartFromHidden(d.history.present, d.saved);
 
 const ALIAS_KEY = 'clausto.aliases';
 function readAliases(): Record<string, string> {
@@ -407,12 +442,12 @@ export const useEditor = create<EditorState>((set, get) => {
   const validSelection = (sel: number[], mol: Molecule) => sel.filter((i) => i < mol.atoms.length);
 
   // ---------- tabs ----------
-  const blank = (mol: Molecule, fileName: string): Doc => ({ id: nextId++, history: new History(mol), saved: mol, scratch: false, log: null, frame: 0, keyframes: [], fileName, selection: [], camera: null });
-  const infoOf = (d: Doc): TabInfo => ({ id: d.id, fileName: d.fileName, unsaved: docUnsaved(d), log: !!d.log });
+  const blank = (mol: Molecule, fileName: string): Doc => ({ id: nextId++, history: new History(mol), saved: mol, scratch: false, log: null, frame: 0, keyframes: [], fileName, selection: [], camera: null, drawing: null });
+  const infoOf = (d: Doc): TabInfo => ({ id: d.id, fileName: d.fileName, unsaved: docUnsaved(d), log: !!d.log, ...(d.drawing != null && { drawing: true }) });
   /** The shown tab, packed up to be set aside. */
   const pack = (): Doc => {
     const s = get();
-    return { id: activeId, history, saved, scratch, log: s.log, frame: s.frame, keyframes: s.keyframes, fileName: s.fileName, selection: s.selection, camera: cameraBridge.get?.() ?? null };
+    return { id: activeId, history, saved, scratch, log: s.log, frame: s.frame, keyframes: s.keyframes, fileName: s.fileName, selection: s.selection, camera: s.drawing != null ? null : (cameraBridge.get?.() ?? null), drawing: s.drawing != null ? (drawingBridge.get?.() ?? s.drawing) : null };
   };
   /** Set the shown tab aside: returns the tab list with its entry up to date. */
   const setAside = (): TabInfo[] => {
@@ -438,13 +473,16 @@ export const useEditor = create<EditorState>((set, get) => {
       box: null,
       transform: null,
       activeTab: d.id,
+      drawing: d.drawing,
+      drawingUnsaved: d.drawing != null && !!drawingBridge.unsavedOf?.(d.drawing),
       ...extra,
     });
-    if (d.camera && cameraBridge.set) cameraBridge.set(d.camera);
+    if (d.drawing != null) drawingBridge.set?.(d.drawing);
+    else if (d.camera && cameraBridge.set) cameraBridge.set(d.camera);
     else set({ frameRequest: get().frameRequest + 1 });
   };
   /** Nothing would be lost by reusing the shown tab: it is empty, or the untouched startup sample. */
-  const reusable = () => !get().log && !history.canUndo && !history.canRedo && (scratch || !history.present.atoms.length);
+  const reusable = () => get().drawing == null && !get().log && !history.canUndo && !history.canRedo && (scratch || !history.present.atoms.length);
   /** Open a new document: in the shown tab (replace) or in a new tab at the end. */
   const open = (d: Doc, opts: OpenOptions | undefined, extra: Partial<EditorState>) => {
     d.scratch = !!opts?.scratch;
@@ -523,6 +561,17 @@ export const useEditor = create<EditorState>((set, get) => {
     unsaved: false,
     tabs: [{ id: 1, fileName: 'untitled.gjf', unsaved: false, log: false }],
     activeTab: 1,
+    drawing: null,
+    drawingUnsaved: false,
+    newDrawing: (drawing, fileName) => {
+      const names = new Set(openTabs(get()).map((t) => t.fileName));
+      let name = fileName ?? 'drawing.c2d';
+      const [stem, ext] = name.includes('.') ? [name.slice(0, name.lastIndexOf('.')), name.slice(name.lastIndexOf('.'))] : [name, ''];
+      for (let n = 2; names.has(name); n++) name = `${stem}-${n}${ext}`;
+      const d = blank(emptyMolecule(), name);
+      d.drawing = drawing ?? {};
+      open(d, { replace: false }, { message: `New drawing: ${name}` });
+    },
     newTab: () => {
       const names = new Set(openTabs(get()).map((t) => t.fileName));
       let name = 'untitled.gjf';
@@ -552,7 +601,7 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     restoreSession: (session) => {
       const restored = (session?.tabs ?? [])
-        .filter((t) => t?.mol?.atoms?.length || t?.log)
+        .filter((t) => t?.mol?.atoms?.length || t?.log || t?.drawing)
         .map((t) => {
           const d = blank(t.mol, t.fileName || 'untitled.gjf');
           d.saved = t.saved ?? t.mol;
@@ -561,6 +610,7 @@ export const useEditor = create<EditorState>((set, get) => {
           d.keyframes = t.keyframes ?? [];
           d.selection = t.selection ?? [];
           d.camera = t.camera ?? null;
+          d.drawing = t.drawing ?? null;
           return d;
         });
       if (!restored.length) return [];
@@ -989,6 +1039,13 @@ export function sessionSnapshot(): Session {
     if (!shown && !d) continue;
     const h = shown ? history : d!.history;
     const log = shown ? s.log : d!.log;
+    const drawing = shown ? (s.drawing != null ? (drawingBridge.get?.() ?? s.drawing) : null) : d!.drawing;
+    if (drawing != null) {
+      if (drawingBridge.isEmpty?.(drawing)) continue;
+      if (shown) active = tabs.length;
+      tabs.push({ fileName: shown ? s.fileName : d!.fileName, mol: emptyMolecule(), saved: null, log: null, frame: 0, keyframes: [], selection: [], camera: null, drawing: drawingBridge.forSession?.(drawing) ?? drawing });
+      continue;
+    }
     const keep = !!log || (h.present.atoms.length > 0 && !((shown ? scratch : d!.scratch) && !h.canUndo));
     if (!keep) continue;
     const sv = shown ? saved : d!.saved;

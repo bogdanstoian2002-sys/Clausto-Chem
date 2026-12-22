@@ -208,6 +208,143 @@ const DEMOS = {
     await sleep(600);
   },
 };
+// ---------- the 2D drawing lessons ----------
+/** The middle of everything drawn, on screen. */
+const drawingMiddle = (page) =>
+  page.evaluate(() => {
+    const s = window.claustoDraw.getState();
+    const r = document.querySelector('.draw-canvas').getBoundingClientRect();
+    const L = s.doc.style.bondLength;
+    const xs = s.doc.atoms.map((a) => a.x);
+    const ys = s.doc.atoms.map((a) => a.y);
+    if (!xs.length) return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: 0, h: 0 };
+    const k = L * s.zoom;
+    return { x: r.left + s.panX + ((Math.min(...xs) + Math.max(...xs)) / 2) * k, y: r.top + s.panY + ((Math.min(...ys) + Math.max(...ys)) / 2) * k, w: (Math.max(...xs) - Math.min(...xs)) * k, h: (Math.max(...ys) - Math.min(...ys)) * k };
+  });
+/** Press the first thing a Playwright locator finds. */
+async function pressLocator(ui, page, locator) {
+  const b = await locator.first().boundingBox();
+  if (!b) return false;
+  await ui.to(b.x + b.width / 2, b.y + b.height / 2);
+  await ui.ring(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  return true;
+}
+Object.assign(DEMOS, {
+  'draw-rail': async (ui) => {
+    const top = await ui.box('#draw-tool-select');
+    const bottom = await ui.box('#draw-tool-erase');
+    if (top && bottom) {
+      await ui.to(top.x + top.w / 2, top.y + top.h / 2, 450);
+      for (const id of ['bond', 'ring', 'atom', 'arrow', 'text']) {
+        const b = await ui.box(`#draw-tool-${id}`);
+        if (b) await ui.to(b.x + b.w / 2, b.y + b.h / 2, 420);
+      }
+    }
+    await sleep(300);
+  },
+  'draw-atoms': async (ui, page) => {
+    await ui.click('#draw-tool-atom');
+    await sleep(300);
+    await ui.click('#draw-tool-atom');
+    await page.waitForSelector('#draw-atom-picker', { timeout: 3000 }).catch(() => {});
+    await sleep(500);
+    const n = await page.locator('#draw-atom-picker button', { hasText: /^N$/ }).first().boundingBox();
+    if (n) await ui.to(n.x + n.width / 2, n.y + n.height / 2, 600);
+    const d = await page.locator('#draw-atom-picker button', { hasText: /^D$/ }).first().boundingBox();
+    if (d) await ui.to(d.x + d.width / 2, d.y + d.height / 2, 700);
+    await sleep(400);
+    return () => escape(page);
+  },
+  'draw-geometry': async (ui, page) => {
+    const f = await ui.box('#draw-bond-length');
+    if (!f) return;
+    await ui.click('#draw-bond-length');
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('1.8', { delay: 90 });
+    await page.keyboard.press('Enter');
+    await sleep(1200);
+  },
+  'draw-text': async (ui, page) => {
+    await ui.click('#draw-tool-text');
+    const r = await ui.box('.draw-canvas');
+    // below the structure, clear of it and of the hint at the bottom
+    const m = await drawingMiddle(page);
+    const x = Math.max(r.x + 40, m.x - 150);
+    const y = Math.min(r.y + r.h - 90, m.y + m.h / 2 + 90);
+    await ui.to(x, y);
+    await ui.ring(x, y);
+    await page.mouse.click(x, y);
+    await sleep(250);
+    await page.keyboard.type('Scheme 1. K_2CO_3, CH_2Cl_2', { delay: 45 });
+    await page.keyboard.press('Control+Enter');
+    await sleep(900);
+  },
+  'draw-brackets': async (ui, page) => {
+    await ui.click('#draw-tool-shape');
+    await page.evaluate(() => window.claustoDraw.getState().setTool('shape', { shape: 'ts' }));
+    await sleep(300);
+    const m = await drawingMiddle(page);
+    await ui.to(m.x, m.y);
+    await ui.ring(m.x, m.y);
+    await page.mouse.click(m.x, m.y);
+    await sleep(1100);
+  },
+  'draw-arrange': async (ui, page) => {
+    const h = await ui.box('[data-handle="rotate"]');
+    if (!h) return;
+    const m = await drawingMiddle(page);
+    const x0 = h.x + h.w / 2;
+    const y0 = h.y + h.h / 2;
+    const rad = Math.hypot(x0 - m.x, y0 - m.y);
+    const a0 = Math.atan2(y0 - m.y, x0 - m.x);
+    await ui.to(x0, y0, 450);
+    await page.mouse.down();
+    await glide(page, 1100, (k) => {
+      const a = a0 + (Math.PI / 6) * (0.5 - Math.cos(Math.PI * k) / 2);
+      return { x: m.x + rad * Math.cos(a), y: m.y + rad * Math.sin(a) };
+    });
+    await page.mouse.up();
+    await sleep(500);
+    await ui.click('#draw-arrange button[aria-label="Flip left to right"]');
+    await sleep(900);
+  },
+  'draw-style': async (ui, page) => {
+    await pressLocator(ui, page, page.locator('#draw-style button', { hasText: /^Colour$/ }));
+    await sleep(900);
+    await pressLocator(ui, page, page.locator('#draw-style button', { hasText: /^ACS 1996$/ }));
+    await sleep(500);
+    const f = await ui.box('#draw-font');
+    if (f) {
+      await ui.to(f.x + f.w / 2, f.y + f.h / 2);
+      await ui.ring(f.x + f.w / 2, f.y + f.h / 2);
+      await page.selectOption('#draw-font', { index: 2 });
+      await sleep(900);
+    }
+  },
+  'draw-export': async (ui, page) => {
+    await ui.click('#draw-export');
+    await page.waitForSelector('[role="menu"]', { timeout: 2000 }).catch(() => {});
+    await sleep(300);
+    await ui.item(/SVG/);
+    await sleep(300);
+    await ui.item(/ChemDraw/);
+    await sleep(400);
+    return () => escape(page);
+  },
+  'draw-3d': async (ui, page) => {
+    await ui.click('#draw-to-3d');
+    await page.waitForFunction(() => window.clausto.getState().drawing == null && window.clausto.getState().mol.atoms.length > 0, null, { timeout: 15000 }).catch(() => {});
+    await sleep(1500);
+  },
+  'draw-route': async (ui, page) => {
+    const r = await ui.box('.draw-canvas');
+    await ui.to(r.x + r.w * 0.2, r.y + r.h * 0.45, 400);
+    await glide(page, 1600, (k) => ({ x: r.x + r.w * (0.2 + 0.6 * k), y: r.y + r.h * 0.45 }));
+    await sleep(300);
+  },
+});
+
 /** Steps that point at the File menu: open it and point at the item they are about. */
 const MENU_ITEM = { 'save-run': /^Save Gaussian input/, crystal: /^Open file/, trajectory: /^Open file/, zmatrix: /^Open file/ };
 
@@ -295,7 +432,11 @@ async function record(browser, lesson) {
     document.body.append(c, r);
   }, CURSOR);
   await page.locator('[data-tour="tutorial-button"]').click();
-  await page.locator(`.lesson-card[data-lesson="${lesson.id}"]`).click();
+  // the 2D lessons are on the second page of the window
+  const card = page.locator(`.lesson-card[data-lesson="${lesson.id}"]`);
+  await page.waitForSelector('#tutorials-list');
+  if (!(await card.isVisible())) await page.locator('#tutorials-page-2d').click();
+  await card.click();
   await page.waitForSelector('#tour-card');
   await page.waitForFunction(() => !document.querySelector('.tutorials'));
 
@@ -430,7 +571,7 @@ const shownBoxes = (page) =>
   );
 
 /** Lessons whose clip is about the whole window (cropping would hide what changes). */
-const NO_CROP = new Set(['panel', 'build-panel']);
+const NO_CROP = new Set(['panel', 'build-panel', 'draw-geometry', 'draw-brackets', 'draw-style', 'draw-3d', 'draw-route']);
 
 /** A 16:10 box around all the boxes (at least 640 wide), or null when that is nearly the whole screen. */
 function cropOf(boxes, W = 1280, H = 800) {

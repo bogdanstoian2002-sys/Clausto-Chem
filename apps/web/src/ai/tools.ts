@@ -48,6 +48,8 @@ import { askRetroOptions, useRetro } from '../retro/retroStore';
 import { buildRouteFiles, drawScheme, openRouteCompounds, saveRouteZip, showRoute, svgToPng } from '../retro/engine';
 import { describeOptions, literatureInstruction, optionsFromArgs } from '../retro/files';
 import type { RetroRoute } from '@clausto/chem';
+import { useDraw } from '../draw/store';
+import { drawSchemeTool, drawingPicture, drawingSceneText, drawingShown, editDrawingTool } from '../draw/claude';
 
 type Args = Record<string, unknown>;
 type Handler = (a: Args) => Promise<ToolContent[] | string> | ToolContent[] | string;
@@ -188,7 +190,11 @@ async function withHidden<T>(exclude: string[] | undefined, job: () => Promise<T
 const bytes = (u: Uint8Array) => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
 
 export const HANDLERS: Record<string, Handler> = {
+  draw_scheme: (a) => drawSchemeTool(a),
+  edit_drawing: (a) => editDrawingTool(a),
+
   get_scene: async (a) => {
+    if (drawingShown()) return drawingSceneText(tabsLine());
     const text = sceneText(a.include_atoms !== false);
     // stereocentres from the 3D structure (skipped if the chemistry engine cannot load)
     const mol = st().mol;
@@ -208,6 +214,7 @@ export const HANDLERS: Record<string, Handler> = {
   },
 
   view_image: async (a) => {
+    if (drawingShown()) return [...(await drawingPicture(Math.round(Math.min(1600, Math.max(320, num(a.width) ?? 900))))), { type: 'text', text: 'The 2D drawing as it prints.' }];
     if (!st().mol.atoms.length) return 'The workspace is empty: nothing to look at yet.';
     const view = str(a.view, 'current');
     if (view !== 'current') {
@@ -236,7 +243,7 @@ export const HANDLERS: Record<string, Handler> = {
     const t = n !== undefined ? tabs[Math.round(n) - 1] : undefined;
     if (!t) throw new Error(`tab must be 1 to ${tabs.length}. ${tabsLine()}`);
     st().switchTab(t.id);
-    return sceneText(true);
+    return drawingShown() ? drawingSceneText(tabsLine()) : sceneText(true);
   },
 
   load_structure: (a) => {
@@ -746,6 +753,12 @@ export const HANDLERS: Record<string, Handler> = {
   undo: (a) => {
     const s = st();
     const n = Math.min(50, Math.max(1, Math.round(num(a.steps) ?? 1)));
+    if (drawingShown()) {
+      const d = useDraw.getState();
+      let k = 0;
+      for (; k < n && (a.redo === true ? useDraw.getState().future.length : useDraw.getState().past.length); k++) (a.redo === true ? d.redo : d.undo)();
+      return `${a.redo === true ? 'Redid' : 'Undid'} ${k} step${k === 1 ? '' : 's'} in the drawing.`;
+    }
     let done = 0;
     for (let k = 0; k < n; k++) {
       const can = a.redo === true ? st().canRedo : st().canUndo;
@@ -758,9 +771,14 @@ export const HANDLERS: Record<string, Handler> = {
   },
 };
 
+/** The tools that make sense while a drawing tab is shown. */
+const ON_DRAWINGS = new Set(['get_guide', 'get_scene', 'view_image', 'new_molecule', 'switch_tab', 'load_structure', 'load_sample', 'draw_scheme', 'edit_drawing', 'undo', 'ask_retrosynthesis_options', 'show_retrosynthesis']);
+
 /** Run one tool call; errors come back as a readable message for Claude. */
 export async function runTool(name: string, args: Args): Promise<{ content: ToolContent[]; isError?: boolean }> {
   const h = HANDLERS[name];
+  // a drawing tab has no 3D molecule: the 3D tools would act on nothing the user sees
+  if (name in HANDLERS && drawingShown() && !ON_DRAWINGS.has(name)) return { content: [{ type: 'text', text: `The shown tab is a 2D drawing (${st().fileName}). ${name} works on a 3D molecule: switch_tab to one, or new_molecule. For the drawing use edit_drawing or draw_scheme.` }], isError: true };
   if (!h) return { content: [{ type: 'text', text: `Clausto does not know the tool ${name}. Update Clausto or the connector.` }], isError: true };
   try {
     const r = await h(args ?? {});

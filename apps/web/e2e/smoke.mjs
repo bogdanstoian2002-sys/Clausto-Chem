@@ -2375,6 +2375,7 @@ check('closing tabs from code leaves the shown one', (await molTabs().count()) =
   await page.waitForFunction(() => window.clausto.getState().tabs.length === 1);
   check('middle-click closes a saved tab without asking', (await page.evaluate(() => window.clausto.getState().fileName)) === 'again.mol');
   await page.getByRole('button', { name: 'New tab' }).click();
+  await page.locator('#new-tab-3d').click();
   const fresh = await page.evaluate(() => { const s = window.clausto.getState(); return { n: s.mol.atoms.length, name: s.fileName, tabs: s.tabs.length }; });
   check('+ opens an empty molecule in a new tab', fresh.n === 0 && fresh.tabs === 2 && /^untitled/.test(fresh.name), JSON.stringify(fresh));
   await page.evaluate(() => { const s = window.clausto.getState(); s.closeTab(s.activeTab); });
@@ -2387,6 +2388,7 @@ check('closing tabs from code leaves the shown one', (await molTabs().count()) =
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   check('Ctrl+C copies the selected atoms (as .xyz text for other programs too)', /^2\n/.test(copied) && /^O /m.test(copied), copied.split('\n').slice(0, 3).join(' | '));
   await page.getByRole('button', { name: 'New tab' }).click();
+  await page.locator('#new-tab-3d').click();
   await page.keyboard.press('Control+v');
   let pasted = await page.evaluate(() => { const s = window.clausto.getState(); return { n: s.mol.atoms.length, bonds: s.mol.bonds.length, sel: s.selection.length, tab: s.fileName }; });
   check('Ctrl+V pastes them into another tab, bond included', pasted.n === 2 && pasted.bonds === 1 && pasted.sel === 2 && /^untitled/.test(pasted.tab), JSON.stringify(pasted));
@@ -2918,6 +2920,107 @@ check('installable: manifest with icons and an active service worker', pwa.name 
   );
   if (outDir) await web.screenshot({ path: join(outDir, 'retrosynthesis-website.png') });
   await web.close();
+}
+{
+  // the 2D drawing side: a drawing tab from the + menu, a ring, the SVG export, and building it in 3D
+  const dp = await browser.newPage({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+  dp.on('pageerror', (e) => errors.push(`2D: ${e.message}`));
+  await dp.goto(`http://localhost:${port}/`);
+  await dp.waitForFunction(() => window.clausto?.getState().mol.atoms.length > 0);
+  await dp.getByRole('button', { name: 'New tab' }).click();
+  await dp.locator('#new-tab-2d').click();
+  await dp.waitForSelector('[data-tour="draw-canvas"]');
+  await dp.click('#draw-tool-ring');
+  const c = await dp.locator('[data-tour="draw-canvas"]').boundingBox();
+  await dp.mouse.click(c.x + c.width / 2, c.y + c.height / 2);
+  await dp.waitForFunction(() => window.claustoDraw.getState().doc.atoms.length === 6);
+  const formula = await dp.evaluate(() => document.querySelector('[data-formula]')?.textContent ?? '');
+  const tab = await dp.evaluate(() => { const s = window.clausto.getState(); return { drawing: s.drawing != null, name: s.fileName }; });
+  check('2D: the + menu opens a drawing tab and the ring tool draws benzene', tab.drawing && /\.c2d$/.test(tab.name) && /C6H6|C₆H₆/.test(formula), `${JSON.stringify(tab)} ${formula}`);
+  await dp.click('#draw-export');
+  const [svgDl] = await Promise.all([dp.waitForEvent('download'), dp.click('#draw-export-svg')]);
+  const svg = readFileSync(await svgDl.path(), 'utf8');
+  check('2D: exports the drawing as an SVG sized in points', /\.svg$/.test(svgDl.suggestedFilename()) && /<svg[^>]*width="[\d.]+pt"/.test(svg) && (svg.match(/<line|<path/g) ?? []).length >= 6, `${svgDl.suggestedFilename()} ${svg.slice(0, 120)}`);
+  // a new reaction arrow asks for what goes over and under it; the picks go where they belong
+  await dp.click('#draw-tool-arrow');
+  await dp.mouse.click(c.x + c.width / 2 + 120, c.y + c.height / 2);
+  await dp.waitForSelector('#draw-arrow-editor', { timeout: 3000 }).catch(() => {});
+  await dp.keyboard.type('NaBH4');
+  await dp.locator('#draw-arrow-editor [data-chip="MeOH"]').click();
+  await dp.locator('#draw-arrow-editor [data-chip="0 °C"]').click();
+  await dp.click('#draw-arrow-editor-ok');
+  const arrowText = await dp.evaluate(() => window.claustoDraw.getState().doc.arrows.map((a) => `${a.above}|${a.below}`).join(';'));
+  check('2D: a new arrow opens its reagents and conditions box; picks go over or under it', arrowText === 'NaBH4|MeOH, 0 °C', arrowText);
+  await dp.click('#draw-tool-select');
+  await dp.click('#draw-clean');
+  await dp.waitForFunction(() => /Tidied the page/.test(document.querySelector('.status')?.textContent ?? ''), null, { timeout: 10000 }).catch(() => {});
+  const swept = await dp.evaluate(() => { const a = window.claustoDraw.getState().doc.arrows[0]; return { flat: Math.abs(a.y1 - a.y2) < 1e-9, len: Math.abs(a.x2 - a.x1) }; });
+  check('2D: the broom tidies the page (arrow level and long enough for its text)', swept.flat && swept.len >= 2.6, JSON.stringify(swept));
+  // the reaction table of the step: masses from the scale and the equivalents
+  await dp.click('#draw-rx-button');
+  await dp.waitForSelector('#rx-table', { timeout: 5000 });
+  await dp.fill('#rx-mmol', '2');
+  await dp.press('#rx-mmol', 'Enter');
+  await dp.waitForTimeout(300);
+  const rx = await dp.evaluate(() =>
+    [...document.querySelectorAll('#rx-grid tbody tr')].map((r) => ({
+      role: r.dataset.role,
+      cells: [...r.cells].slice(0, 6).map((c) => (c.querySelector('select,input') ? (c.querySelector('select,input').value ?? '') : c.textContent.trim())),
+    })),
+  );
+  check(
+    '2D: the reaction table works out the masses of the step from its reagents',
+    rx.length === 3 && rx.map((r) => r.role).join() === 'reactant,reagent,solvent' && /^78\.11/.test(rx[0].cells[2]) && rx[0].cells[4] === '2.00' && /^156/.test(rx[0].cells[5]) && /^75\.[67]/.test(rx[1].cells[5]),
+    JSON.stringify(rx),
+  );
+  await dp.click('#rx-done');
+  await dp.waitForSelector('#rx-table', { state: 'detached', timeout: 5000 }).catch(() => {});
+  // (R)/(S) labels, and the red box on an atom with a bond too many
+  const stereo = await dp.evaluate(async () => {
+    const s = window.claustoDraw.getState();
+    const d = structuredClone(s.doc);
+    const c0 = d.atoms[0];
+    for (let k = 0; k < 3; k++) {
+      d.atoms.push({ id: 90001 + k, x: c0.x + 1 + k * 0.1, y: c0.y + 0.4 + k * 0.6, el: 'C' });
+      d.bonds.push({ id: 90010 + k, a: c0.id, b: 90001 + k, order: 1, style: 'plain' });
+    }
+    s.commit(d);
+    return new Promise((r) => setTimeout(() => r(document.querySelectorAll('[data-valence]').length), 400));
+  });
+  check('2D: an atom with more bonds than it can make gets a red box', stereo === 1, String(stereo));
+  await dp.evaluate(() => window.claustoDraw.getState().undo());
+  await dp.evaluate(() => window.dispatchEvent(new Event('clausto:draw-stereo')));
+  await dp.waitForFunction(() => window.claustoDraw.getState().doc.style.stereoLabels === true, null, { timeout: 10000 }).catch(() => {});
+  const labels = await dp.evaluate(() => ({ on: window.claustoDraw.getState().doc.style.stereoLabels === true, n: document.querySelectorAll('[data-valence]').length }));
+  check('2D: the (R)/(S) labels can be switched on and the red box goes with the undo', labels.on && labels.n === 0, JSON.stringify(labels));
+  await dp.evaluate(() => window.dispatchEvent(new Event('clausto:draw-stereo')));
+  await dp.click('#draw-3d-view');
+  const pane3d = await dp.waitForSelector('#draw-3d-pane canvas', { timeout: 20000 }).then(() => true).catch(() => false);
+  check('2D: the 3D view shows the drawing in 3D beside the paper', pane3d);
+  await dp.click('#draw-3d-view');
+  await dp.click('#draw-animate-button');
+  await dp.waitForSelector('#draw-animate-canvas');
+  await dp.waitForTimeout(600);
+  const anim = await dp.evaluate(() => ({ w: document.querySelector('#draw-animate-canvas').width, steps: document.querySelector('#draw-animate')?.textContent.match(/(\d+) steps?/)?.[1] }));
+  check('2D: Animate builds the scheme up step by step', anim.w > 100 && Number(anim.steps) === 2, JSON.stringify(anim));
+  await dp.keyboard.press('Escape');
+  await dp.waitForSelector('#draw-animate', { state: 'detached', timeout: 5000 }).catch(() => {});
+  await dp.click('#draw-to-3d');
+  await dp.waitForFunction(() => { const s = window.clausto.getState(); return s.drawing == null && s.mol.atoms.length === 12; }, null, { timeout: 30000 }).catch(() => {});
+  const built = await dp.evaluate(() => { const s = window.clausto.getState(); return { drawing: s.drawing != null, n: s.mol.atoms.length, tabs: s.tabs.filter((t) => t.drawing).length }; });
+  check('2D: To 3D builds the drawing as a 3D molecule in a new tab, the drawing kept', !built.drawing && built.n === 12 && built.tabs === 1, JSON.stringify(built));
+  await dp.locator('[data-tour="view-menu"]').click();
+  await dp.locator('#view-flat-2d').click();
+  const flat = await dp.waitForSelector('#flat-2d-pane svg', { timeout: 20000 }).then(() => true).catch(() => false);
+  check('2D: View shows the 2D structure beside the 3D molecule', flat);
+  await dp.locator('#flat-2d-close').click();
+  await dp.locator('[data-tour="tutorial-button"]').click();
+  await dp.waitForSelector('#tutorials-list');
+  const on3d = await dp.locator('.lesson-card[data-lesson="draw-start"]').isVisible();
+  await dp.locator('#tutorials-page-2d').click();
+  const on2d = await dp.locator('.lesson-card[data-lesson="draw-start"]').isVisible();
+  check('2D: the Tutorials window has a page of its own for the 2D drawings', !on3d && on2d, `on 3D page ${on3d}, on 2D page ${on2d}`);
+  await dp.close();
 }
 // Embed mode for iframes
 const embedPage = await browser.newPage();

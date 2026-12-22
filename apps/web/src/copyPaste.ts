@@ -64,14 +64,14 @@ export async function pasteAtoms() {
 /** Ctrl+C / Ctrl+X / Ctrl+V on the 3D view and panels (not while typing in a field or copying page text). */
 export function watchCopyPaste(): () => void {
   const onCopy = (cut: boolean) => (e: ClipboardEvent) => {
-    if (typing() || textSelected() || dialogOpen() || useEditor.getState().transform) return;
+    if (typing() || textSelected() || dialogOpen() || useEditor.getState().transform || useEditor.getState().drawing != null) return;
     const c = take(cut);
     if (!c) return;
     e.clipboardData?.setData('text/plain', c.text);
     e.preventDefault();
   };
   const onPaste = (e: ClipboardEvent) => {
-    if (typing() || dialogOpen() || useEditor.getState().transform) return;
+    if (typing() || dialogOpen() || useEditor.getState().transform || useEditor.getState().drawing != null) return;
     e.preventDefault();
     pasteText(e.clipboardData?.getData('text/plain') ?? null);
   };
